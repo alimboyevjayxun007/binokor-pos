@@ -1,0 +1,8 @@
+{
+  "name": "binokor-figma-tools",
+  "private": true,
+  "type": "module",
+  "description": "Maketlarni PNG ga eksport qilish vositasi (Figma import uchun)",
+  "scripts": { "export": "node export-png.mjs" },
+  "dependencies": { "puppeteer-core": "^23.11.1" }
+}

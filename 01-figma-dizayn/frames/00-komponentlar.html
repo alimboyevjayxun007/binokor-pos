@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BINOKOR — Komponentlar kutubxonasi</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+<link rel="stylesheet" href="_shell.css">
+
+<style>
+  /* Faqat shu katalog sahifasiga xos yordamchi uslublar (shell'ga tegishli emas) */
+  body { background: var(--bg-page); }
+
+  .catalog {
+    width: var(--frame-w);
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-16);
+    padding: var(--sp-10) var(--content-padding) var(--sp-16);
+  }
+
+  .catalog__header {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+    padding-bottom: var(--sp-6);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .catalog__eyebrow {
+    font-size: var(--fs-overline);
+    font-weight: var(--fw-overline);
+    line-height: var(--lh-overline);
+    letter-spacing: var(--ls-overline);
+    text-transform: var(--tt-overline);
+    color: var(--primary);
+  }
+
+  .section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-6);
+  }
+
+  .section__head {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-1);
+  }
+
+  .section__index {
+    font-size: var(--fs-caption);
+    font-weight: var(--fw-caption);
+    color: var(--text-muted);
+  }
+
+  .section__title {
+    font-size: var(--fs-h2);
+    font-weight: var(--fw-h2);
+    line-height: var(--lh-h2);
+    color: var(--text-primary);
+  }
+
+  .section__desc {
+    font-size: var(--fs-body);
+    line-height: var(--lh-body);
+    color: var(--text-secondary);
+  }
+
+  .group-label {
+    font-size: var(--fs-small);
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin-top: var(--sp-2);
+  }
+
+  /* --- Rang palitrasi --- */
+  .swatch-grid {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: var(--sp-4);
+  }
+
+  .swatch-item {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+  }
+
+  .swatch {
+    width: 80px;
+    height: 80px;
+    border-radius: var(--r-md);
+    border: 1px solid var(--border);
+  }
+
+  .swatch__name {
+    font-size: var(--fs-caption);
+    font-weight: 600;
+    color: var(--text-primary);
+    font-family: monospace;
+  }
+
+  .swatch__hex {
+    font-size: var(--fs-caption);
+    color: var(--text-muted);
+    font-family: monospace;
+  }
+
+  /* --- Tipografika --- */
+  .type-row {
+    display: flex;
+    align-items: baseline;
+    gap: var(--sp-6);
+    padding: var(--sp-4) 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .type-row__meta {
+    width: 220px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .type-row__token {
+    font-size: var(--fs-caption);
+    font-weight: 600;
+    color: var(--primary);
+    font-family: monospace;
+  }
+
+  .type-row__spec {
+    font-size: var(--fs-caption);
+    color: var(--text-muted);
+    font-family: monospace;
+  }
+
+  .type-row__sample {
+    color: var(--text-primary);
+  }
+
+  /* --- Tugmalar jadvali --- */
+  .btn-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .btn-table th {
+    text-align: left;
+    padding: var(--sp-3) var(--sp-4);
+    font-size: var(--fs-overline);
+    font-weight: var(--fw-overline);
+    letter-spacing: var(--ls-overline);
+    text-transform: var(--tt-overline);
+    color: var(--text-secondary);
+    background: var(--neutral-50);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .btn-table td {
+    padding: var(--sp-4);
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+  }
+
+  .btn-table td:first-child {
+    font-size: var(--fs-small);
+    font-weight: 600;
+    color: var(--text-primary);
+    white-space: nowrap;
+  }
+
+  /* Hover holatini statik namuna sifatida ko'rsatish uchun */
+  .demo-hover.btn--primary   { background: var(--primary-hover); border-color: var(--primary-hover); }
+  .demo-hover.btn--secondary { background: var(--neutral-50); border-color: var(--border-strong); }
+  .demo-hover.btn--ghost     { background: var(--neutral-100); }
+  .demo-hover.btn--danger    { filter: brightness(0.9); }
+  .demo-focus.input,
+  .demo-focus.select,
+  .demo-focus.textarea {
+    border-color: var(--brand-500);
+    box-shadow: 0 0 0 3px var(--brand-100);
+  }
+
+  /* --- Forma namunalari --- */
+  .form-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--sp-6);
+  }
+
+  .form-sample {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+  }
+
+  .form-sample__label {
+    font-size: var(--fs-caption);
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+
+  .form-row {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-6);
+    flex-wrap: wrap;
+  }
+
+  /* --- Badge, karta, KPI katakchalari --- */
+  .badge-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-3);
+  }
+
+  .card-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: var(--sp-5);
+  }
+
+  /* --- Modal / Toast namoyishi --- */
+  .modal-stage {
+    position: relative;
+    background: rgba(2, 6, 23, .5);
+    border-radius: var(--r-lg);
+    padding: var(--sp-10);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .modal-stage .modal {
+    position: static;
+  }
+
+  .toast-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-3);
+  }
+
+  .toast-stack .toast {
+    position: static;
+    width: 100%;
+    max-width: 420px;
+  }
+
+  /* --- Spacing / Radius masshtabi --- */
+  .scale-row {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-4);
+    padding: var(--sp-2) 0;
+  }
+
+  .scale-row__label {
+    width: 140px;
+    flex-shrink: 0;
+    font-size: var(--fs-caption);
+    font-family: monospace;
+    color: var(--text-secondary);
+  }
+
+  .scale-row__bar {
+    height: 20px;
+    background: var(--primary);
+    border-radius: var(--r-sm);
+  }
+
+  .radius-grid {
+    display: flex;
+    gap: var(--sp-6);
+    align-items: flex-end;
+  }
+
+  .radius-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--sp-2);
+  }
+
+  .radius-box {
+    width: 64px;
+    height: 64px;
+    background: var(--brand-100);
+    border: 2px solid var(--brand-500);
+  }
+
+  .radius-item__label {
+    font-size: var(--fs-caption);
+    font-family: monospace;
+    color: var(--text-secondary);
+  }
+</style>
+</head>
+<body>
+
+<div class="catalog">
+
+  <div class="catalog__header">
+    <div class="catalog__eyebrow">BINOKOR — DIZAYN TIZIMI</div>
+    <div class="page-title">Komponentlar kutubxonasi</div>
+    <div class="page-subtitle">Figma "Components" sahifasiga mos — barcha UI elementlari, holatlari va tokenlari shu yerda jamlangan.</div>
+  </div>
+
+  <!-- 1. RANG PALITRASI -->
+  <section class="section" id="ranglar">
+    <div class="section__head">
+      <div class="section__index">01</div>
+      <div class="section__title">Rang palitrasi</div>
+      <div class="section__desc">Barcha brand, accent, neutral va holat ranglari — token nomi va HEX qiymati bilan.</div>
+    </div>
+
+    <div class="group-label">Brand (asosiy, ko'k)</div>
+    <div class="swatch-grid">
+      <div class="swatch-item"><div class="swatch" style="background: var(--brand-50);"></div><div class="swatch__name">--brand-50</div><div class="swatch__hex">#EFF6FF</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--brand-100);"></div><div class="swatch__name">--brand-100</div><div class="swatch__hex">#DBEAFE</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--brand-200);"></div><div class="swatch__name">--brand-200</div><div class="swatch__hex">#BFDBFE</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--brand-300);"></div><div class="swatch__name">--brand-300</div><div class="swatch__hex">#93C5FD</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--brand-400);"></div><div class="swatch__name">--brand-400</div><div class="swatch__hex">#60A5FA</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--brand-500);"></div><div class="swatch__name">--brand-500</div><div class="swatch__hex">#2563EB</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--brand-600);"></div><div class="swatch__name">--brand-600</div><div class="swatch__hex">#1D4ED8</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--brand-700);"></div><div class="swatch__name">--brand-700</div><div class="swatch__hex">#1E40AF</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--brand-800);"></div><div class="swatch__name">--brand-800</div><div class="swatch__hex">#1E3A8A</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--brand-900);"></div><div class="swatch__name">--brand-900</div><div class="swatch__hex">#1E3A8A</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--brand-950);"></div><div class="swatch__name">--brand-950</div><div class="swatch__hex">#172554</div></div>
+    </div>
+
+    <div class="group-label">Accent (amber)</div>
+    <div class="swatch-grid">
+      <div class="swatch-item"><div class="swatch" style="background: var(--accent-50);"></div><div class="swatch__name">--accent-50</div><div class="swatch__hex">#FFFBEB</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--accent-100);"></div><div class="swatch__name">--accent-100</div><div class="swatch__hex">#FEF3C7</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--accent-400);"></div><div class="swatch__name">--accent-400</div><div class="swatch__hex">#FBBF24</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--accent-500);"></div><div class="swatch__name">--accent-500</div><div class="swatch__hex">#F59E0B</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--accent-600);"></div><div class="swatch__name">--accent-600</div><div class="swatch__hex">#D97706</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--accent-700);"></div><div class="swatch__name">--accent-700</div><div class="swatch__hex">#B45309</div></div>
+    </div>
+
+    <div class="group-label">Neutral (kul rang shkalasi)</div>
+    <div class="swatch-grid">
+      <div class="swatch-item"><div class="swatch" style="background: var(--neutral-0);"></div><div class="swatch__name">--neutral-0</div><div class="swatch__hex">#FFFFFF</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--neutral-50);"></div><div class="swatch__name">--neutral-50</div><div class="swatch__hex">#F8FAFC</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--neutral-100);"></div><div class="swatch__name">--neutral-100</div><div class="swatch__hex">#F1F5F9</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--neutral-200);"></div><div class="swatch__name">--neutral-200</div><div class="swatch__hex">#E2E8F0</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--neutral-300);"></div><div class="swatch__name">--neutral-300</div><div class="swatch__hex">#CBD5E1</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--neutral-400);"></div><div class="swatch__name">--neutral-400</div><div class="swatch__hex">#94A3B8</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--neutral-500);"></div><div class="swatch__name">--neutral-500</div><div class="swatch__hex">#64748B</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--neutral-600);"></div><div class="swatch__name">--neutral-600</div><div class="swatch__hex">#475569</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--neutral-700);"></div><div class="swatch__name">--neutral-700</div><div class="swatch__hex">#334155</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--neutral-800);"></div><div class="swatch__name">--neutral-800</div><div class="swatch__hex">#1E293B</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--neutral-900);"></div><div class="swatch__name">--neutral-900</div><div class="swatch__hex">#0F172A</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--neutral-950);"></div><div class="swatch__name">--neutral-950</div><div class="swatch__hex">#020617</div></div>
+    </div>
+
+    <div class="group-label">Holat ranglari (success / warning / danger / info)</div>
+    <div class="swatch-grid">
+      <div class="swatch-item"><div class="swatch" style="background: var(--success-50);"></div><div class="swatch__name">--success-50</div><div class="swatch__hex">#F0FDF4</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--success-500);"></div><div class="swatch__name">--success-500</div><div class="swatch__hex">#16A34A</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--warning-50);"></div><div class="swatch__name">--warning-50</div><div class="swatch__hex">#FFFBEB</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--warning-500);"></div><div class="swatch__name">--warning-500</div><div class="swatch__hex">#F59E0B</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--danger-50);"></div><div class="swatch__name">--danger-50</div><div class="swatch__hex">#FEF2F2</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--danger-500);"></div><div class="swatch__name">--danger-500</div><div class="swatch__hex">#DC2626</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--info-50);"></div><div class="swatch__name">--info-50</div><div class="swatch__hex">#ECFEFF</div></div>
+      <div class="swatch-item"><div class="swatch" style="background: var(--info-500);"></div><div class="swatch__name">--info-500</div><div class="swatch__hex">#0891B2</div></div>
+    </div>
+  </section>
+
+  <!-- 2. TIPOGRAFIKA -->
+  <section class="section" id="tipografika">
+    <div class="section__head">
+      <div class="section__index">02</div>
+      <div class="section__title">Tipografika</div>
+      <div class="section__desc">Shrift: Inter. Har bir token o'lcham / qalinlik / qator oralig'i bilan belgilangan.</div>
+    </div>
+
+    <div>
+      <div class="type-row">
+        <div class="type-row__meta"><div class="type-row__token">display</div><div class="type-row__spec">32 / 700 / 40</div></div>
+        <div class="type-row__sample" style="font-size: var(--fs-display); font-weight: var(--fw-display); line-height: var(--lh-display);">Qurilish materiallari ombori</div>
+      </div>
+      <div class="type-row">
+        <div class="type-row__meta"><div class="type-row__token">h1</div><div class="type-row__spec">24 / 700 / 32</div></div>
+        <div class="type-row__sample" style="font-size: var(--fs-h1); font-weight: var(--fw-h1); line-height: var(--lh-h1);">Qurilish materiallari ombori</div>
+      </div>
+      <div class="type-row">
+        <div class="type-row__meta"><div class="type-row__token">h2</div><div class="type-row__spec">20 / 600 / 28</div></div>
+        <div class="type-row__sample" style="font-size: var(--fs-h2); font-weight: var(--fw-h2); line-height: var(--lh-h2);">Qurilish materiallari ombori</div>
+      </div>
+      <div class="type-row">
+        <div class="type-row__meta"><div class="type-row__token">h3</div><div class="type-row__spec">16 / 600 / 24</div></div>
+        <div class="type-row__sample" style="font-size: var(--fs-h3); font-weight: var(--fw-h3); line-height: var(--lh-h3);">Qurilish materiallari ombori</div>
+      </div>
+      <div class="type-row">
+        <div class="type-row__meta"><div class="type-row__token">body</div><div class="type-row__spec">14 / 400 / 20</div></div>
+        <div class="type-row__sample" style="font-size: var(--fs-body); font-weight: var(--fw-body); line-height: var(--lh-body);">Qurilish materiallari ombori</div>
+      </div>
+      <div class="type-row">
+        <div class="type-row__meta"><div class="type-row__token">body-strong</div><div class="type-row__spec">14 / 600 / 20</div></div>
+        <div class="type-row__sample" style="font-size: var(--fs-body-strong); font-weight: var(--fw-body-strong); line-height: var(--lh-body-strong);">Qurilish materiallari ombori</div>
+      </div>
+      <div class="type-row">
+        <div class="type-row__meta"><div class="type-row__token">small</div><div class="type-row__spec">13 / 400 / 18</div></div>
+        <div class="type-row__sample" style="font-size: var(--fs-small); font-weight: var(--fw-small); line-height: var(--lh-small);">Qurilish materiallari ombori</div>
+      </div>
+      <div class="type-row">
+        <div class="type-row__meta"><div class="type-row__token">caption</div><div class="type-row__spec">12 / 500 / 16</div></div>
+        <div class="type-row__sample" style="font-size: var(--fs-caption); font-weight: var(--fw-caption); line-height: var(--lh-caption);">Qurilish materiallari ombori</div>
+      </div>
+      <div class="type-row" style="border-bottom: none;">
+        <div class="type-row__meta"><div class="type-row__token">overline</div><div class="type-row__spec">11 / 600 / 16</div></div>
+        <div class="type-row__sample" style="font-size: var(--fs-overline); font-weight: var(--fw-overline); line-height: var(--lh-overline); letter-spacing: var(--ls-overline); text-transform: var(--tt-overline);">Qurilish materiallari ombori</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. TUGMALAR -->
+  <section class="section" id="tugmalar">
+    <div class="section__head">
+      <div class="section__index">03</div>
+      <div class="section__title">Tugmalar</div>
+      <div class="section__desc">4 variant &times; 3 o'lcham &times; 3 holat (normal / hover / disabled).</div>
+    </div>
+
+    <table class="btn-table">
+      <thead>
+        <tr><th>Variant / o'lcham</th><th>Normal</th><th>Hover</th><th>Disabled</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Primary &middot; sm</td>
+          <td><button class="btn btn--primary btn--sm">Saqlash</button></td>
+          <td><button class="btn btn--primary btn--sm demo-hover">Saqlash</button></td>
+          <td><button class="btn btn--primary btn--sm" disabled>Saqlash</button></td>
+        </tr>
+        <tr>
+          <td>Primary &middot; md</td>
+          <td><button class="btn btn--primary btn--md">Qo'shish</button></td>
+          <td><button class="btn btn--primary btn--md demo-hover">Qo'shish</button></td>
+          <td><button class="btn btn--primary btn--md" disabled>Qo'shish</button></td>
+        </tr>
+        <tr>
+          <td>Primary &middot; lg</td>
+          <td><button class="btn btn--primary btn--lg">Sotuvni yakunlash</button></td>
+          <td><button class="btn btn--primary btn--lg demo-hover">Sotuvni yakunlash</button></td>
+          <td><button class="btn btn--primary btn--lg" disabled>Sotuvni yakunlash</button></td>
+        </tr>
+        <tr>
+          <td>Secondary &middot; sm</td>
+          <td><button class="btn btn--secondary btn--sm">Bekor qilish</button></td>
+          <td><button class="btn btn--secondary btn--sm demo-hover">Bekor qilish</button></td>
+          <td><button class="btn btn--secondary btn--sm" disabled>Bekor qilish</button></td>
+        </tr>
+        <tr>
+          <td>Secondary &middot; md</td>
+          <td><button class="btn btn--secondary btn--md">Filtr</button></td>
+          <td><button class="btn btn--secondary btn--md demo-hover">Filtr</button></td>
+          <td><button class="btn btn--secondary btn--md" disabled>Filtr</button></td>
+        </tr>
+        <tr>
+          <td>Secondary &middot; lg</td>
+          <td><button class="btn btn--secondary btn--lg">Yuklab olish</button></td>
+          <td><button class="btn btn--secondary btn--lg demo-hover">Yuklab olish</button></td>
+          <td><button class="btn btn--secondary btn--lg" disabled>Yuklab olish</button></td>
+        </tr>
+        <tr>
+          <td>Ghost &middot; sm</td>
+          <td><button class="btn btn--ghost btn--sm">Tozalash</button></td>
+          <td><button class="btn btn--ghost btn--sm demo-hover">Tozalash</button></td>
+          <td><button class="btn btn--ghost btn--sm" disabled>Tozalash</button></td>
+        </tr>
+        <tr>
+          <td>Ghost &middot; md</td>
+          <td><button class="btn btn--ghost btn--md">Batafsil</button></td>
+          <td><button class="btn btn--ghost btn--md demo-hover">Batafsil</button></td>
+          <td><button class="btn btn--ghost btn--md" disabled>Batafsil</button></td>
+        </tr>
+        <tr>
+          <td>Ghost &middot; lg</td>
+          <td><button class="btn btn--ghost btn--lg">Hammasini ko'rish</button></td>
+          <td><button class="btn btn--ghost btn--lg demo-hover">Hammasini ko'rish</button></td>
+          <td><button class="btn btn--ghost btn--lg" disabled>Hammasini ko'rish</button></td>
+        </tr>
+        <tr>
+          <td>Danger &middot; sm</td>
+          <td><button class="btn btn--danger btn--sm">O'chirish</button></td>
+          <td><button class="btn btn--danger btn--sm demo-hover">O'chirish</button></td>
+          <td><button class="btn btn--danger btn--sm" disabled>O'chirish</button></td>
+        </tr>
+        <tr>
+          <td>Danger &middot; md</td>
+          <td><button class="btn btn--danger btn--md">Sotuvni bekor qilish</button></td>
+          <td><button class="btn btn--danger btn--md demo-hover">Sotuvni bekor qilish</button></td>
+          <td><button class="btn btn--danger btn--md" disabled>Sotuvni bekor qilish</button></td>
+        </tr>
+        <tr>
+          <td>Danger &middot; lg</td>
+          <td><button class="btn btn--danger btn--lg">Butunlay o'chirish</button></td>
+          <td><button class="btn btn--danger btn--lg demo-hover">Butunlay o'chirish</button></td>
+          <td><button class="btn btn--danger btn--lg" disabled>Butunlay o'chirish</button></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- 4. FORMA ELEMENTLARI -->
+  <section class="section" id="forma">
+    <div class="section__head">
+      <div class="section__index">04</div>
+      <div class="section__title">Forma elementlari</div>
+      <div class="section__desc">Input, select, textarea, checkbox, radio va switch — barcha holatlari bilan.</div>
+    </div>
+
+    <div class="form-grid">
+      <div class="form-sample">
+        <div class="form-sample__label">Input — bo'sh</div>
+        <div class="field">
+          <label class="label">Mahsulot nomi</label>
+          <input class="input" type="text" placeholder="Mahsulot nomini kiriting">
+        </div>
+      </div>
+      <div class="form-sample">
+        <div class="form-sample__label">Input — to'ldirilgan</div>
+        <div class="field">
+          <label class="label">Mahsulot nomi</label>
+          <input class="input" type="text" value="Sement M400 50kg qop">
+        </div>
+      </div>
+      <div class="form-sample">
+        <div class="form-sample__label">Input — fokus</div>
+        <div class="field">
+          <label class="label">Mahsulot nomi</label>
+          <input class="input demo-focus" type="text" value="Armatura A500C">
+        </div>
+      </div>
+      <div class="form-sample">
+        <div class="form-sample__label">Input — xato</div>
+        <div class="field">
+          <label class="label">Narx (so'm)</label>
+          <input class="input input--error" type="text" value="-500">
+          <div class="field__error">Narx manfiy bo'lishi mumkin emas</div>
+        </div>
+      </div>
+      <div class="form-sample">
+        <div class="form-sample__label">Input — disabled</div>
+        <div class="field">
+          <label class="label">SKU</label>
+          <input class="input" type="text" value="SKU-00231" disabled>
+        </div>
+      </div>
+      <div class="form-sample">
+        <div class="form-sample__label">Select</div>
+        <div class="field">
+          <label class="label">Kategoriya</label>
+          <select class="select">
+            <option>Qurilish aralashmalari</option>
+            <option>G'isht va bloklar</option>
+            <option>Metall buyumlar</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-sample" style="grid-column: span 2;">
+        <div class="form-sample__label">Textarea</div>
+        <div class="field">
+          <label class="label">Izoh</label>
+          <textarea class="textarea" placeholder="Mahsulot haqida qo'shimcha izoh...">Yetkazib beruvchi: Qizilqum Sement AJ. Qop og'irligi 50 kg.</textarea>
+          <div class="field__hint">Ixtiyoriy maydon, maksimal 500 belgi</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="group-label">Checkbox / Radio / Switch</div>
+    <div class="form-row">
+      <label class="checkbox"><input type="checkbox" checked> Faol mahsulot</label>
+      <label class="checkbox"><input type="checkbox"> Kritik qoldiqlarni ko'rsat</label>
+      <label class="radio"><input type="radio" name="demo-radio" checked> Jismoniy shaxs</label>
+      <label class="radio"><input type="radio" name="demo-radio"> Yuridik shaxs</label>
+      <label class="switch"><input type="checkbox" checked><span class="switch__track"><span class="switch__thumb"></span></span> Bildirishnomalar</label>
+      <label class="switch"><input type="checkbox"><span class="switch__track"><span class="switch__thumb"></span></span> Avtomatik hisobot</label>
+    </div>
+  </section>
+
+  <!-- 5. BADGE'LAR -->
+  <section class="section" id="badgelar">
+    <div class="section__head">
+      <div class="section__index">05</div>
+      <div class="section__title">Badge'lar</div>
+      <div class="section__desc">Sotuv, to'lov va ombor harakati statuslari uchun barcha 10 ta variant.</div>
+    </div>
+    <div class="badge-grid">
+      <span class="badge badge--yangi">Yangi</span>
+      <span class="badge badge--tasdiqlangan">Tasdiqlangan</span>
+      <span class="badge badge--yetkazilgan">Yetkazilgan</span>
+      <span class="badge badge--bekor">Bekor qilingan</span>
+      <span class="badge badge--tolangan">To'langan</span>
+      <span class="badge badge--qisman">Qisman to'langan</span>
+      <span class="badge badge--tolanmagan">To'lanmagan</span>
+      <span class="badge badge--kirim">Kirim</span>
+      <span class="badge badge--chiqim">Chiqim</span>
+      <span class="badge badge--korreksiya">Korreksiya</span>
+    </div>
+  </section>
+
+  <!-- 6. KARTALAR -->
+  <section class="section" id="kartalar">
+    <div class="section__head">
+      <div class="section__index">06</div>
+      <div class="section__title">Kartalar</div>
+      <div class="section__desc">Oddiy karta va to'rt xil rangdagi KPI kartalari.</div>
+    </div>
+
+    <div class="group-label">Oddiy karta</div>
+    <div class="card" style="max-width: 420px;">
+      <div class="card__header">
+        <div class="card__title">Mijoz ma'lumotlari</div>
+        <button class="btn btn--ghost btn--sm">Tahrirlash</button>
+      </div>
+      <div class="card__body">
+        <div class="row flex-between"><span class="muted">F.I.Sh.</span><span class="strong">Qodirov Sherzod</span></div>
+        <div class="row flex-between"><span class="muted">Turi</span><span class="strong">Yuridik shaxs</span></div>
+        <div class="row flex-between"><span class="muted">Qarzi</span><span class="strong" style="color: var(--danger-500);">1 250 000 so'm</span></div>
+      </div>
+      <div class="card__footer">
+        <button class="btn btn--secondary btn--sm">Bekor qilish</button>
+        <button class="btn btn--primary btn--sm">Saqlash</button>
+      </div>
+    </div>
+
+    <div class="group-label">KPI kartalari</div>
+    <div class="card-grid">
+      <div class="kpi">
+        <div class="kpi__icon kpi__icon--brand">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg>
+        </div>
+        <div class="kpi__label">Jami sotuv (oy)</div>
+        <div class="kpi__value">48 320 000 so'm</div>
+        <div class="kpi__delta kpi__delta--up">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
+          +12.4%
+        </div>
+      </div>
+      <div class="kpi">
+        <div class="kpi__icon kpi__icon--success">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        </div>
+        <div class="kpi__label">Faol mijozlar</div>
+        <div class="kpi__value">214</div>
+        <div class="kpi__delta kpi__delta--up">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
+          +5.1%
+        </div>
+      </div>
+      <div class="kpi">
+        <div class="kpi__icon kpi__icon--warning">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.46 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        </div>
+        <div class="kpi__label">Kritik qoldiq</div>
+        <div class="kpi__value">7 mahsulot</div>
+        <div class="kpi__delta kpi__delta--down">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 17 13.5 8.5 8.5 13.5 2 7"/><polyline points="16 17 22 17 22 11"/></svg>
+          -2
+        </div>
+      </div>
+      <div class="kpi">
+        <div class="kpi__icon kpi__icon--danger">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+        </div>
+        <div class="kpi__label">To'lanmagan sotuvlar</div>
+        <div class="kpi__value">1 980 000 so'm</div>
+        <div class="kpi__delta kpi__delta--down">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 17 13.5 8.5 8.5 13.5 2 7"/><polyline points="16 17 22 17 22 11"/></svg>
+          -8.3%
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7. JADVAL NAMUNASI -->
+  <section class="section" id="jadval">
+    <div class="section__head">
+      <div class="section__index">07</div>
+      <div class="section__title">Jadval namunasi</div>
+      <div class="section__desc">4 qator qurilish materiali bilan — raqamlar o'ngga tekislangan va tabular-nums.</div>
+    </div>
+
+    <div class="table-wrap">
+      <div class="table-toolbar">
+        <div class="table-toolbar__filters">
+          <input class="input" style="width: 240px;" type="text" placeholder="Qidirish...">
+          <select class="select" style="width: 180px;"><option>Barcha kategoriyalar</option></select>
+        </div>
+        <button class="btn btn--primary btn--md">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          Qo'shish
+        </button>
+      </div>
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Mahsulot</th>
+            <th>SKU</th>
+            <th>Kategoriya</th>
+            <th class="table__num">Narx</th>
+            <th class="table__num">Qoldiq</th>
+            <th>Status</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><div class="table__cell-main"><strong>Sement M400 50kg qop</strong></div></td>
+            <td>SKU-00231</td>
+            <td>Qurilish aralashmalari</td>
+            <td class="table__num">48 000 so'm</td>
+            <td class="table__num">320 qop</td>
+            <td><span class="badge badge--yetkazilgan">Yetkazilgan</span></td>
+            <td class="table__actions">
+              <button class="icon-btn btn--sm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+            </td>
+          </tr>
+          <tr>
+            <td><div class="table__cell-main"><strong>Pishiq g'isht M150</strong></div></td>
+            <td>SKU-00118</td>
+            <td>G'isht va bloklar</td>
+            <td class="table__num">1 200 so'm</td>
+            <td class="table__num">12 400 dona</td>
+            <td><span class="badge badge--tasdiqlangan">Tasdiqlangan</span></td>
+            <td class="table__actions">
+              <button class="icon-btn btn--sm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+            </td>
+          </tr>
+          <tr>
+            <td><div class="table__cell-main"><strong>Armatura A500C &#8960;12</strong></div></td>
+            <td>SKU-00305</td>
+            <td>Metall buyumlar</td>
+            <td class="table__num">14 500 so'm</td>
+            <td class="table__num" style="color: var(--danger-500);">38 m</td>
+            <td><span class="badge badge--yangi">Yangi</span></td>
+            <td class="table__actions">
+              <button class="icon-btn btn--sm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+            </td>
+          </tr>
+          <tr>
+            <td><div class="table__cell-main"><strong>Gazoblok 600&times;300&times;200</strong></div></td>
+            <td>SKU-00092</td>
+            <td>G'isht va bloklar</td>
+            <td class="table__num">28 000 so'm</td>
+            <td class="table__num">980 dona</td>
+            <td><span class="badge badge--bekor">Bekor qilingan</span></td>
+            <td class="table__actions">
+              <button class="icon-btn btn--sm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="pagination">
+        <div class="pagination__info">1–4 / 134 ta natijadan ko'rsatilmoqda</div>
+        <div class="pagination__pages">
+          <button class="page-btn">&lsaquo;</button>
+          <button class="page-btn page-btn--active">1</button>
+          <button class="page-btn">2</button>
+          <button class="page-btn">3</button>
+          <button class="page-btn">&rsaquo;</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 8. MODAL NAMUNASI -->
+  <section class="section" id="modal">
+    <div class="section__head">
+      <div class="section__index">08</div>
+      <div class="section__title">Modal namunasi</div>
+      <div class="section__desc">Markazda, max-width 560px, orqa fon rgba(2,6,23,.5).</div>
+    </div>
+
+    <div class="modal-stage">
+      <div class="modal">
+        <div class="modal__header">
+          <div class="modal__title">Yangi mahsulot qo'shish</div>
+          <button class="modal__close">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div class="modal__body">
+          <div class="field">
+            <label class="label">Mahsulot nomi</label>
+            <input class="input" type="text" placeholder="Masalan: Sement M400 50kg qop">
+          </div>
+          <div class="field">
+            <label class="label">Kategoriya</label>
+            <select class="select"><option>Qurilish aralashmalari</option></select>
+          </div>
+        </div>
+        <div class="modal__footer">
+          <button class="btn btn--secondary btn--md">Bekor qilish</button>
+          <button class="btn btn--primary btn--md">Saqlash</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 9. TOAST -->
+  <section class="section" id="toast">
+    <div class="section__head">
+      <div class="section__index">09</div>
+      <div class="section__title">Toast xabarnomalar</div>
+      <div class="section__desc">4 tip — chap chetida 3px rangli chiziq bilan ajratiladi.</div>
+    </div>
+
+    <div class="toast-stack">
+      <div class="toast toast--success">
+        <span class="toast__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21.801 10A10 10 0 1 1 17 3.335"/><polyline points="9 11 12 14 22 4"/></svg></span>
+        <div class="toast__text">
+          <div class="toast__title">Sotuv muvaffaqiyatli yaratildi</div>
+          <div class="toast__desc">SOT-2026-000142 raqamli sotuv saqlandi.</div>
+        </div>
+      </div>
+      <div class="toast toast--warning">
+        <span class="toast__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.46 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></span>
+        <div class="toast__text">
+          <div class="toast__title">Kritik qoldiq aniqlandi</div>
+          <div class="toast__desc">Sement M400 qoldig'i minimal darajadan past.</div>
+        </div>
+      </div>
+      <div class="toast toast--danger">
+        <span class="toast__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg></span>
+        <div class="toast__text">
+          <div class="toast__title">Omborda yetarli qoldiq yo'q</div>
+          <div class="toast__desc">Sement M400 uchun so'ralgan miqdor mavjud emas.</div>
+        </div>
+      </div>
+      <div class="toast toast--info">
+        <span class="toast__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg></span>
+        <div class="toast__text">
+          <div class="toast__title">Yangi hisobot tayyor</div>
+          <div class="toast__desc">Oktyabr oyi uchun sotuv hisoboti tayyorlandi.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 10. SPACING VA RADIUS MASSHTABI -->
+  <section class="section" id="masshtab">
+    <div class="section__head">
+      <div class="section__index">10</div>
+      <div class="section__title">Spacing va radius masshtabi</div>
+      <div class="section__desc">4px bazisli spacing shkalasi va radius darajalari vizual ko'rinishda.</div>
+    </div>
+
+    <div class="group-label">Spacing</div>
+    <div>
+      <div class="scale-row"><div class="scale-row__label">--sp-1 (4px)</div><div class="scale-row__bar" style="width: var(--sp-1);"></div></div>
+      <div class="scale-row"><div class="scale-row__label">--sp-2 (8px)</div><div class="scale-row__bar" style="width: var(--sp-2);"></div></div>
+      <div class="scale-row"><div class="scale-row__label">--sp-3 (12px)</div><div class="scale-row__bar" style="width: var(--sp-3);"></div></div>
+      <div class="scale-row"><div class="scale-row__label">--sp-4 (16px)</div><div class="scale-row__bar" style="width: var(--sp-4);"></div></div>
+      <div class="scale-row"><div class="scale-row__label">--sp-5 (20px)</div><div class="scale-row__bar" style="width: var(--sp-5);"></div></div>
+      <div class="scale-row"><div class="scale-row__label">--sp-6 (24px)</div><div class="scale-row__bar" style="width: var(--sp-6);"></div></div>
+      <div class="scale-row"><div class="scale-row__label">--sp-8 (32px)</div><div class="scale-row__bar" style="width: var(--sp-8);"></div></div>
+      <div class="scale-row"><div class="scale-row__label">--sp-10 (40px)</div><div class="scale-row__bar" style="width: var(--sp-10);"></div></div>
+      <div class="scale-row"><div class="scale-row__label">--sp-12 (48px)</div><div class="scale-row__bar" style="width: var(--sp-12);"></div></div>
+      <div class="scale-row"><div class="scale-row__label">--sp-16 (64px)</div><div class="scale-row__bar" style="width: var(--sp-16);"></div></div>
+    </div>
+
+    <div class="group-label">Radius</div>
+    <div class="radius-grid">
+      <div class="radius-item"><div class="radius-box" style="border-radius: var(--r-sm);"></div><div class="radius-item__label">--r-sm (6px)</div></div>
+      <div class="radius-item"><div class="radius-box" style="border-radius: var(--r-md);"></div><div class="radius-item__label">--r-md (8px)</div></div>
+      <div class="radius-item"><div class="radius-box" style="border-radius: var(--r-lg);"></div><div class="radius-item__label">--r-lg (12px)</div></div>
+      <div class="radius-item"><div class="radius-box" style="border-radius: var(--r-xl);"></div><div class="radius-item__label">--r-xl (16px)</div></div>
+      <div class="radius-item"><div class="radius-box" style="border-radius: var(--r-full); width: 64px;"></div><div class="radius-item__label">--r-full</div></div>
+    </div>
+  </section>
+
+</div>
+</body>
+</html>
