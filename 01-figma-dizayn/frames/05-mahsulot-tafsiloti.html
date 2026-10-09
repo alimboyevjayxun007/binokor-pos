@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BINOKOR — Mahsulot tafsiloti</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="_shell.css">
+  <style>
+    /* Faqat shu freymga xos qo'shimcha klasslar (_shell.css o'zgartirilmagan) */
+
+    /* 2 ustunli kontent: chap keng + o'ng yon panel */
+    .prod-detail-grid {
+      display: flex;
+      align-items: flex-start;
+      gap: var(--sp-5);
+    }
+    .prod-detail-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
+    .prod-detail-side { width: 352px; flex-shrink: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
+
+    /* Zichroq karta — chap ustun kartalarida joy tejash uchun */
+    .prod-card-tight { padding: var(--sp-3) var(--sp-4); }
+    .prod-card-tight .card__header { margin-bottom: var(--sp-2); }
+
+    /* Katta rasm-o'rinbosar */
+    .prod-thumb-lg {
+      width: 140px;
+      height: 140px;
+      border-radius: var(--r-lg);
+      background: var(--neutral-100);
+      color: var(--neutral-400);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .prod-thumb-lg svg { width: 52px; height: 52px; }
+
+    /* Zichroq jadval — omborlar / harakatlar ro'yxatlari uchun */
+    .prod-table-compact td { height: 30px; padding: var(--sp-1) var(--sp-4); }
+    .prod-table-compact th { padding: var(--sp-1) var(--sp-4); }
+
+    /* Kritik qoldiq ogohlantirish kartasi */
+    .prod-alert {
+      background: var(--warning-50);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--warning-500);
+      border-radius: var(--r-lg);
+      padding: var(--sp-4);
+      box-shadow: var(--sh-sm);
+      display: flex;
+      flex-direction: column;
+      gap: var(--sp-3);
+    }
+    .prod-alert__body { display: flex; align-items: flex-start; gap: var(--sp-3); }
+    .prod-alert__icon { color: var(--accent-700); flex-shrink: 0; }
+    .prod-alert__text { font-size: var(--fs-body); line-height: var(--lh-body); color: var(--text-primary); }
+  </style>
+</head>
+<body>
+<div class="frame">
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar">
+
+    <div class="sidebar__logo">
+      <div class="sidebar__logo-mark">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-6h6v6"/></svg>
+      </div>
+      <span class="sidebar__logo-text">BINOKOR</span>
+    </div>
+
+    <nav class="sidebar__nav">
+
+      <div class="nav-group-label">Asosiy</div>
+
+      <a class="nav-item" href="03-boshqaruv-paneli.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+        <span>Boshqaruv paneli</span>
+      </a>
+
+      <a class="nav-item" href="08-sotuvlar.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2 3h2.2l2.3 12.1a2 2 0 0 0 2 1.6h8.6a2 2 0 0 0 2-1.6L21 7H5.3"/></svg>
+        <span>Sotuvlar</span>
+        <span class="nav-item__badge">6</span>
+      </a>
+
+      <a class="nav-item" href="10-mijozlar.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>Mijozlar</span>
+      </a>
+
+      <div class="nav-group-label">Ombor</div>
+
+      <a class="nav-item nav-item--active" href="04-mahsulotlar.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+        <span>Mahsulotlar</span>
+      </a>
+
+      <a class="nav-item" href="06-ombor-qoldiqlari.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 8.35V20a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8.35"/><path d="M2 8.35 12 2l10 6.35"/><path d="M6 18h12"/><path d="M6 14h12"/></svg>
+        <span>Ombor qoldiqlari</span>
+      </a>
+
+      <a class="nav-item" href="07-kirim-chiqim.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3v10"/><path d="m21 9-4 4-4-4"/><path d="M7 21V11"/><path d="m3 15 4-4 4 4"/></svg>
+        <span>Kirim / Chiqim</span>
+      </a>
+
+      <div class="nav-group-label">Boshqaruv</div>
+
+      <a class="nav-item" href="11-hisobotlar.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="m7 15 3.5-3.5 2.5 2.5L18 9"/></svg>
+        <span>Hisobotlar</span>
+      </a>
+
+      <a class="nav-item" href="12-profil.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+        <span>Profil va sozlamalar</span>
+      </a>
+
+    </nav>
+
+    <div class="sidebar__user">
+      <div class="avatar">AJ</div>
+      <div class="sidebar__user-info">
+        <span class="sidebar__user-name">Alimboyev Jayxun</span>
+        <span class="sidebar__user-role">Administrator</span>
+      </div>
+    </div>
+
+  </aside>
+
+  <!-- MAIN -->
+  <div class="main">
+
+    <header class="topbar">
+      <div class="topbar__search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="text" placeholder="Qidirish: mahsulot, mijoz, sotuv" readonly>
+      </div>
+      <div class="topbar__actions">
+        <button class="icon-btn" aria-label="Bildirishnomalar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10.27 21a2 2 0 0 0 3.46 0"/><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/></svg>
+          <span class="badge-dot"></span>
+        </button>
+        <button class="icon-btn" aria-label="Yordam">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
+        </button>
+        <div class="avatar">AJ</div>
+      </div>
+    </header>
+
+    <main class="content">
+
+      <nav class="breadcrumb">
+        <span>Bosh sahifa</span>
+        <span class="breadcrumb__sep">/</span>
+        <span>Mahsulotlar</span>
+        <span class="breadcrumb__sep">/</span>
+        <span class="breadcrumb__current">Sement M400 50kg qop</span>
+      </nav>
+
+      <div class="page-header">
+        <div class="page-header__text">
+          <h1 class="page-title">Sement M400 50kg qop</h1>
+          <p class="page-subtitle">SKU: SM-M400-50 · Qurilish aralashmalari · Qizilqum Sement AJ</p>
+        </div>
+        <div class="page-header__actions">
+          <button class="btn btn--secondary btn--md">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            Tahrirlash
+          </button>
+          <button class="btn btn--secondary btn--md">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Kirim qilish
+          </button>
+          <button class="btn btn--danger btn--md">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
+            O'chirish
+          </button>
+        </div>
+      </div>
+
+      <div class="prod-detail-grid">
+
+        <!-- CHAP USTUN -->
+        <div class="prod-detail-main">
+
+          <div class="card prod-card-tight">
+            <div class="card__header">
+              <div class="card__title">Umumiy ma'lumot</div>
+            </div>
+            <div class="row gap-3" style="align-items: flex-start;">
+              <div class="prod-thumb-lg">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+              </div>
+              <div class="col gap-1" style="flex: 1;">
+                <div class="row flex-between"><span class="muted t-small">SKU</span><span class="strong t-small">SM-M400-50</span></div>
+                <div class="row flex-between"><span class="muted t-small">Kategoriya</span><span class="strong t-small">Qurilish aralashmalari</span></div>
+                <div class="row flex-between"><span class="muted t-small">O'lchov birligi</span><span class="strong t-small">qop (50 kg)</span></div>
+                <div class="row flex-between"><span class="muted t-small">Yetkazib beruvchi</span><span class="strong t-small">Qizilqum Sement AJ</span></div>
+                <div class="row flex-between"><span class="muted t-small">Holat</span><span class="badge badge--yetkazilgan">Faol</span></div>
+                <div class="row flex-between"><span class="muted t-small">Qo'shilgan</span><span class="strong t-small">12.01.2026</span></div>
+              </div>
+            </div>
+            <p class="t-small muted mt-2">Portlandsement M400, umumqurilish ishlari uchun. Qop og'irligi 50 kg. Saqlash muddati — ishlab chiqarilgan kundan 60 kun.</p>
+          </div>
+
+          <div class="card prod-card-tight">
+            <div class="card__header">
+              <div class="card__title">Omborlar bo'yicha qoldiq</div>
+            </div>
+            <div class="table-wrap" style="box-shadow: none;">
+              <table class="table prod-table-compact">
+                <thead>
+                  <tr>
+                    <th>Ombor</th>
+                    <th class="table__num">Qoldiq</th>
+                    <th class="table__num">Minimal</th>
+                    <th>Holat</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>Markaziy ombor</td>
+                    <td class="table__num" style="color: var(--danger-500);">18 qop</td>
+                    <td class="table__num">100 qop</td>
+                    <td><span class="badge badge--bekor">Kritik</span></td>
+                  </tr>
+                  <tr>
+                    <td>Yunusobod filiali</td>
+                    <td class="table__num">145 qop</td>
+                    <td class="table__num">60 qop</td>
+                    <td><span class="badge badge--yetkazilgan">Yetarli</span></td>
+                  </tr>
+                  <tr>
+                    <td>Chilonzor filiali</td>
+                    <td class="table__num">72 qop</td>
+                    <td class="table__num">50 qop</td>
+                    <td><span class="badge badge--yetkazilgan">Yetarli</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="row flex-between" style="border-top: 1px solid var(--border); padding-top: var(--sp-3); margin-top: var(--sp-1);">
+              <span class="strong t-small">Jami</span>
+              <span class="strong t-small">235 qop</span>
+            </div>
+          </div>
+
+          <div class="card prod-card-tight">
+            <div class="card__header">
+              <div class="card__title">Oxirgi harakatlar</div>
+            </div>
+            <div class="table-wrap" style="box-shadow: none;">
+              <table class="table prod-table-compact">
+                <thead>
+                  <tr>
+                    <th>Sana</th>
+                    <th>Turi</th>
+                    <th class="table__num">Miqdor</th>
+                    <th>Ombor</th>
+                    <th>Xodim</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>09.10.2026</td>
+                    <td><span class="badge badge--chiqim">Chiqim</span></td>
+                    <td class="table__num" style="color: var(--danger-500);">−40 qop</td>
+                    <td>Markaziy ombor</td>
+                    <td>Karimova Nilufar</td>
+                  </tr>
+                  <tr>
+                    <td>07.10.2026</td>
+                    <td><span class="badge badge--kirim">Kirim</span></td>
+                    <td class="table__num" style="color: var(--success-500);">+200 qop</td>
+                    <td>Markaziy ombor</td>
+                    <td>Toshmatov Bekzod</td>
+                  </tr>
+                  <tr>
+                    <td>05.10.2026</td>
+                    <td><span class="badge badge--chiqim">Chiqim</span></td>
+                    <td class="table__num" style="color: var(--danger-500);">−85 qop</td>
+                    <td>Yunusobod filiali</td>
+                    <td>Karimova Nilufar</td>
+                  </tr>
+                  <tr>
+                    <td>02.10.2026</td>
+                    <td><span class="badge badge--korreksiya">Korreksiya</span></td>
+                    <td class="table__num" style="color: var(--danger-500);">−3 qop</td>
+                    <td>Markaziy ombor</td>
+                    <td>Toshmatov Bekzod</td>
+                  </tr>
+                  <tr>
+                    <td>28.09.2026</td>
+                    <td><span class="badge badge--kirim">Kirim</span></td>
+                    <td class="table__num" style="color: var(--success-500);">+150 qop</td>
+                    <td>Chilonzor filiali</td>
+                    <td>Toshmatov Bekzod</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- O'NG YON PANEL -->
+        <div class="prod-detail-side">
+
+          <div class="card prod-card-tight">
+            <div class="card__header">
+              <div class="card__title">Narxlar</div>
+            </div>
+            <div class="col gap-2">
+              <div class="row flex-between"><span class="muted t-small">Kelish narxi</span><span class="strong t-small">41 000 so'm</span></div>
+              <div class="row flex-between"><span class="muted t-small">Sotuv narxi</span><span class="strong" style="font-size: var(--fs-h2); font-weight: 700;">48 000 so'm</span></div>
+              <div class="row flex-between"><span class="muted t-small">Foyda</span><span class="strong t-small">7 000 so'm</span></div>
+              <div class="row flex-between"><span class="muted t-small">Marja</span><span class="strong t-small" style="color: var(--success-500);">17.1%</span></div>
+            </div>
+          </div>
+
+          <div class="card prod-card-tight">
+            <div class="card__header">
+              <div class="card__title">Statistika (30 kun)</div>
+            </div>
+            <div class="col gap-2">
+              <div class="row flex-between"><span class="muted t-small">Sotilgan</span><span class="strong t-small">612 qop</span></div>
+              <div class="row flex-between"><span class="muted t-small">Tushum</span><span class="strong t-small">29 376 000 so'm</span></div>
+              <div class="row flex-between"><span class="muted t-small">Sotuvlar soni</span><span class="strong t-small">48 ta</span></div>
+              <div class="row flex-between"><span class="muted t-small">O'rtacha partiya</span><span class="strong t-small">12.8 qop</span></div>
+            </div>
+            <svg viewBox="0 0 320 60" width="100%" height="60" style="margin-top: var(--sp-3);" preserveAspectRatio="none">
+              <path d="M0 44 C 20 40, 30 48, 48 42 S 76 20, 94 26 S 122 38, 140 34 S 168 12, 186 16 S 214 30, 232 24 S 260 8, 278 10 S 306 18, 320 14"
+                    fill="none" stroke="var(--brand-500)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+
+          <div class="prod-alert">
+            <div class="prod-alert__body">
+              <span class="prod-alert__icon">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.46 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+              </span>
+              <span class="prod-alert__text">Markaziy omborda qoldiq minimal darajadan past (18 / 100 qop). Yetkazib beruvchiga buyurtma berish tavsiya etiladi.</span>
+            </div>
+            <button class="btn btn--secondary btn--sm" style="align-self: flex-start;">Buyurtma berish</button>
+          </div>
+
+        </div>
+
+      </div>
+
+    </main>
+  </div>
+</div>
+</body>
+</html>

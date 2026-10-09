@@ -14,12 +14,12 @@
 | Dizayn tokenlari (CSS) | [`tokens/tokens.css`](tokens/tokens.css) | 106 ta CSS o'zgaruvchi — 2-bosqichda frontend ham shu faylni ishlatadi |
 | Dizayn tokenlari (JSON) | [`tokens/design-tokens.json`](tokens/design-tokens.json) | W3C Design Tokens formati — Figma "Tokens Studio" plugini import qiladi |
 | Komponentlar kutubxonasi | [`frames/00-komponentlar.html`](frames/00-komponentlar.html) | Barcha komponentlar, variantlar va holatlar bitta sahifada |
-| Sahifa maketlari | [`frames/01..12-*.html`](frames/) | 12 ta sahifa, har biri 1440×1024 px |
+| Sahifa maketlari | [`frames/01..12-*.html`](frames/) | 13 ta sahifa, har biri aynan 1440×1024 px |
 | PNG eksportlar | [`export/`](export/) | 2× (Retina) sifatda, hisobot va taqdimot uchun |
 | Umumiy uslublar | [`frames/_shell.css`](frames/_shell.css) | 166 ta komponent klassi, hammasi tokenlar ustiga qurilgan |
 | Kanonik skelet | [`frames/_partials.html`](frames/_partials.html) | Sidebar/topbar namunasi — barcha freymlarda bir xil |
 
-**Minimal talab 5 ta sahifa edi — 12 ta sahifa + komponentlar kutubxonasi tayyorlandi.**
+**Minimal talab 5 ta sahifa edi — 13 ta sahifa + komponentlar kutubxonasi tayyorlandi (jami 14 freym).**
 
 ---
 
@@ -31,7 +31,8 @@
 | 01 | `01-kirish.html` | Tizimga kirish |
 | 02 | `02-royxatdan-otish.html` | Ro'yxatdan o'tish |
 | 03 | `03-boshqaruv-paneli.html` | Boshqaruv paneli (dashboard) |
-| 04 | `04-mahsulotlar.html` | Mahsulotlar ro'yxati + CRUD modal |
+| 04 | `04-mahsulotlar.html` | Mahsulotlar ro'yxati |
+| 04b | `04b-mahsulot-modal.html` | Mahsulot qo'shish modali |
 | 05 | `05-mahsulot-tafsiloti.html` | Mahsulot tafsiloti |
 | 06 | `06-ombor-qoldiqlari.html` | Ombor qoldiqlari |
 | 07 | `07-kirim-chiqim.html` | Kirim / Chiqim harakatlari |
@@ -86,6 +87,7 @@ matn qatlamlari, ranglar — hammasi Figma obyektlariga aylanadi.
    http://127.0.0.1:8899/frames/02-royxatdan-otish.html
    http://127.0.0.1:8899/frames/03-boshqaruv-paneli.html
    http://127.0.0.1:8899/frames/04-mahsulotlar.html
+   http://127.0.0.1:8899/frames/04b-mahsulot-modal.html
    http://127.0.0.1:8899/frames/05-mahsulot-tafsiloti.html
    http://127.0.0.1:8899/frames/06-ombor-qoldiqlari.html
    http://127.0.0.1:8899/frames/07-kirim-chiqim.html

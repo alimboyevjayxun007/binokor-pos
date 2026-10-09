@@ -45,8 +45,8 @@ qoldiq yetmasa sotuv umuman yaratilmaydi.
 
 | № | Bosqich | Papka | Holat |
 |---|---|---|---|
-| 1 | Figma — dastur dizaynini yaratish | [`01-figma-dizayn/`](01-figma-dizayn/) | 🔄 jarayonda |
-| 2 | Frontend — foydalanuvchi interfeysi | [`02-frontend/`](02-frontend/) | ⬜ kutilmoqda |
+| 1 | Figma — dastur dizaynini yaratish | [`01-figma-dizayn/`](01-figma-dizayn/) | ✅ **tugallandi** (`v0.1-figma`) |
+| 2 | Frontend — foydalanuvchi interfeysi | [`02-frontend/`](02-frontend/) | 🔄 jarayonda |
 | 3 | Backend — server qismi | [`03-backend/`](03-backend/) | ⬜ kutilmoqda |
 | 4 | Ma'lumotlar bazasi va integratsiya | [`04-database/`](04-database/) | ⬜ kutilmoqda |
 
@@ -58,7 +58,7 @@ qoldiq yetmasa sotuv umuman yaratilmaydi.
 
 | Talab | Minimal | Loyihada |
 |---|---|---|
-| Figma — sahifa dizayni | 5 ta | **12 ta** + komponentlar kutubxonasi |
+| Figma — sahifa dizayni | 5 ta | **14 ta freym** ✅ |
 | Frontend — ishlaydigan sahifa | 5 ta | **16 ta marshrut** (rejada) |
 | Backend — API, CRUD, autentifikatsiya | bor | **12 modul**, JWT + rolli ruxsat (rejada) |
 | Ma'lumotlar bazasi — bog'langan jadval | 4 ta | **12 ta jadval** (rejada) |

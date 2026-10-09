@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BINOKOR — Yangi sotuv</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="_shell.css">
+  <style>
+    /* ===== 09-yangi-sotuv.html uchun sahifaga xos klasslar (pos-*) ===== */
+    .pos-layout {
+      flex: 1;
+      display: flex;
+      gap: var(--sp-5);
+      min-height: 0;
+    }
+
+    .pos-col {
+      height: 100%;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .pos-col--left  { flex: 0 0 740px; }
+    .pos-col--right { flex: 0 0 372px; }
+
+    /* ---- chap: mahsulot tanlash ---- */
+    .pos-left-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: var(--sp-4);
+      min-height: 0;
+    }
+
+    .pos-search { position: relative; width: 100%; }
+    .pos-search svg {
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 18px;
+      height: 18px;
+      color: var(--neutral-400);
+    }
+    .pos-search .input { padding-left: 38px; }
+
+    .pos-chips { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+    .pos-chip--active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: var(--neutral-0);
+    }
+
+    .pos-grid-wrap {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      min-height: 0;
+    }
+
+    .pos-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: var(--sp-3);
+    }
+
+    .pos-product {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: var(--sp-1);
+      border: 1px solid var(--border);
+      border-radius: var(--r-md);
+      padding: var(--sp-3);
+      background: var(--bg-surface);
+    }
+
+    .pos-product__img {
+      height: 100px;
+      border-radius: var(--r-sm);
+      background: var(--neutral-100);
+      color: var(--neutral-400);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .pos-product__img svg { width: 30px; height: 30px; }
+
+    .pos-product__name {
+      font-size: var(--fs-small);
+      font-weight: 600;
+      line-height: var(--lh-small);
+      color: var(--text-primary);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      min-height: 36px;
+    }
+
+    .pos-product__sku {
+      font-size: var(--fs-caption);
+      line-height: var(--lh-caption);
+      color: var(--text-muted);
+    }
+
+    .pos-product__meta {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: var(--sp-2);
+    }
+
+    .pos-product__price {
+      font-size: var(--fs-body-strong);
+      font-weight: 700;
+      color: var(--brand-600);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .pos-product__stock {
+      font-size: var(--fs-caption);
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .pos-product__stock--low { color: var(--danger-500); font-weight: 600; }
+
+    .pos-product__add {
+      position: absolute;
+      top: var(--sp-2);
+      right: var(--sp-2);
+      width: 24px;
+      height: 24px;
+      border-radius: var(--r-full);
+      background: var(--primary);
+      color: var(--neutral-0);
+      border: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+    }
+    .pos-product__add svg { width: 14px; height: 14px; }
+
+    /* ---- o'ng: savat ---- */
+    .pos-cart-body { flex: 1; min-height: 0; }
+
+    .pos-header-actions {
+      display: flex;
+      align-items: center;
+      gap: var(--sp-2);
+    }
+
+    .pos-customer { display: flex; flex-direction: column; gap: var(--sp-1); }
+    .pos-customer__row { display: flex; align-items: center; gap: var(--sp-2); }
+    .pos-customer__row .select { flex: 1; }
+
+    .pos-hint {
+      font-size: var(--fs-small);
+      line-height: var(--lh-small);
+      color: var(--text-secondary);
+    }
+
+    .pos-cart-list { display: flex; flex-direction: column; }
+
+    .pos-cart-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: var(--sp-1) 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .pos-cart-row:last-child { border-bottom: none; }
+
+    .pos-cart-row__top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: var(--sp-2);
+    }
+
+    .pos-cart-row__name {
+      font-size: var(--fs-body-strong);
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .pos-cart-row__amount {
+      font-size: var(--fs-body-strong);
+      font-weight: 700;
+      color: var(--text-primary);
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .pos-cart-row__bottom {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--sp-2);
+    }
+
+    .pos-cart-row__calc {
+      font-size: var(--fs-small);
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .pos-stepper { display: inline-flex; align-items: center; gap: var(--sp-1); }
+
+    .pos-step-btn {
+      width: 20px;
+      height: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid var(--border);
+      border-radius: var(--r-sm);
+      background: var(--bg-surface);
+      color: var(--text-secondary);
+      padding: 0;
+    }
+    .pos-step-btn svg { width: 11px; height: 11px; }
+
+    .pos-qty {
+      font-size: var(--fs-caption);
+      font-weight: 600;
+      color: var(--text-primary);
+      min-width: 16px;
+      text-align: center;
+    }
+
+    .pos-cart-row__remove {
+      width: 20px;
+      height: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--neutral-400);
+      background: none;
+      border: none;
+      padding: 0;
+    }
+    .pos-cart-row__remove svg { width: 14px; height: 14px; }
+
+    .pos-totals {
+      background: var(--neutral-50);
+      border-radius: var(--r-md);
+      padding: var(--sp-3) var(--sp-4);
+      display: flex;
+      flex-direction: column;
+      gap: var(--sp-2);
+    }
+
+    .pos-totals__row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--sp-2);
+    }
+
+    .pos-totals__label { font-size: var(--fs-body); color: var(--text-secondary); }
+
+    .pos-totals__value {
+      font-size: var(--fs-body);
+      font-weight: 600;
+      color: var(--text-primary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .pos-discount-input {
+      width: 112px;
+      height: 28px;
+      padding: 0 var(--sp-2);
+      text-align: right;
+      color: var(--danger-500);
+      font-weight: 600;
+      font-size: var(--fs-small);
+    }
+
+    .pos-totals__divider { height: 1px; background: var(--border); }
+
+    .pos-totals__row--total .pos-totals__label {
+      font-size: var(--fs-h3);
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .pos-totals__row--total .pos-totals__value {
+      font-size: 24px;
+      font-weight: 700;
+      line-height: 28px;
+      color: var(--text-primary);
+    }
+
+    .pos-payment { display: flex; flex-direction: column; gap: var(--sp-2); }
+
+    .pos-segment { display: flex; gap: var(--sp-2); }
+    .pos-segment .btn { flex: 1; }
+
+    .pos-submit {
+      width: 100%;
+      margin-top: auto;
+    }
+  </style>
+</head>
+<body>
+<div class="frame">
+
+  <!-- ===== SIDEBAR (aynan _partials.html dan, "Sotuvlar" aktiv) ===== -->
+  <aside class="sidebar">
+
+    <div class="sidebar__logo">
+      <div class="sidebar__logo-mark">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-6h6v6"/></svg>
+      </div>
+      <span class="sidebar__logo-text">BINOKOR</span>
+    </div>
+
+    <nav class="sidebar__nav">
+
+      <div class="nav-group-label">Asosiy</div>
+
+      <a class="nav-item" href="03-boshqaruv-paneli.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+        <span>Boshqaruv paneli</span>
+      </a>
+
+      <a class="nav-item nav-item--active" href="08-sotuvlar.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2 3h2.2l2.3 12.1a2 2 0 0 0 2 1.6h8.6a2 2 0 0 0 2-1.6L21 7H5.3"/></svg>
+        <span>Sotuvlar</span>
+        <span class="nav-item__badge">6</span>
+      </a>
+
+      <a class="nav-item" href="10-mijozlar.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>Mijozlar</span>
+      </a>
+
+      <div class="nav-group-label">Ombor</div>
+
+      <a class="nav-item" href="04-mahsulotlar.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+        <span>Mahsulotlar</span>
+      </a>
+
+      <a class="nav-item" href="06-ombor-qoldiqlari.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 8.35V20a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8.35"/><path d="M2 8.35 12 2l10 6.35"/><path d="M6 18h12"/><path d="M6 14h12"/></svg>
+        <span>Ombor qoldiqlari</span>
+      </a>
+
+      <a class="nav-item" href="07-kirim-chiqim.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3v10"/><path d="m21 9-4 4-4-4"/><path d="M7 21V11"/><path d="m3 15 4-4 4 4"/></svg>
+        <span>Kirim / Chiqim</span>
+      </a>
+
+      <div class="nav-group-label">Boshqaruv</div>
+
+      <a class="nav-item" href="11-hisobotlar.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="m7 15 3.5-3.5 2.5 2.5L18 9"/></svg>
+        <span>Hisobotlar</span>
+      </a>
+
+      <a class="nav-item" href="12-profil.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+        <span>Profil va sozlamalar</span>
+      </a>
+
+    </nav>
+
+    <div class="sidebar__user">
+      <div class="avatar">AJ</div>
+      <div class="sidebar__user-info">
+        <span class="sidebar__user-name">Alimboyev Jayxun</span>
+        <span class="sidebar__user-role">Administrator</span>
+      </div>
+    </div>
+
+  </aside>
+
+  <!-- ===== MAIN ===== -->
+  <div class="main">
+
+    <header class="topbar">
+      <div class="topbar__search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="text" placeholder="Qidirish: mahsulot, mijoz, sotuv" readonly>
+      </div>
+      <div class="topbar__actions">
+        <button class="icon-btn" aria-label="Bildirishnomalar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10.27 21a2 2 0 0 0 3.46 0"/><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/></svg>
+          <span class="badge-dot"></span>
+        </button>
+        <button class="icon-btn" aria-label="Yordam">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
+        </button>
+        <div class="avatar">AJ</div>
+      </div>
+    </header>
+
+    <main class="content">
+
+      <nav class="breadcrumb">
+        <span>Bosh sahifa</span>
+        <span class="breadcrumb__sep">/</span>
+        <span>Sotuvlar</span>
+        <span class="breadcrumb__sep">/</span>
+        <span class="breadcrumb__current">Yangi sotuv</span>
+      </nav>
+
+      <div class="page-header">
+        <div class="page-header__text">
+          <h1 class="page-title">Yangi sotuv</h1>
+          <p class="page-subtitle">SOT-2026-000185 · Markaziy ombor · Sotuvchi: Alimboyev Jayxun</p>
+        </div>
+        <div class="page-header__actions">
+          <button class="btn btn--ghost btn--md">Bekor qilish</button>
+          <button class="btn btn--secondary btn--md">Qoralama saqlash</button>
+        </div>
+      </div>
+
+      <div class="pos-layout">
+
+        <!-- ===== CHAP: MAHSULOT TANLASH ===== -->
+        <div class="card pos-col pos-col--left">
+          <div class="card__header">
+            <div class="card__title">Mahsulot tanlash</div>
+          </div>
+          <div class="card__body pos-left-body">
+
+            <div class="pos-search">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input class="input" type="text" placeholder="Mahsulot nomi, SKU yoki shtrix-kod">
+            </div>
+
+            <div class="pos-chips">
+              <span class="chip pos-chip--active">Barchasi</span>
+              <span class="chip">Qurilish aralashmalari</span>
+              <span class="chip">G'isht va bloklar</span>
+              <span class="chip">Metall buyumlar</span>
+              <span class="chip">Pardozlash</span>
+              <span class="chip">Tom yopish</span>
+            </div>
+
+            <div class="pos-grid-wrap">
+              <div class="pos-grid">
+
+                <div class="pos-product">
+                  <button class="pos-product__add" aria-label="Savatga qo'shish"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+                  <div class="pos-product__img"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg></div>
+                  <div class="pos-product__name">Sement M400 50kg qop</div>
+                  <div class="pos-product__sku">SM-M400-50</div>
+                  <div class="pos-product__meta">
+                    <span class="pos-product__price">48 000 so'm</span>
+                    <span class="pos-product__stock pos-product__stock--low">18 qop</span>
+                  </div>
+                </div>
+
+                <div class="pos-product">
+                  <button class="pos-product__add" aria-label="Savatga qo'shish"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+                  <div class="pos-product__img"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg></div>
+                  <div class="pos-product__name">Pishiq g'isht M150</div>
+                  <div class="pos-product__sku">GS-M150-01</div>
+                  <div class="pos-product__meta">
+                    <span class="pos-product__price">1 200 so'm</span>
+                    <span class="pos-product__stock">42 800 dona</span>
+                  </div>
+                </div>
+
+                <div class="pos-product">
+                  <button class="pos-product__add" aria-label="Savatga qo'shish"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+                  <div class="pos-product__img"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg></div>
+                  <div class="pos-product__name">Gazoblok 600×300×200</div>
+                  <div class="pos-product__sku">GB-630200</div>
+                  <div class="pos-product__meta">
+                    <span class="pos-product__price">28 000 so'm</span>
+                    <span class="pos-product__stock">1 240 dona</span>
+                  </div>
+                </div>
+
+                <div class="pos-product">
+                  <button class="pos-product__add" aria-label="Savatga qo'shish"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+                  <div class="pos-product__img"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg></div>
+                  <div class="pos-product__name">Armatura A500C ⌀12</div>
+                  <div class="pos-product__sku">AR-A500-12</div>
+                  <div class="pos-product__meta">
+                    <span class="pos-product__price">14 500 so'm</span>
+                    <span class="pos-product__stock">240 m</span>
+                  </div>
+                </div>
+
+                <div class="pos-product">
+                  <button class="pos-product__add" aria-label="Savatga qo'shish"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+                  <div class="pos-product__img"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg></div>
+                  <div class="pos-product__name">Qum (yuvilgan)</div>
+                  <div class="pos-product__sku">QM-YUV-01</div>
+                  <div class="pos-product__meta">
+                    <span class="pos-product__price">180 000 so'm</span>
+                    <span class="pos-product__stock">86 m³</span>
+                  </div>
+                </div>
+
+                <div class="pos-product">
+                  <button class="pos-product__add" aria-label="Savatga qo'shish"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+                  <div class="pos-product__img"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg></div>
+                  <div class="pos-product__name">Profil quvur 50×50×2</div>
+                  <div class="pos-product__sku">PR-QUV-50</div>
+                  <div class="pos-product__meta">
+                    <span class="pos-product__price">38 000 so'm</span>
+                    <span class="pos-product__stock">2 150 m</span>
+                  </div>
+                </div>
+
+              </div>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- ===== O'NG: SAVAT ===== -->
+        <div class="card pos-col pos-col--right">
+          <div class="card__header">
+            <div class="card__title">Savat</div>
+            <div class="pos-header-actions">
+              <span class="badge badge--tasdiqlangan">4 ta mahsulot</span>
+              <button class="btn btn--ghost btn--sm">Tozalash</button>
+            </div>
+          </div>
+          <div class="card__body pos-cart-body">
+
+            <div class="pos-customer">
+              <div class="pos-customer__row">
+                <select class="select">
+                  <option>Mijoz tanlang</option>
+                  <option selected>"Mega Qurilish" MChJ</option>
+                  <option>"Baraka Bild" MChJ</option>
+                  <option>Qodirov Sherzod</option>
+                </select>
+                <button class="icon-btn" aria-label="Yangi mijoz qo'shish"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg></button>
+              </div>
+              <div class="pos-hint">INN: 302154876 · Joriy qarz: 4 800 000 so'm</div>
+            </div>
+
+            <select class="select">
+              <option selected>Markaziy ombor</option>
+              <option>Yunusobod filiali</option>
+              <option>Chilonzor filiali</option>
+            </select>
+
+            <div class="pos-cart-list">
+
+              <div class="pos-cart-row">
+                <div class="pos-cart-row__top">
+                  <span class="pos-cart-row__name">Sement M400 50kg qop</span>
+                  <span class="pos-cart-row__amount">1 920 000 so'm</span>
+                </div>
+                <div class="pos-cart-row__bottom">
+                  <span class="pos-cart-row__calc">40 × 48 000</span>
+                  <div class="pos-stepper">
+                    <button class="pos-step-btn" aria-label="Kamaytirish"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+                    <span class="pos-qty">40</span>
+                    <button class="pos-step-btn" aria-label="Oshirish"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+                  </div>
+                  <button class="pos-cart-row__remove" aria-label="O'chirish"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
+                </div>
+              </div>
+
+              <div class="pos-cart-row">
+                <div class="pos-cart-row__top">
+                  <span class="pos-cart-row__name">Armatura A500C ⌀12</span>
+                  <span class="pos-cart-row__amount">1 740 000 so'm</span>
+                </div>
+                <div class="pos-cart-row__bottom">
+                  <span class="pos-cart-row__calc">120 × 14 500</span>
+                  <div class="pos-stepper">
+                    <button class="pos-step-btn" aria-label="Kamaytirish"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+                    <span class="pos-qty">120</span>
+                    <button class="pos-step-btn" aria-label="Oshirish"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+                  </div>
+                  <button class="pos-cart-row__remove" aria-label="O'chirish"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
+                </div>
+              </div>
+
+              <div class="pos-cart-row">
+                <div class="pos-cart-row__top">
+                  <span class="pos-cart-row__name">Gazoblok 600×300×200</span>
+                  <span class="pos-cart-row__amount">1 400 000 so'm</span>
+                </div>
+                <div class="pos-cart-row__bottom">
+                  <span class="pos-cart-row__calc">50 × 28 000</span>
+                  <div class="pos-stepper">
+                    <button class="pos-step-btn" aria-label="Kamaytirish"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+                    <span class="pos-qty">50</span>
+                    <button class="pos-step-btn" aria-label="Oshirish"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+                  </div>
+                  <button class="pos-cart-row__remove" aria-label="O'chirish"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
+                </div>
+              </div>
+
+              <div class="pos-cart-row">
+                <div class="pos-cart-row__top">
+                  <span class="pos-cart-row__name">Qum (yuvilgan)</span>
+                  <span class="pos-cart-row__amount">1 080 000 so'm</span>
+                </div>
+                <div class="pos-cart-row__bottom">
+                  <span class="pos-cart-row__calc">6 × 180 000</span>
+                  <div class="pos-stepper">
+                    <button class="pos-step-btn" aria-label="Kamaytirish"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+                    <span class="pos-qty">6</span>
+                    <button class="pos-step-btn" aria-label="Oshirish"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+                  </div>
+                  <button class="pos-cart-row__remove" aria-label="O'chirish"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
+                </div>
+              </div>
+
+            </div>
+
+            <div class="pos-totals">
+              <div class="pos-totals__row">
+                <span class="pos-totals__label">Oraliq summa</span>
+                <span class="pos-totals__value">6 140 000 so'm</span>
+              </div>
+              <div class="pos-totals__row">
+                <span class="pos-totals__label">Chegirma</span>
+                <input class="input pos-discount-input" type="text" value="140 000 so'm">
+              </div>
+              <div class="pos-totals__divider"></div>
+              <div class="pos-totals__row pos-totals__row--total">
+                <span class="pos-totals__label">Jami</span>
+                <span class="pos-totals__value">6 000 000 so'm</span>
+              </div>
+            </div>
+
+            <div class="pos-payment">
+              <div class="pos-segment">
+                <button class="btn btn--primary btn--md">Naqd</button>
+                <button class="btn btn--secondary btn--md">Plastik</button>
+                <button class="btn btn--secondary btn--md">O'tkazma</button>
+              </div>
+              <div class="field">
+                <label class="label">To'langan summa</label>
+                <input class="input" type="text" value="6 000 000">
+              </div>
+              <div class="pos-hint">Qaytim: <strong>0 so'm</strong></div>
+            </div>
+
+            <button class="btn btn--primary btn--lg pos-submit">Sotuvni yakunlash · 6 000 000 so'm</button>
+
+          </div>
+        </div>
+
+      </div>
+
+    </main>
+  </div>
+</div>
+</body>
+</html>

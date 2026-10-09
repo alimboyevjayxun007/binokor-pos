@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BINOKOR — Ombor qoldiqlari</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="_shell.css">
+
+  <style>
+    /* Faqat shu freymga xos qo'shimcha uslublar — _shell.css o'zgartirilmagan */
+
+    .whs-page-stack {
+      display: flex;
+      flex-direction: column;
+      gap: var(--sp-2);
+    }
+
+    /* Ombor tanlash kartalari */
+    .whs-wh-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: var(--sp-4);
+    }
+
+    .whs-wh-card {
+      padding: var(--sp-3);
+      cursor: pointer;
+    }
+
+    .whs-wh-card--active {
+      border-color: var(--brand-500);
+      background: var(--brand-50);
+    }
+
+    .whs-wh-card__stats {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      margin-top: var(--sp-2);
+    }
+
+    .whs-wh-card__stats > div:last-child {
+      text-align: right;
+    }
+
+    /* Xulosa statistik qutilari */
+    .whs-stat-row {
+      display: flex;
+      align-items: stretch;
+      gap: var(--sp-4);
+    }
+
+    .whs-stat-chip {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: var(--sp-2);
+      padding: var(--sp-2) var(--sp-4);
+      border: 1px solid var(--border);
+      border-radius: var(--r-md);
+      background: var(--bg-surface);
+    }
+
+    .whs-stat-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: var(--r-full);
+      flex-shrink: 0;
+    }
+
+    .whs-stat-dot--success { background: var(--success-500); }
+    .whs-stat-dot--warning { background: var(--warning-500); }
+    .whs-stat-dot--danger  { background: var(--danger-500); }
+
+    /* Jadval joylashuvi balandligini ixchamlashtirish uchun */
+    .whs-toolbar-sm { padding: var(--sp-2) var(--sp-4); }
+    .whs-pagination-sm { padding: var(--sp-2) var(--sp-4); }
+
+    /* Ombor qoldig'i holati — mavjud .badge bazasiga qo'shimcha ranglar */
+    .badge.whs-badge--kritik { background: var(--danger-50);  color: var(--danger-500); }
+    .badge.whs-badge--kam    { background: var(--warning-50); color: var(--accent-700); }
+    .badge.whs-badge--yetarli{ background: var(--success-50); color: var(--success-500); }
+  </style>
+</head>
+<body>
+<div class="frame">
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar">
+
+    <div class="sidebar__logo">
+      <div class="sidebar__logo-mark">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-6h6v6"/></svg>
+      </div>
+      <span class="sidebar__logo-text">BINOKOR</span>
+    </div>
+
+    <nav class="sidebar__nav">
+
+      <div class="nav-group-label">Asosiy</div>
+
+      <a class="nav-item" href="03-boshqaruv-paneli.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+        <span>Boshqaruv paneli</span>
+      </a>
+
+      <a class="nav-item" href="08-sotuvlar.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2 3h2.2l2.3 12.1a2 2 0 0 0 2 1.6h8.6a2 2 0 0 0 2-1.6L21 7H5.3"/></svg>
+        <span>Sotuvlar</span>
+        <span class="nav-item__badge">6</span>
+      </a>
+
+      <a class="nav-item" href="10-mijozlar.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>Mijozlar</span>
+      </a>
+
+      <div class="nav-group-label">Ombor</div>
+
+      <a class="nav-item" href="04-mahsulotlar.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+        <span>Mahsulotlar</span>
+      </a>
+
+      <a class="nav-item nav-item--active" href="06-ombor-qoldiqlari.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 8.35V20a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8.35"/><path d="M2 8.35 12 2l10 6.35"/><path d="M6 18h12"/><path d="M6 14h12"/></svg>
+        <span>Ombor qoldiqlari</span>
+      </a>
+
+      <a class="nav-item" href="07-kirim-chiqim.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3v10"/><path d="m21 9-4 4-4-4"/><path d="M7 21V11"/><path d="m3 15 4-4 4 4"/></svg>
+        <span>Kirim / Chiqim</span>
+      </a>
+
+      <div class="nav-group-label">Boshqaruv</div>
+
+      <a class="nav-item" href="11-hisobotlar.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="m7 15 3.5-3.5 2.5 2.5L18 9"/></svg>
+        <span>Hisobotlar</span>
+      </a>
+
+      <a class="nav-item" href="12-profil.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+        <span>Profil va sozlamalar</span>
+      </a>
+
+    </nav>
+
+    <div class="sidebar__user">
+      <div class="avatar">AJ</div>
+      <div class="sidebar__user-info">
+        <span class="sidebar__user-name">Alimboyev Jayxun</span>
+        <span class="sidebar__user-role">Administrator</span>
+      </div>
+    </div>
+
+  </aside>
+
+  <!-- MAIN -->
+  <div class="main">
+
+    <!-- TOPBAR -->
+    <header class="topbar">
+      <div class="topbar__search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="text" placeholder="Qidirish: mahsulot, mijoz, sotuv" readonly>
+      </div>
+      <div class="topbar__actions">
+        <button class="icon-btn" aria-label="Bildirishnomalar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10.27 21a2 2 0 0 0 3.46 0"/><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/></svg>
+          <span class="badge-dot"></span>
+        </button>
+        <button class="icon-btn" aria-label="Yordam">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
+        </button>
+        <div class="avatar">AJ</div>
+      </div>
+    </header>
+
+    <!-- CONTENT -->
+    <main class="content">
+
+      <nav class="breadcrumb">
+        <span>Bosh sahifa</span>
+        <span class="breadcrumb__sep">/</span>
+        <span class="breadcrumb__current">Ombor qoldiqlari</span>
+      </nav>
+
+      <div class="page-header">
+        <div class="page-header__text">
+          <h1 class="page-title">Ombor qoldiqlari</h1>
+          <p class="page-subtitle">09.10.2026 holatiga · 184 ta mahsulot · umumiy qiymat 1 284 500 000 so'm</p>
+        </div>
+        <div class="page-header__actions">
+          <button class="btn btn--secondary btn--md">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg>
+            Inventarizatsiya
+          </button>
+          <button class="btn btn--secondary btn--md">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Eksport
+          </button>
+          <button class="btn btn--primary btn--md">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Kirim qilish
+          </button>
+        </div>
+      </div>
+
+      <div class="whs-page-stack">
+
+        <!-- OMBOR TANLASH -->
+        <div class="whs-wh-grid">
+
+          <div class="card whs-wh-card whs-wh-card--active">
+            <div class="col gap-1">
+              <span class="t-body-strong">Barcha omborlar</span>
+              <span class="t-caption muted">3 ta filial</span>
+            </div>
+            <div class="whs-wh-card__stats">
+              <div class="col">
+                <span class="t-caption muted">Mahsulot</span>
+                <span class="t-body-strong">184 ta</span>
+              </div>
+              <div class="col">
+                <span class="t-caption muted">Qiymat</span>
+                <span class="t-body-strong">1 284 500 000 so'm</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="card whs-wh-card">
+            <div class="col gap-1">
+              <span class="t-body-strong">Markaziy ombor</span>
+              <span class="t-caption muted">Toshkent, Sergeli</span>
+            </div>
+            <div class="whs-wh-card__stats">
+              <div class="col">
+                <span class="t-caption muted">Mahsulot</span>
+                <span class="t-body-strong">184 ta</span>
+              </div>
+              <div class="col">
+                <span class="t-caption muted">Qiymat</span>
+                <span class="t-body-strong">712 300 000 so'm</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="card whs-wh-card">
+            <div class="col gap-1">
+              <span class="t-body-strong">Yunusobod filiali</span>
+              <span class="t-caption muted">Toshkent, Yunusobod</span>
+            </div>
+            <div class="whs-wh-card__stats">
+              <div class="col">
+                <span class="t-caption muted">Mahsulot</span>
+                <span class="t-body-strong">142 ta</span>
+              </div>
+              <div class="col">
+                <span class="t-caption muted">Qiymat</span>
+                <span class="t-body-strong">341 800 000 so'm</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="card whs-wh-card">
+            <div class="col gap-1">
+              <span class="t-body-strong">Chilonzor filiali</span>
+              <span class="t-caption muted">Toshkent, Chilonzor</span>
+            </div>
+            <div class="whs-wh-card__stats">
+              <div class="col">
+                <span class="t-caption muted">Mahsulot</span>
+                <span class="t-body-strong">128 ta</span>
+              </div>
+              <div class="col">
+                <span class="t-caption muted">Qiymat</span>
+                <span class="t-body-strong">230 400 000 so'm</span>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- XULOSA -->
+        <div class="whs-stat-row">
+          <div class="whs-stat-chip">
+            <span class="whs-stat-dot whs-stat-dot--success"></span>
+            <span class="t-small muted">Yetarli qoldiq</span>
+            <span class="t-body-strong">164 ta mahsulot</span>
+          </div>
+          <div class="whs-stat-chip">
+            <span class="whs-stat-dot whs-stat-dot--warning"></span>
+            <span class="t-small muted">Kam qoldiq</span>
+            <span class="t-body-strong">13 ta mahsulot</span>
+          </div>
+          <div class="whs-stat-chip">
+            <span class="whs-stat-dot whs-stat-dot--danger"></span>
+            <span class="t-small muted">Kritik / tugagan</span>
+            <span class="t-body-strong">7 ta mahsulot</span>
+          </div>
+        </div>
+
+        <!-- JADVAL -->
+        <div class="table-wrap">
+          <div class="table-toolbar whs-toolbar-sm">
+            <div class="table-toolbar__filters">
+              <input class="input" style="width: 320px;" type="text" placeholder="Mahsulot nomi yoki SKU">
+              <select class="select" style="width: 200px;"><option>Barcha kategoriyalar</option></select>
+              <select class="select" style="width: 160px;"><option>Barchasi</option></select>
+            </div>
+            <span class="t-small muted">184 tadan 1–9</span>
+          </div>
+          <table class="table">
+            <thead>
+              <tr>
+                <th>Mahsulot</th>
+                <th>SKU</th>
+                <th class="table__num">Markaziy</th>
+                <th class="table__num">Yunusobod</th>
+                <th class="table__num">Chilonzor</th>
+                <th class="table__num">Jami</th>
+                <th class="table__num">Minimal</th>
+                <th>Holat</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Sement M400 50kg qop</strong></td>
+                <td>SM-M400-50</td>
+                <td class="table__num">18</td>
+                <td class="table__num">145</td>
+                <td class="table__num">72</td>
+                <td class="table__num strong" style="color: var(--danger-500);">235</td>
+                <td class="table__num">100</td>
+                <td><span class="badge whs-badge--kritik">Kritik</span></td>
+              </tr>
+              <tr>
+                <td><strong>Pishiq g'isht M150</strong></td>
+                <td>GS-M150-01</td>
+                <td class="table__num">42 800</td>
+                <td class="table__num">18 200</td>
+                <td class="table__num">12 500</td>
+                <td class="table__num strong">73 500</td>
+                <td class="table__num">20 000</td>
+                <td><span class="badge whs-badge--yetarli">Yetarli</span></td>
+              </tr>
+              <tr>
+                <td><strong>Gazoblok 600×300×200</strong></td>
+                <td>GB-630200</td>
+                <td class="table__num">1 240</td>
+                <td class="table__num">680</td>
+                <td class="table__num">65</td>
+                <td class="table__num strong">1 985</td>
+                <td class="table__num">300</td>
+                <td><span class="badge whs-badge--yetarli">Yetarli</span></td>
+              </tr>
+              <tr>
+                <td><strong>Armatura A500C ⌀12</strong></td>
+                <td>AR-A500-12</td>
+                <td class="table__num">240</td>
+                <td class="table__num">1 850</td>
+                <td class="table__num">920</td>
+                <td class="table__num strong">3 010</td>
+                <td class="table__num">1 000</td>
+                <td><span class="badge whs-badge--kam">Kam</span></td>
+              </tr>
+              <tr>
+                <td><strong>Qum (yuvilgan)</strong></td>
+                <td>QM-YUV-01</td>
+                <td class="table__num">86</td>
+                <td class="table__num">42</td>
+                <td class="table__num">28</td>
+                <td class="table__num strong">156</td>
+                <td class="table__num">50</td>
+                <td><span class="badge whs-badge--yetarli">Yetarli</span></td>
+              </tr>
+              <tr>
+                <td><strong>Shifer 8 to'lqinli</strong></td>
+                <td>SH-8TLQ-01</td>
+                <td class="table__num">12</td>
+                <td class="table__num">34</td>
+                <td class="table__num">18</td>
+                <td class="table__num strong" style="color: var(--danger-500);">64</td>
+                <td class="table__num">50</td>
+                <td><span class="badge whs-badge--kritik">Kritik</span></td>
+              </tr>
+              <tr>
+                <td><strong>Taxta 25×150×6000</strong></td>
+                <td>TX-25X150</td>
+                <td class="table__num">310</td>
+                <td class="table__num">145</td>
+                <td class="table__num">96</td>
+                <td class="table__num strong">551</td>
+                <td class="table__num">150</td>
+                <td><span class="badge whs-badge--yetarli">Yetarli</span></td>
+              </tr>
+              <tr>
+                <td><strong>Penoplast 50mm</strong></td>
+                <td>PN-50MM-01</td>
+                <td class="table__num">9</td>
+                <td class="table__num">26</td>
+                <td class="table__num">14</td>
+                <td class="table__num strong" style="color: var(--danger-500);">49</td>
+                <td class="table__num">40</td>
+                <td><span class="badge whs-badge--kritik">Kritik</span></td>
+              </tr>
+              <tr>
+                <td><strong>Profil quvur 50×50×2</strong></td>
+                <td>PR-QUV-50</td>
+                <td class="table__num">2 150</td>
+                <td class="table__num">840</td>
+                <td class="table__num">610</td>
+                <td class="table__num strong">3 600</td>
+                <td class="table__num">800</td>
+                <td><span class="badge whs-badge--yetarli">Yetarli</span></td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="pagination whs-pagination-sm">
+            <div class="pagination__info">1–9 / 184 ta natijadan ko'rsatilmoqda</div>
+            <div class="pagination__pages">
+              <button class="page-btn" disabled>&lsaquo;</button>
+              <button class="page-btn page-btn--active">1</button>
+              <button class="page-btn">2</button>
+              <button class="page-btn">3</button>
+              <button class="page-btn">&rsaquo;</button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+    </main>
+  </div>
+</div>
+</body>
+</html>

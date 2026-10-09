@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BINOKOR — Mijozlar</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="_shell.css">
+  <style>
+    /* ===== 10-mijozlar.html uchun sahifaga xos klasslar (cust-*) ===== */
+    .cust-body {
+      display: flex;
+      flex-direction: column;
+      gap: var(--sp-4);
+    }
+
+    .cust-stats {
+      display: flex;
+      gap: var(--sp-4);
+    }
+
+    .cust-stat {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-lg);
+      padding: var(--sp-3) var(--sp-4);
+      box-shadow: var(--sh-sm);
+    }
+
+    .cust-stat__label {
+      font-size: var(--fs-caption);
+      font-weight: var(--fw-caption);
+      line-height: var(--lh-caption);
+      color: var(--text-secondary);
+    }
+
+    .cust-stat__value {
+      font-size: var(--fs-h2);
+      font-weight: 700;
+      line-height: var(--lh-h2);
+      color: var(--text-primary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .cust-stat__value--danger { color: var(--danger-500); }
+
+    .cust-filterbar {
+      display: flex;
+      align-items: center;
+      gap: var(--sp-4);
+    }
+
+    .cust-search {
+      position: relative;
+      width: 320px;
+    }
+
+    .cust-search svg {
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 16px;
+      height: 16px;
+      color: var(--neutral-400);
+    }
+
+    .cust-search .input { padding-left: 36px; }
+
+    .cust-select { width: 190px; }
+
+    .cust-chip {
+      cursor: default;
+    }
+
+    .cust-chip input {
+      width: 14px;
+      height: 14px;
+      accent-color: var(--primary);
+    }
+
+    .cust-person {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .cust-person__name {
+      font-size: var(--fs-body);
+      font-weight: 600;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .cust-person__email {
+      font-size: var(--fs-caption);
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .cust-avatar--legal   { background: var(--brand-100); color: var(--brand-700); }
+    .cust-avatar--person  { background: var(--accent-100); color: var(--accent-700); }
+
+    .cust-debt      { font-weight: 600; color: var(--danger-500); }
+    .cust-debt--none { color: var(--text-muted); font-weight: 400; }
+
+    .cust-badge--legal  { background: var(--brand-50); color: var(--brand-600); }
+    .cust-badge--person { background: var(--neutral-100); color: var(--text-secondary); }
+
+    /* Mijoz ustunida ism+email ikki qator bo'lgani uchun qator bo'yini ixchamlashtirish */
+    .table-wrap .table td {
+      padding-top: var(--sp-1);
+      padding-bottom: var(--sp-1);
+    }
+  </style>
+</head>
+<body>
+<div class="frame">
+
+  <!-- ===== SIDEBAR (aynan _partials.html dan, "Mijozlar" aktiv) ===== -->
+  <aside class="sidebar">
+
+    <div class="sidebar__logo">
+      <div class="sidebar__logo-mark">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-6h6v6"/></svg>
+      </div>
+      <span class="sidebar__logo-text">BINOKOR</span>
+    </div>
+
+    <nav class="sidebar__nav">
+
+      <div class="nav-group-label">Asosiy</div>
+
+      <a class="nav-item" href="03-boshqaruv-paneli.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+        <span>Boshqaruv paneli</span>
+      </a>
+
+      <a class="nav-item" href="08-sotuvlar.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2 3h2.2l2.3 12.1a2 2 0 0 0 2 1.6h8.6a2 2 0 0 0 2-1.6L21 7H5.3"/></svg>
+        <span>Sotuvlar</span>
+        <span class="nav-item__badge">6</span>
+      </a>
+
+      <a class="nav-item nav-item--active" href="10-mijozlar.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>Mijozlar</span>
+      </a>
+
+      <div class="nav-group-label">Ombor</div>
+
+      <a class="nav-item" href="04-mahsulotlar.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+        <span>Mahsulotlar</span>
+      </a>
+
+      <a class="nav-item" href="06-ombor-qoldiqlari.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 8.35V20a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8.35"/><path d="M2 8.35 12 2l10 6.35"/><path d="M6 18h12"/><path d="M6 14h12"/></svg>
+        <span>Ombor qoldiqlari</span>
+      </a>
+
+      <a class="nav-item" href="07-kirim-chiqim.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3v10"/><path d="m21 9-4 4-4-4"/><path d="M7 21V11"/><path d="m3 15 4-4 4 4"/></svg>
+        <span>Kirim / Chiqim</span>
+      </a>
+
+      <div class="nav-group-label">Boshqaruv</div>
+
+      <a class="nav-item" href="11-hisobotlar.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="m7 15 3.5-3.5 2.5 2.5L18 9"/></svg>
+        <span>Hisobotlar</span>
+      </a>
+
+      <a class="nav-item" href="12-profil.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+        <span>Profil va sozlamalar</span>
+      </a>
+
+    </nav>
+
+    <div class="sidebar__user">
+      <div class="avatar">AJ</div>
+      <div class="sidebar__user-info">
+        <span class="sidebar__user-name">Alimboyev Jayxun</span>
+        <span class="sidebar__user-role">Administrator</span>
+      </div>
+    </div>
+
+  </aside>
+
+  <!-- ===== MAIN ===== -->
+  <div class="main">
+
+    <header class="topbar">
+      <div class="topbar__search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="text" placeholder="Qidirish: mahsulot, mijoz, sotuv" readonly>
+      </div>
+      <div class="topbar__actions">
+        <button class="icon-btn" aria-label="Bildirishnomalar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10.27 21a2 2 0 0 0 3.46 0"/><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/></svg>
+          <span class="badge-dot"></span>
+        </button>
+        <button class="icon-btn" aria-label="Yordam">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
+        </button>
+        <div class="avatar">AJ</div>
+      </div>
+    </header>
+
+    <main class="content">
+
+      <nav class="breadcrumb">
+        <span>Bosh sahifa</span>
+        <span class="breadcrumb__sep">/</span>
+        <span class="breadcrumb__current">Mijozlar</span>
+      </nav>
+
+      <div class="page-header">
+        <div class="page-header__text">
+          <h1 class="page-title">Mijozlar</h1>
+          <p class="page-subtitle">Jami 214 ta mijoz · umumiy qarz 18 640 000 so'm</p>
+        </div>
+        <div class="page-header__actions">
+          <button class="btn btn--secondary btn--md">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Eksport
+          </button>
+          <button class="btn btn--primary btn--md">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Yangi mijoz
+          </button>
+        </div>
+      </div>
+
+      <div class="cust-body">
+
+        <div class="cust-stats">
+          <div class="cust-stat">
+            <div class="cust-stat__label">Jami mijozlar</div>
+            <div class="cust-stat__value">214</div>
+          </div>
+          <div class="cust-stat">
+            <div class="cust-stat__label">Jismoniy shaxs</div>
+            <div class="cust-stat__value">168</div>
+          </div>
+          <div class="cust-stat">
+            <div class="cust-stat__label">Yuridik shaxs</div>
+            <div class="cust-stat__value">46</div>
+          </div>
+          <div class="cust-stat">
+            <div class="cust-stat__label">Qarzdorlar</div>
+            <div class="cust-stat__value cust-stat__value--danger">23 ta · 18 640 000 so'm</div>
+          </div>
+        </div>
+
+        <div class="cust-filterbar">
+          <div class="cust-search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input class="input" type="text" placeholder="Ism, telefon yoki INN">
+          </div>
+          <select class="select cust-select">
+            <option>Barchasi</option>
+            <option>Jismoniy shaxs</option>
+            <option>Yuridik shaxs</option>
+          </select>
+          <select class="select cust-select">
+            <option>Qarzi bo'yicha</option>
+            <option>Ism bo'yicha</option>
+            <option>Sotuvlar soni bo'yicha</option>
+          </select>
+          <label class="chip cust-chip">
+            <input type="checkbox">
+            Faqat qarzdorlar
+          </label>
+        </div>
+
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th>Mijoz</th>
+                <th>Turi</th>
+                <th>Telefon</th>
+                <th>INN</th>
+                <th class="table__num">Sotuvlar</th>
+                <th class="table__num">Jami xarid</th>
+                <th class="table__num">Qarzi</th>
+                <th>Oxirgi</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><div class="table__cell-main"><div class="avatar avatar--sm cust-avatar--legal">MQ</div><div class="cust-person"><span class="cust-person__name">"Mega Qurilish" MChJ</span><span class="cust-person__email">info@megaqurilish.uz</span></div></div></td>
+                <td><span class="badge cust-badge--legal">Yuridik</span></td>
+                <td>+998 71 200 14 55</td>
+                <td>302154876</td>
+                <td class="table__num">42</td>
+                <td class="table__num">84 600 000</td>
+                <td class="table__num cust-debt">4 800 000</td>
+                <td>08.10.2026</td>
+                <td class="table__actions">
+                  <button class="icon-btn btn--sm" aria-label="Tahrirlash"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+                </td>
+              </tr>
+              <tr>
+                <td><div class="table__cell-main"><div class="avatar avatar--sm cust-avatar--legal">BB</div><div class="cust-person"><span class="cust-person__name">"Baraka Bild" MChJ</span><span class="cust-person__email">info@barakabild.uz</span></div></div></td>
+                <td><span class="badge cust-badge--legal">Yuridik</span></td>
+                <td>+998 71 215 08 20</td>
+                <td>305887412</td>
+                <td class="table__num">31</td>
+                <td class="table__num">62 300 000</td>
+                <td class="table__num cust-debt--none">—</td>
+                <td>01.10.2026</td>
+                <td class="table__actions">
+                  <button class="icon-btn btn--sm" aria-label="Tahrirlash"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+                </td>
+              </tr>
+              <tr>
+                <td><div class="table__cell-main"><div class="avatar avatar--sm cust-avatar--legal">YA</div><div class="cust-person"><span class="cust-person__name">"Yangi Avlod" MChJ</span><span class="cust-person__email">info@yangiavlod.uz</span></div></div></td>
+                <td><span class="badge cust-badge--legal">Yuridik</span></td>
+                <td>+998 71 234 71 09</td>
+                <td>309441253</td>
+                <td class="table__num">24</td>
+                <td class="table__num">48 900 000</td>
+                <td class="table__num cust-debt">2 140 000</td>
+                <td>05.10.2026</td>
+                <td class="table__actions">
+                  <button class="icon-btn btn--sm" aria-label="Tahrirlash"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+                </td>
+              </tr>
+              <tr>
+                <td><div class="table__cell-main"><div class="avatar avatar--sm cust-avatar--person">QS</div><div class="cust-person"><span class="cust-person__name">Qodirov Sherzod</span><span class="cust-person__email">sherzod.qodirov@gmail.com</span></div></div></td>
+                <td><span class="badge cust-badge--person">Jismoniy</span></td>
+                <td>+998 90 123 45 67</td>
+                <td>—</td>
+                <td class="table__num">28</td>
+                <td class="table__num">31 400 000</td>
+                <td class="table__num cust-debt--none">—</td>
+                <td>09.10.2026</td>
+                <td class="table__actions">
+                  <button class="icon-btn btn--sm" aria-label="Tahrirlash"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+                </td>
+              </tr>
+              <tr>
+                <td><div class="table__cell-main"><div class="avatar avatar--sm cust-avatar--legal">QS</div><div class="cust-person"><span class="cust-person__name">"Qurilish Servis" MChJ</span><span class="cust-person__email">info@qservis.uz</span></div></div></td>
+                <td><span class="badge cust-badge--legal">Yuridik</span></td>
+                <td>+998 71 244 36 18</td>
+                <td>311205649</td>
+                <td class="table__num">21</td>
+                <td class="table__num">29 700 000</td>
+                <td class="table__num cust-debt">3 950 000</td>
+                <td>28.09.2026</td>
+                <td class="table__actions">
+                  <button class="icon-btn btn--sm" aria-label="Tahrirlash"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+                </td>
+              </tr>
+              <tr>
+                <td><div class="table__cell-main"><div class="avatar avatar--sm cust-avatar--person">YZ</div><div class="cust-person"><span class="cust-person__name">Yusupova Zilola</span><span class="cust-person__email">zilola.yusupova@gmail.com</span></div></div></td>
+                <td><span class="badge cust-badge--person">Jismoniy</span></td>
+                <td>+998 93 540 22 18</td>
+                <td>—</td>
+                <td class="table__num">19</td>
+                <td class="table__num">14 200 000</td>
+                <td class="table__num cust-debt">870 000</td>
+                <td>08.10.2026</td>
+                <td class="table__actions">
+                  <button class="icon-btn btn--sm" aria-label="Tahrirlash"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+                </td>
+              </tr>
+              <tr>
+                <td><div class="table__cell-main"><div class="avatar avatar--sm cust-avatar--person">EO</div><div class="cust-person"><span class="cust-person__name">Ergashev Oybek</span><span class="cust-person__email">oybek.ergashev@gmail.com</span></div></div></td>
+                <td><span class="badge cust-badge--person">Jismoniy</span></td>
+                <td>+998 94 711 60 34</td>
+                <td>—</td>
+                <td class="table__num">17</td>
+                <td class="table__num">11 800 000</td>
+                <td class="table__num cust-debt">1 150 000</td>
+                <td>06.10.2026</td>
+                <td class="table__actions">
+                  <button class="icon-btn btn--sm" aria-label="Tahrirlash"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+                </td>
+              </tr>
+              <tr>
+                <td><div class="table__cell-main"><div class="avatar avatar--sm cust-avatar--person">RD</div><div class="cust-person"><span class="cust-person__name">Rahimov Doniyor</span><span class="cust-person__email">doniyor.rahimov@gmail.com</span></div></div></td>
+                <td><span class="badge cust-badge--person">Jismoniy</span></td>
+                <td>+998 97 302 85 41</td>
+                <td>—</td>
+                <td class="table__num">15</td>
+                <td class="table__num">9 450 000</td>
+                <td class="table__num cust-debt--none">—</td>
+                <td>05.10.2026</td>
+                <td class="table__actions">
+                  <button class="icon-btn btn--sm" aria-label="Tahrirlash"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+                </td>
+              </tr>
+              <tr>
+                <td><div class="table__cell-main"><div class="avatar avatar--sm cust-avatar--person">SM</div><div class="cust-person"><span class="cust-person__name">Sultonova Malika</span><span class="cust-person__email">malika.sultonova@gmail.com</span></div></div></td>
+                <td><span class="badge cust-badge--person">Jismoniy</span></td>
+                <td>+998 91 628 09 73</td>
+                <td>—</td>
+                <td class="table__num">12</td>
+                <td class="table__num">6 280 000</td>
+                <td class="table__num cust-debt--none">—</td>
+                <td>02.10.2026</td>
+                <td class="table__actions">
+                  <button class="icon-btn btn--sm" aria-label="Tahrirlash"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+                </td>
+              </tr>
+              <tr>
+                <td><div class="table__cell-main"><div class="avatar avatar--sm cust-avatar--legal">TQ</div><div class="cust-person"><span class="cust-person__name">"Tong Quruvchi" MChJ</span><span class="cust-person__email">info@tongquruvchi.uz</span></div></div></td>
+                <td><span class="badge cust-badge--legal">Yuridik</span></td>
+                <td>+998 71 267 41 92</td>
+                <td>314778035</td>
+                <td class="table__num">11</td>
+                <td class="table__num">18 350 000</td>
+                <td class="table__num cust-debt">2 470 000</td>
+                <td>24.09.2026</td>
+                <td class="table__actions">
+                  <button class="icon-btn btn--sm" aria-label="Tahrirlash"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="pagination">
+            <div class="pagination__info">1–10 / 214 ta natijadan ko'rsatilmoqda</div>
+            <div class="pagination__pages">
+              <button class="page-btn">&lsaquo;</button>
+              <button class="page-btn page-btn--active">1</button>
+              <button class="page-btn">2</button>
+              <button class="page-btn">3</button>
+              <button class="page-btn">&rsaquo;</button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+    </main>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BINOKOR — Tizimga kirish</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+<link rel="stylesheet" href="_shell.css">
+
+<style>
+  /* ===== 01-kirish.html — faqat shu sahifaga xos klasslar (prefiks: auth-) ===== */
+
+  .auth-side {
+    width: 560px;
+    flex-shrink: 0;
+    height: 100%;
+    background-color: var(--neutral-900);
+    background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.035) 0px, rgba(255,255,255,.035) 1px, transparent 1px, transparent 15px);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: var(--sp-10) var(--sp-10);
+  }
+
+  .auth-side__middle {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-8);
+  }
+
+  .auth-hero__title {
+    font-size: var(--fs-display);
+    font-weight: var(--fw-display);
+    line-height: var(--lh-display);
+    color: var(--neutral-0);
+    max-width: 420px;
+  }
+
+  .auth-benefits {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-4);
+  }
+
+  .auth-benefit {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-3);
+  }
+
+  .auth-benefit__icon {
+    width: 36px;
+    height: 36px;
+    border-radius: var(--r-md);
+    background: rgba(255,255,255,.08);
+    color: var(--neutral-0);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .auth-benefit__icon svg { width: 18px; height: 18px; }
+
+  .auth-benefit__text {
+    font-size: var(--fs-body);
+    font-weight: 500;
+    line-height: var(--lh-body);
+    color: var(--neutral-300);
+  }
+
+  .auth-side__footer {
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+    color: var(--neutral-500);
+  }
+
+  .auth-main {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--sp-8);
+    background: var(--bg-surface);
+    padding: var(--sp-8);
+  }
+
+  .auth-card {
+    width: 400px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-6);
+  }
+
+  .auth-card__head {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-1);
+  }
+
+  .auth-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-4);
+  }
+
+  .auth-input-wrap { position: relative; }
+
+  .auth-input-wrap .input { padding-right: var(--sp-10); }
+
+  .auth-input-eye {
+    position: absolute;
+    right: var(--sp-3);
+    top: 50%;
+    transform: translateY(-50%);
+    width: 18px;
+    height: 18px;
+    color: var(--neutral-400);
+  }
+
+  .auth-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .auth-link {
+    font-size: var(--fs-small);
+    font-weight: 600;
+    color: var(--primary);
+  }
+
+  .auth-full { width: 100%; }
+
+  .auth-divider {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-3);
+    color: var(--text-muted);
+    font-size: var(--fs-small);
+  }
+
+  .auth-divider__line {
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+
+  .auth-switch {
+    text-align: center;
+    font-size: var(--fs-body);
+    color: var(--text-secondary);
+  }
+
+  .auth-demo {
+    width: 400px;
+    background: var(--neutral-50);
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    padding: var(--sp-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-3);
+  }
+
+  .auth-demo__title {
+    font-size: var(--fs-small);
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .auth-demo__table {
+    display: grid;
+    grid-template-columns: 92px 1fr 90px;
+    row-gap: var(--sp-2);
+    column-gap: var(--sp-3);
+  }
+
+  .auth-demo__head {
+    font-size: var(--fs-overline);
+    font-weight: var(--fw-overline);
+    letter-spacing: var(--ls-overline);
+    text-transform: var(--tt-overline);
+    color: var(--text-muted);
+  }
+
+  .auth-demo__cell {
+    font-size: var(--fs-caption);
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .auth-demo__cell--role {
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+</style>
+</head>
+<body>
+
+<div class="frame">
+
+  <!-- CHAP PANEL — brend -->
+  <aside class="auth-side">
+
+    <div class="sidebar__logo">
+      <div class="sidebar__logo-mark">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-6h6v6"/></svg>
+      </div>
+      <span class="sidebar__logo-text">BINOKOR</span>
+    </div>
+
+    <div class="auth-side__middle">
+      <h1 class="auth-hero__title">Qurilish materiallari savdosi va ombor hisobi — bitta tizimda</h1>
+
+      <div class="auth-benefits">
+        <div class="auth-benefit">
+          <div class="auth-benefit__icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 8.35V20a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8.35"/><path d="M2 8.35 12 2l10 6.35"/><path d="M6 18h12"/><path d="M6 14h12"/></svg>
+          </div>
+          <span class="auth-benefit__text">Real vaqtda ombor qoldiqlari</span>
+        </div>
+        <div class="auth-benefit">
+          <div class="auth-benefit__icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2 3h2.2l2.3 12.1a2 2 0 0 0 2 1.6h8.6a2 2 0 0 0 2-1.6L21 7H5.3"/></svg>
+          </div>
+          <span class="auth-benefit__text">Sotuv va to'lovlar nazorati</span>
+        </div>
+        <div class="auth-benefit">
+          <div class="auth-benefit__icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="m7 15 3.5-3.5 2.5 2.5L18 9"/></svg>
+          </div>
+          <span class="auth-benefit__text">Batafsil hisobotlar va tahlil</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="auth-side__footer">© 2026 BINOKOR · Toshkent axborot texnologiyalari universiteti</div>
+
+  </aside>
+
+  <!-- O'NG PANEL — kirish formasi -->
+  <div class="auth-main">
+
+    <div class="auth-card">
+      <div class="auth-card__head">
+        <h1 class="page-title">Tizimga kirish</h1>
+        <p class="page-subtitle">Hisobingizga kirib, ishni davom ettiring</p>
+      </div>
+
+      <form class="auth-form">
+        <div class="field">
+          <label class="label">Email</label>
+          <input class="input" type="text" value="admin@binokor.uz" readonly>
+        </div>
+
+        <div class="field">
+          <label class="label">Parol</label>
+          <div class="auth-input-wrap">
+            <input class="input" type="password" value="Parol123!" readonly>
+            <svg class="auth-input-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+          </div>
+        </div>
+
+        <div class="auth-row">
+          <label class="checkbox"><input type="checkbox" checked> Meni eslab qol</label>
+          <a class="auth-link" href="#">Parolni unutdingizmi?</a>
+        </div>
+
+        <button type="button" class="btn btn--primary btn--lg auth-full">Kirish</button>
+
+        <div class="auth-divider">
+          <span class="auth-divider__line"></span>
+          <span>yoki</span>
+          <span class="auth-divider__line"></span>
+        </div>
+
+        <button type="button" class="btn btn--secondary btn--lg auth-full">Demo hisob bilan kirish</button>
+      </form>
+
+      <p class="auth-switch">Hisobingiz yo'qmi? <a class="auth-link" href="02-royxatdan-otish.html">Ro'yxatdan o'tish</a></p>
+    </div>
+
+    <div class="auth-demo">
+      <div class="auth-demo__title">Demo hisoblar</div>
+      <div class="auth-demo__table">
+        <span class="auth-demo__head">Rol</span>
+        <span class="auth-demo__head">Email</span>
+        <span class="auth-demo__head">Parol</span>
+
+        <span class="auth-demo__cell auth-demo__cell--role">Administrator</span>
+        <span class="auth-demo__cell">admin@binokor.uz</span>
+        <span class="auth-demo__cell">Parol123!</span>
+
+        <span class="auth-demo__cell auth-demo__cell--role">Menejer</span>
+        <span class="auth-demo__cell">menejer@binokor.uz</span>
+        <span class="auth-demo__cell">Parol123!</span>
+
+        <span class="auth-demo__cell auth-demo__cell--role">Omborchi</span>
+        <span class="auth-demo__cell">omborchi@binokor.uz</span>
+        <span class="auth-demo__cell">Parol123!</span>
+
+        <span class="auth-demo__cell auth-demo__cell--role">Sotuvchi</span>
+        <span class="auth-demo__cell">sotuvchi@binokor.uz</span>
+        <span class="auth-demo__cell">Parol123!</span>
+      </div>
+    </div>
+
+  </div>
+
+</div>
+</body>
+</html>

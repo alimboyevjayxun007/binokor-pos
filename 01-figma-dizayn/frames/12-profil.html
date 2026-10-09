@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BINOKOR — Profil va sozlamalar</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="_shell.css">
+  <style>
+    /* ===== 12-profil.html — faqat shu sahifaga xos klasslar (prefiks: prof-) ===== */
+
+    .prof-grid {
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      gap: var(--sp-6);
+      align-items: start;
+    }
+
+    .prof-col {
+      display: flex;
+      flex-direction: column;
+      gap: var(--sp-6);
+      min-width: 0;
+    }
+
+    .prof-avatar-row {
+      display: flex;
+      align-items: center;
+      gap: var(--sp-4);
+      margin-bottom: var(--sp-5);
+    }
+
+    .prof-avatar {
+      width: 80px;
+      height: 80px;
+      border-radius: var(--r-full);
+      background: var(--brand-100);
+      color: var(--brand-700);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: var(--fs-display);
+      font-weight: var(--fw-display);
+      flex-shrink: 0;
+    }
+
+    .prof-avatar-actions {
+      display: flex;
+      gap: var(--sp-2);
+    }
+
+    .prof-form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: var(--sp-4);
+    }
+
+    .prof-pass-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: var(--sp-4);
+      margin-bottom: var(--sp-4);
+    }
+
+    .prof-status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: var(--fs-body);
+    }
+
+    .prof-status-row__label { color: var(--text-secondary); }
+    .prof-status-row__value { color: var(--text-primary); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+    .prof-activity {
+      display: flex;
+      flex-direction: column;
+      gap: var(--sp-4);
+    }
+
+    .prof-activity__item {
+      display: flex;
+      align-items: flex-start;
+      gap: var(--sp-3);
+    }
+
+    .prof-activity__icon {
+      width: 32px;
+      height: 32px;
+      border-radius: var(--r-md);
+      background: var(--neutral-100);
+      color: var(--neutral-600);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .prof-activity__icon svg { width: 16px; height: 16px; }
+
+    .prof-activity__text {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .prof-activity__title {
+      font-size: var(--fs-small);
+      font-weight: 600;
+      line-height: var(--lh-small);
+      color: var(--text-primary);
+    }
+
+    .prof-activity__time {
+      font-size: var(--fs-caption);
+      line-height: var(--lh-caption);
+      color: var(--text-muted);
+    }
+  </style>
+</head>
+<body>
+<div class="frame">
+
+  <!-- SIDEBAR — _partials.html bilan aynan bir xil, faqat "Profil va sozlamalar" aktiv -->
+  <aside class="sidebar">
+
+    <div class="sidebar__logo">
+      <div class="sidebar__logo-mark">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-6h6v6"/></svg>
+      </div>
+      <span class="sidebar__logo-text">BINOKOR</span>
+    </div>
+
+    <nav class="sidebar__nav">
+
+      <div class="nav-group-label">Asosiy</div>
+
+      <a class="nav-item" href="03-boshqaruv-paneli.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+        <span>Boshqaruv paneli</span>
+      </a>
+
+      <a class="nav-item" href="08-sotuvlar.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2 3h2.2l2.3 12.1a2 2 0 0 0 2 1.6h8.6a2 2 0 0 0 2-1.6L21 7H5.3"/></svg>
+        <span>Sotuvlar</span>
+        <span class="nav-item__badge">6</span>
+      </a>
+
+      <a class="nav-item" href="10-mijozlar.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>Mijozlar</span>
+      </a>
+
+      <div class="nav-group-label">Ombor</div>
+
+      <a class="nav-item" href="04-mahsulotlar.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+        <span>Mahsulotlar</span>
+      </a>
+
+      <a class="nav-item" href="06-ombor-qoldiqlari.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 8.35V20a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8.35"/><path d="M2 8.35 12 2l10 6.35"/><path d="M6 18h12"/><path d="M6 14h12"/></svg>
+        <span>Ombor qoldiqlari</span>
+      </a>
+
+      <a class="nav-item" href="07-kirim-chiqim.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3v10"/><path d="m21 9-4 4-4-4"/><path d="M7 21V11"/><path d="m3 15 4-4 4 4"/></svg>
+        <span>Kirim / Chiqim</span>
+      </a>
+
+      <div class="nav-group-label">Boshqaruv</div>
+
+      <a class="nav-item" href="11-hisobotlar.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="m7 15 3.5-3.5 2.5 2.5L18 9"/></svg>
+        <span>Hisobotlar</span>
+      </a>
+
+      <a class="nav-item nav-item--active" href="12-profil.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+        <span>Profil va sozlamalar</span>
+      </a>
+
+    </nav>
+
+    <div class="sidebar__user">
+      <div class="avatar">AJ</div>
+      <div class="sidebar__user-info">
+        <span class="sidebar__user-name">Alimboyev Jayxun</span>
+        <span class="sidebar__user-role">Administrator</span>
+      </div>
+    </div>
+
+  </aside>
+
+  <!-- MAIN -->
+  <div class="main">
+
+    <header class="topbar">
+      <div class="topbar__search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="text" placeholder="Qidirish: mahsulot, mijoz, sotuv" readonly>
+      </div>
+      <div class="topbar__actions">
+        <button class="icon-btn" aria-label="Bildirishnomalar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10.27 21a2 2 0 0 0 3.46 0"/><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/></svg>
+          <span class="badge-dot"></span>
+        </button>
+        <button class="icon-btn" aria-label="Yordam">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
+        </button>
+        <div class="avatar">AJ</div>
+      </div>
+    </header>
+
+    <main class="content">
+
+      <nav class="breadcrumb">
+        <span>Bosh sahifa</span>
+        <span class="breadcrumb__sep">/</span>
+        <span class="breadcrumb__current">Profil va sozlamalar</span>
+      </nav>
+
+      <div class="page-header">
+        <div class="page-header__text">
+          <h1 class="page-title">Profil va sozlamalar</h1>
+          <p class="page-subtitle">Shaxsiy ma'lumotlaringiz va tizim sozlamalari</p>
+        </div>
+        <div class="page-header__actions">
+          <button class="btn btn--secondary btn--md">Bekor qilish</button>
+          <button class="btn btn--primary btn--md">O'zgarishlarni saqlash</button>
+        </div>
+      </div>
+
+      <nav class="tabs">
+        <span class="tab tab--active">Shaxsiy ma'lumotlar</span>
+        <span class="tab">Xavfsizlik</span>
+        <span class="tab">Bildirishnomalar</span>
+        <span class="tab">Tizim</span>
+      </nav>
+
+      <div class="prof-grid">
+
+        <!-- CHAP USTUN -->
+        <div class="prof-col">
+
+          <div class="card">
+            <div class="card__header">
+              <div class="card__title">Shaxsiy ma'lumotlar</div>
+            </div>
+            <div class="card__body">
+
+              <div class="prof-avatar-row">
+                <div class="prof-avatar">AJ</div>
+                <div class="prof-avatar-actions">
+                  <button class="btn btn--secondary btn--sm">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                    Rasmni o'zgartirish
+                  </button>
+                  <button class="btn btn--ghost btn--sm">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                    O'chirish
+                  </button>
+                </div>
+              </div>
+
+              <div class="prof-form-grid">
+                <div class="field" style="grid-column: span 2;">
+                  <label class="label">F.I.Sh.</label>
+                  <input class="input" type="text" value="Alimboyev Jayxun">
+                </div>
+                <div class="field">
+                  <label class="label">Email</label>
+                  <input class="input" type="text" value="admin@binokor.uz">
+                </div>
+                <div class="field">
+                  <label class="label">Telefon</label>
+                  <input class="input" type="text" value="+998 90 123 45 67">
+                </div>
+                <div class="field">
+                  <label class="label">Rol</label>
+                  <input class="input" type="text" value="Administrator" disabled>
+                </div>
+                <div class="field">
+                  <label class="label">Ombor</label>
+                  <select class="select">
+                    <option selected>Markaziy ombor</option>
+                    <option>Yunusobod filiali</option>
+                    <option>Chilonzor filiali</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label class="label">Til</label>
+                  <select class="select">
+                    <option selected>O'zbekcha</option>
+                    <option>Русский</option>
+                    <option>English</option>
+                  </select>
+                </div>
+              </div>
+
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card__header">
+              <div class="card__title">Parolni o'zgartirish</div>
+            </div>
+            <div class="card__body">
+              <div class="prof-pass-grid">
+                <div class="field">
+                  <label class="label">Joriy parol</label>
+                  <input class="input" type="password" value="Parol123!">
+                </div>
+                <div class="field">
+                  <label class="label">Yangi parol</label>
+                  <input class="input" type="password" placeholder="Yangi parol">
+                </div>
+                <div class="field">
+                  <label class="label">Yangi parolni tasdiqlash</label>
+                  <input class="input" type="password" placeholder="Yangi parolni takrorlang">
+                </div>
+              </div>
+              <button class="btn btn--secondary btn--md">Parolni yangilash</button>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- O'NG USTUN -->
+        <div class="prof-col">
+
+          <div class="card">
+            <div class="card__header">
+              <div class="card__title">Hisob holati</div>
+            </div>
+            <div class="card__body">
+              <div class="prof-status-row">
+                <span class="prof-status-row__label">Holat</span>
+                <span class="badge badge--yetkazilgan">Faol</span>
+              </div>
+              <div class="prof-status-row">
+                <span class="prof-status-row__label">Ro'yxatdan o'tgan</span>
+                <span class="prof-status-row__value">12.01.2026</span>
+              </div>
+              <div class="prof-status-row">
+                <span class="prof-status-row__label">Oxirgi kirish</span>
+                <span class="prof-status-row__value">09.10.2026, 09:14</span>
+              </div>
+              <div class="prof-status-row">
+                <span class="prof-status-row__label">Jami sotuvlar</span>
+                <span class="prof-status-row__value">184 ta</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card__header">
+              <div class="card__title">Oxirgi faoliyat</div>
+            </div>
+            <div class="card__body">
+              <div class="prof-activity">
+                <div class="prof-activity__item">
+                  <div class="prof-activity__icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2 3h2.2l2.3 12.1a2 2 0 0 0 2 1.6h8.6a2 2 0 0 0 2-1.6L21 7H5.3"/></svg>
+                  </div>
+                  <div class="prof-activity__text">
+                    <span class="prof-activity__title">Yangi sotuv yaratildi · SOT-2026-000184</span>
+                    <span class="prof-activity__time">25 daqiqa oldin</span>
+                  </div>
+                </div>
+                <div class="prof-activity__item">
+                  <div class="prof-activity__icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                  </div>
+                  <div class="prof-activity__text">
+                    <span class="prof-activity__title">Mahsulot tahrirlandi · Sement M400</span>
+                    <span class="prof-activity__time">2 soat oldin</span>
+                  </div>
+                </div>
+                <div class="prof-activity__item">
+                  <div class="prof-activity__icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3v10"/><path d="m21 9-4 4-4-4"/><path d="M7 21V11"/><path d="m3 15 4-4 4 4"/></svg>
+                  </div>
+                  <div class="prof-activity__text">
+                    <span class="prof-activity__title">Ombor kirimi · 120 qop</span>
+                    <span class="prof-activity__time">kecha</span>
+                  </div>
+                </div>
+                <div class="prof-activity__item">
+                  <div class="prof-activity__icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="m7 10 5 5 5-5"/><path d="M3 21h18"/></svg>
+                  </div>
+                  <div class="prof-activity__text">
+                    <span class="prof-activity__title">Hisobot yuklab olindi · Sentabr</span>
+                    <span class="prof-activity__time">3 kun oldin</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+
+    </main>
+  </div>
+</div>
+</body>
+</html>
