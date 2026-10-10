@@ -1,0 +1,61 @@
+/* ==========================================================================
+   BINOKOR — uslublar kirish nuqtasi
+
+   Tartib muhim:
+   1. tokens.css  — 1-bosqichdagi dizayn tokenlari (rang, shrift, spacing...)
+   2. shell.css   — 1-bosqichdagi komponent uslublari + responsiv qatlam
+   3. tailwind    — faqat layout yordamchilari uchun (grid, flex, gap, hidden...)
+
+   Komponent ko'rinishi (tugma, input, jadval, badge) shell.css dan keladi,
+   tailwind esa faqat sahifa ichidagi joylashuv uchun ishlatiladi. Shu sababli
+   maketdagi ko'rinish dasturda ham aynan saqlanadi.
+   ========================================================================== */
+
+@import './styles/tokens.css';
+@import './styles/shell.css';
+@import './styles/auth.css';
+@import 'tailwindcss';
+
+/* Tailwind'ning o'z preflight'i shell.css reset'i bilan to'qnashmasligi uchun
+   tokenlarimizni Tailwind temasiga ham e'lon qilamiz — shunda `text-brand-500`
+   kabi utility'lar ham bir xil rangni beradi. */
+@theme {
+  --color-brand-50: var(--brand-50);
+  --color-brand-100: var(--brand-100);
+  --color-brand-500: var(--brand-500);
+  --color-brand-600: var(--brand-600);
+  --color-brand-700: var(--brand-700);
+  --color-accent-500: var(--accent-500);
+  --color-neutral-50: var(--neutral-50);
+  --color-neutral-200: var(--neutral-200);
+  --color-neutral-500: var(--neutral-500);
+  --color-neutral-900: var(--neutral-900);
+  --color-success-500: var(--success-500);
+  --color-warning-500: var(--warning-500);
+  --color-danger-500: var(--danger-500);
+
+  --font-sans: var(--font-sans);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg-page);
+  font-family: var(--font-sans);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Marshrut almashganda sahifa yuqorisiga qaytish uchun yumshoq o'tish */
+@media (prefers-reduced-motion: no-preference) {
+  .content {
+    scroll-behavior: smooth;
+  }
+}

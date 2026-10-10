@@ -1,0 +1,275 @@
+/* ==========================================================================
+   BINOKOR — autentifikatsiya sahifalari uslublari
+
+   MANBA: 01-figma-dizayn/frames/01-kirish.html va 02-royxatdan-otish.html
+   fayllaridagi `<style>` bloklari — maketdan to'g'ridan-to'g'ri ko'chirilgan.
+   Oxirida kichik ekranlar uchun responsiv qoidalar qo'shilgan (maketda yo'q edi).
+   ========================================================================== */
+
+.auth-side {
+  width: 560px;
+  flex-shrink: 0;
+  height: 100%;
+  background-color: var(--neutral-900);
+  background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.035) 0px, rgba(255,255,255,.035) 1px, transparent 1px, transparent 15px);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: var(--sp-10) var(--sp-10);
+}
+
+.auth-side__middle {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-8);
+}
+
+.auth-hero__title {
+  font-size: var(--fs-display);
+  font-weight: var(--fw-display);
+  line-height: var(--lh-display);
+  color: var(--neutral-0);
+  max-width: 420px;
+}
+
+.auth-benefits {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.auth-benefit {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.auth-benefit__icon {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-md);
+  background: rgba(255,255,255,.08);
+  color: var(--neutral-0);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.auth-benefit__icon svg {
+  width: 18px; height: 18px;
+}
+
+.auth-benefit__text {
+  font-size: var(--fs-body);
+  font-weight: 500;
+  line-height: var(--lh-body);
+  color: var(--neutral-300);
+}
+
+.auth-side__footer {
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  color: var(--neutral-500);
+}
+
+.auth-main {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-8);
+  background: var(--bg-surface);
+  padding: var(--sp-8);
+}
+
+.auth-card {
+  width: 400px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
+}
+
+.auth-card__head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.auth-input-wrap {
+  position: relative;
+}
+
+.auth-input-wrap .input {
+  padding-right: var(--sp-10);
+}
+
+.auth-input-eye {
+  position: absolute;
+  right: var(--sp-3);
+  top: 50%;
+  transform: translateY(-50%);
+  width: 18px;
+  height: 18px;
+  color: var(--neutral-400);
+}
+
+.auth-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.auth-link {
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--primary);
+}
+
+.auth-full {
+  width: 100%;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  color: var(--text-muted);
+  font-size: var(--fs-small);
+}
+
+.auth-divider__line {
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.auth-switch {
+  text-align: center;
+  font-size: var(--fs-body);
+  color: var(--text-secondary);
+}
+
+.auth-demo {
+  width: 400px;
+  background: var(--neutral-50);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  padding: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.auth-demo__title {
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.auth-demo__table {
+  display: grid;
+  grid-template-columns: 92px 1fr 90px;
+  row-gap: var(--sp-2);
+  column-gap: var(--sp-3);
+}
+
+.auth-demo__head {
+  font-size: var(--fs-overline);
+  font-weight: var(--fw-overline);
+  letter-spacing: var(--ls-overline);
+  text-transform: var(--tt-overline);
+  color: var(--text-muted);
+}
+
+.auth-demo__cell {
+  font-size: var(--fs-caption);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.auth-demo__cell--role {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.auth-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-4);
+}
+
+.auth-strength {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin-top: calc(var(--sp-1) * -1);
+}
+
+.auth-strength__bars {
+  display: flex;
+  gap: var(--sp-1);
+}
+
+.auth-strength__bar {
+  flex: 1;
+  height: 4px;
+  border-radius: var(--r-full);
+  background: var(--neutral-200);
+}
+
+.auth-strength__bar--filled {
+  background: var(--success-500);
+}
+
+.auth-strength__text {
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  color: var(--text-secondary);
+}
+
+.auth-terms {
+  align-items: flex-start;
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+
+.auth-terms input {
+  margin-top: 2px;
+}
+
+.auth-terms .auth-link {
+  font-size: var(--fs-small);
+}
+
+/* ===== RESPONSIV (maketda yo'q — faqat ishlaydigan ilovada kerak) ===== */
+
+@media (max-width: 1100px) {
+  .auth-side { width: 420px; padding: var(--sp-8); }
+  .auth-hero__title { font-size: var(--fs-h1); line-height: var(--lh-h1); }
+}
+
+@media (max-width: 860px) {
+  .auth-shell { flex-direction: column; }
+  .auth-side { width: 100%; height: auto; padding: var(--sp-6); gap: var(--sp-5); }
+  .auth-side__middle { gap: var(--sp-5); }
+  .auth-benefits,
+  .auth-side__footer { display: none; }
+  .auth-main { height: auto; padding: var(--sp-6) var(--sp-5) var(--sp-10); }
+  .auth-card { width: 100%; max-width: 400px; }
+}
+
+@media (max-width: 520px) {
+  .auth-grid-2 { grid-template-columns: 1fr; }
+  .auth-demo__table { font-size: var(--fs-caption); }
+}
+
