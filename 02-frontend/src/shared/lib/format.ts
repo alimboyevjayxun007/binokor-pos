@@ -44,7 +44,11 @@ export function formatMoneyShort(value: number): string {
  */
 export function formatQuantity(value: number, unit?: string | null): string {
   const hasFraction = Math.abs(value % 1) > 1e-9;
-  const text = formatNumber(value, hasFraction ? 3 : 0).replace(/,?0+$/, '');
+  // Ortiqcha nollar faqat KASR qismidan olinadi. Butun songa tegmaydi —
+  // aks holda `240` → `24` bo'lib qolardi.
+  const text = hasFraction
+    ? formatNumber(value, 3).replace(/(,\d*?)0+$/, '$1').replace(/,$/, '')
+    : formatNumber(value, 0);
   return unit ? `${text}${NBSP}${unit}` : text;
 }
 
