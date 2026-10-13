@@ -1,0 +1,242 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { Download, FileText } from 'lucide-react';
+import {
+  Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis,
+} from 'recharts';
+import {
+  Avatar, Breadcrumb, Button, Card, CardHeader, EmptyState, ErrorBlock, Input,
+  LoadingBlock, Num, PageHeader, Select, StatBox, Table, toast,
+} from '@/shared/ui';
+import { getItem, getList } from '@/shared/lib/api';
+import {
+  formatDate, formatMonth, formatMoney, formatMoneyShort, formatQuantity, toInputDate,
+} from '@/shared/lib/format';
+import { qk } from '@/shared/lib/queryKeys';
+import type { Category, SalesReport, Warehouse } from '@/shared/types/domain';
+
+interface SalesFilters {
+  from: string;
+  to: string;
+  warehouseId: string;
+  categoryId: string;
+}
+
+function createDefaultFilters(): SalesFilters {
+  const to = new Date();
+  const from = new Date(to);
+  from.setDate(from.getDate() - 180);
+  return { from: toInputDate(from), to: toInputDate(to), warehouseId: '', categoryId: '' };
+}
+
+function buildParams(filters: SalesFilters): Record<string, unknown> {
+  const params: Record<string, unknown> = { from: filters.from, to: filters.to };
+  if (filters.warehouseId) params.warehouseId = filters.warehouseId;
+  if (filters.categoryId) params.categoryId = filters.categoryId;
+  return params;
+}
+
+export default function ReportsPage() {
+  const [draft, setDraft] = useState<SalesFilters>(createDefaultFilters);
+  const [applied, setApplied] = useState<SalesFilters>(createDefaultFilters);
+
+  const appliedParams = buildParams(applied);
+
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: qk.reports.sales(appliedParams),
+    queryFn: () => getItem<SalesReport>('/reports/sales', appliedParams),
+  });
+
+  const { data: warehousesData } = useQuery({
+    queryKey: qk.warehouses.list({ limit: 100 }),
+    queryFn: () => getList<Warehouse>('/warehouses', { limit: 100 }),
+  });
+
+  const { data: categoriesData } = useQuery({
+    queryKey: qk.categories.list({ onlyRoot: true, limit: 100 }),
+    queryFn: () => getList<Category>('/categories', { onlyRoot: true, limit: 100 }),
+  });
+
+  const handleApply = () => setApplied(draft);
+
+  const handleReset = () => {
+    const fresh = createDefaultFilters();
+    setDraft(fresh);
+    setApplied(fresh);
+  };
+
+  const handleExport = () => {
+    toast.info("Eksport 4-bosqichda backend orqali ulanadi");
+  };
+
+  return (
+    <>
+      <Breadcrumb items={[{ label: 'Bosh sahifa', to: '/' }, { label: 'Hisobotlar' }]} />
+
+      <PageHeader
+        title="Hisobotlar"
+        subtitle={`${formatDate(applied.from)} — ${formatDate(applied.to)} oralig'idagi tahliliy ko'rsatkichlar`}
+        actions={
+          <>
+            <Button variant="secondary" icon={<Download />} onClick={handleExport}>Excel</Button>
+            <Button variant="secondary" icon={<Download />} onClick={handleExport}>PDF</Button>
+            <Button variant="primary" icon={<FileText />}>Hisobot yaratish</Button>
+          </>
+        }
+      />
+
+      <div className="flex flex-col gap-5">
+        {/* FILTR PANELI */}
+        <Card>
+          <div className="flex flex-wrap items-end gap-3">
+            <Input
+              type="date"
+              aria-label="Sanadan"
+              value={draft.from}
+              onChange={(e) => setDraft((prev) => ({ ...prev, from: e.target.value }))}
+            />
+            <span className="t-small muted">—</span>
+            <Input
+              type="date"
+              aria-label="Sanagacha"
+              value={draft.to}
+              onChange={(e) => setDraft((prev) => ({ ...prev, to: e.target.value }))}
+            />
+            <Select
+              aria-label="Ombor"
+              value={draft.warehouseId}
+              onChange={(e) => setDraft((prev) => ({ ...prev, warehouseId: e.target.value }))}
+            >
+              <option value="">Barcha omborlar</option>
+              {warehousesData?.data.map((w) => (
+                <option key={w.id} value={w.id}>{w.name}</option>
+              ))}
+            </Select>
+            <Select
+              aria-label="Kategoriya"
+              value={draft.categoryId}
+              onChange={(e) => setDraft((prev) => ({ ...prev, categoryId: e.target.value }))}
+            >
+              <option value="">Barcha kategoriyalar</option>
+              {categoriesData?.data.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </Select>
+            <div className="flex-1" />
+            <Button variant="primary" onClick={handleApply}>Qo'llash</Button>
+            <Button variant="ghost" onClick={handleReset}>Tozalash</Button>
+          </div>
+        </Card>
+
+        {isLoading ? (
+          <LoadingBlock />
+        ) : isError || !data ? (
+          <ErrorBlock message="Hisobot ma'lumotlarini yuklab bo'lmadi." onRetry={() => refetch()} />
+        ) : data.monthly.length === 0 ? (
+          <EmptyState title="Tanlangan davrda sotuv topilmadi" />
+        ) : (
+          <>
+            {/* XULOSA QATORI */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-5">
+              <StatBox label="Jami tushum" value={data.total_revenue} kind="money" />
+              <StatBox label="Sotuvlar soni" value={data.order_count} kind="number" unit="ta" />
+              <StatBox label="O'rtacha chek" value={data.average_check} kind="money" />
+              <StatBox
+                label="Sof foyda"
+                value={data.net_profit}
+                kind="money"
+                tone="success"
+                hint={`+${data.net_profit_delta}%`}
+              />
+            </div>
+
+            {/* ASOSIY GRAFIK */}
+            <Card>
+              <CardHeader title="Oylar kesimida tushum va foyda" />
+              <div style={{ height: 280 }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={data.monthly} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                    <CartesianGrid vertical={false} stroke="var(--neutral-200)" />
+                    <XAxis
+                      dataKey="month"
+                      tickFormatter={(value: string) => formatMonth(value)}
+                      tickLine={false}
+                      axisLine={false}
+                      tick={{ fontSize: 12, fill: 'var(--text-secondary)' }}
+                    />
+                    <YAxis
+                      tickFormatter={(value: number) => formatMoneyShort(value)}
+                      tickLine={false}
+                      axisLine={false}
+                      width={56}
+                      tick={{ fontSize: 12, fill: 'var(--text-secondary)' }}
+                    />
+                    <Tooltip
+                      labelFormatter={(label) => formatMonth(String(label))}
+                      formatter={(value, name) => [formatMoney(Number(value)), name]}
+                      contentStyle={{ borderRadius: 8, border: '1px solid var(--border)', fontSize: 13 }}
+                    />
+                    <Legend verticalAlign="top" align="left" height={32} />
+                    <Bar dataKey="revenue" name="Tushum" fill="var(--brand-500)" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="profit" name="Foyda" fill="var(--success-500)" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </Card>
+
+            {/* PASTKI QATOR */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              <Card>
+                <CardHeader title="Eng ko'p sotilgan mahsulotlar" />
+                <div className="table-wrap" style={{ boxShadow: 'none' }}>
+                  <Table>
+                    <thead>
+                      <tr>
+                        <th>№</th>
+                        <th>Mahsulot</th>
+                        <th className="table__num">Sotildi</th>
+                        <th className="table__num">Tushum</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.top_products.slice(0, 6).map((product, index) => (
+                        <tr key={product.product_id}>
+                          <td>{index + 1}</td>
+                          <td><Link to={`/products/${product.product_id}`}>{product.name}</Link></td>
+                          <td className="table__num">{formatQuantity(product.quantity, product.unit)}</td>
+                          <td className="table__num"><Num>{formatMoney(product.revenue)}</Num></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </Table>
+                </div>
+              </Card>
+
+              <Card>
+                <CardHeader title="Eng faol mijozlar" />
+                <div className="flex flex-col gap-3">
+                  {data.top_customers.slice(0, 6).map((customer) => (
+                    <div key={customer.customer_id} className="flex items-center gap-3">
+                      <Avatar name={customer.full_name} tone={customer.full_name.startsWith('"') ? 'brand' : 'accent'} />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate t-body-strong">{customer.full_name}</div>
+                        <div className="t-caption muted">{customer.order_count} ta sotuv</div>
+                      </div>
+                      <div
+                        className="flex-shrink-0 whitespace-nowrap t-body-strong"
+                        style={{ fontVariantNumeric: 'tabular-nums' }}
+                      >
+                        {formatMoney(customer.total)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            </div>
+          </>
+        )}
+      </div>
+    </>
+  );
+}

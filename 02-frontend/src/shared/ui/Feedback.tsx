@@ -1,8 +1,8 @@
 import { useEffect } from 'react';
 import type { ReactNode } from 'react';
-import { create } from 'zustand';
 import { AlertTriangle, CheckCircle2, Info, Loader2, XCircle } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
+import { useToastStore, type ToastItem, type ToastTone } from './toast.store';
 
 /* ===== Yuklanish va bo'sh holatlar ===== */
 
@@ -41,35 +41,7 @@ export function ErrorBlock({ message, onRetry }: { message: string; onRetry?: ()
 }
 
 /* ===== Toast bildirishnomalari ===== */
-
-export type ToastTone = 'success' | 'warning' | 'danger' | 'info';
-
-export interface ToastItem {
-  id: number;
-  tone: ToastTone;
-  title: string;
-  description?: string;
-}
-
-interface ToastState {
-  items: ToastItem[];
-  push: (toast: Omit<ToastItem, 'id'>) => void;
-  dismiss: (id: number) => void;
-}
-
-const useToastStore = create<ToastState>((set) => ({
-  items: [],
-  push: (toast) => set((s) => ({ items: [...s.items, { ...toast, id: Date.now() + Math.random() }] })),
-  dismiss: (id) => set((s) => ({ items: s.items.filter((t) => t.id !== id) })),
-}));
-
-/** Istalgan joydan chaqiriladi: `toast.success('Saqlandi')` */
-export const toast = {
-  success: (title: string, description?: string) => useToastStore.getState().push({ tone: 'success', title, description }),
-  warning: (title: string, description?: string) => useToastStore.getState().push({ tone: 'warning', title, description }),
-  error: (title: string, description?: string) => useToastStore.getState().push({ tone: 'danger', title, description }),
-  info: (title: string, description?: string) => useToastStore.getState().push({ tone: 'info', title, description }),
-};
+/* Holat `toast.store.ts` da — u komponent emas, shuning uchun alohida faylda. */
 
 const TOAST_ICON: Record<ToastTone, ReactNode> = {
   success: <CheckCircle2 size={18} />,

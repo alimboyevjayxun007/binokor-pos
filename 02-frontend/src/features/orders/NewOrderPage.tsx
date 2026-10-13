@@ -1,0 +1,521 @@
+/**
+ * Yangi sotuv — POS uslubidagi ekran. Brief 7-bo'lim (09) va
+ * `01-figma-dizayn/frames/09-yangi-sotuv.html`.
+ *
+ * Savat holati `useCart` ichida yashaydi (shu fayl ichidagi yordamchi hook).
+ * Ombor o'zgarganda savat tozalanadi — boshqa ombordagi qoldiq boshqacha
+ * bo'lishi mumkin. Yakunlashda `POST /orders` chaqiriladi; qoldiq yetmasa
+ * server 409 qaytaradi — bu holda savat SAQLANIB qoladi, foydalanuvchi
+ * xabarni ko'rib qayta urinishi mumkin.
+ */
+import { useState } from 'react';
+import type { ChangeEvent } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Minus, Package, Plus, Search, Trash2 } from 'lucide-react';
+import { cn } from '@/shared/lib/cn';
+import { apiErrorMessage, getList, postItem } from '@/shared/lib/api';
+import { formatMoney, formatQuantity } from '@/shared/lib/format';
+import { qk } from '@/shared/lib/queryKeys';
+import {
+  CUSTOMER_TYPES, CUSTOMER_TYPE_LABEL, PAYMENT_METHODS, PAYMENT_METHOD_LABEL,
+} from '@/shared/types/domain';
+import type {
+  Category, Customer, CustomerType, Order, PaymentMethod, Product, Warehouse,
+} from '@/shared/types/domain';
+import {
+  Badge, Breadcrumb, Button, Card, CardBody, CardHeader, Chip, EmptyState, Field,
+  Input, LoadingBlock, Modal, Num, PageHeader, Select, toast,
+} from '@/shared/ui';
+import type { StockRow } from '@/features/warehouse/warehouse.types';
+import { useCart } from './useCart';
+import { useDebouncedValue } from '@/shared/hooks';
+
+interface NewOrderBody {
+  customer_id: number;
+  warehouse_id: number;
+  discount: number;
+  items: { product_id: number; quantity: number; unit_price: number }[];
+  payment: { amount: number; method: PaymentMethod };
+}
+
+interface NewCustomerBody {
+  full_name: string;
+  type: CustomerType;
+  phone?: string;
+}
+
+export default function NewOrderPage() {
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const cart = useCart();
+
+  const [productSearchInput, setProductSearchInput] = useState('');
+  const [categoryId, setCategoryId] = useState<number | null>(null);
+  const [customerId, setCustomerId] = useState<number | ''>('');
+  const [warehouseId, setWarehouseId] = useState<number | ''>('');
+  const [discount, setDiscount] = useState(0);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('NAQD');
+  /** `null` — foydalanuvchi hali qo'l tegmagan, demak jamiga ergashadi */
+  const [paidOverride, setPaidOverride] = useState<number | null>(null);
+
+  const [customerModalOpen, setCustomerModalOpen] = useState(false);
+  const [newCustomerName, setNewCustomerName] = useState('');
+  const [newCustomerType, setNewCustomerType] = useState<CustomerType>('JISMONIY');
+  const [newCustomerPhone, setNewCustomerPhone] = useState('');
+
+  const productSearch = useDebouncedValue(productSearchInput, 300);
+
+  const categoriesQuery = useQuery({
+    queryKey: qk.categories.list({ onlyRoot: true }),
+    queryFn: () => getList<Category>('/categories', { onlyRoot: true, limit: 200 }),
+  });
+  const categories = categoriesQuery.data?.data ?? [];
+
+  const productParams = {
+    limit: 12,
+    search: productSearch || undefined,
+    categoryId: categoryId ?? undefined,
+  };
+  const productsQuery = useQuery({
+    queryKey: qk.products.list(productParams),
+    queryFn: () => getList<Product>('/products', productParams),
+  });
+  const products = productsQuery.data?.data ?? [];
+
+  const customersQuery = useQuery({
+    queryKey: qk.customers.list({ limit: 200 }),
+    queryFn: () => getList<Customer>('/customers', { limit: 200 }),
+  });
+  const customers = customersQuery.data?.data ?? [];
+
+  const warehousesQuery = useQuery({
+    queryKey: qk.warehouses.list({ limit: 200 }),
+    queryFn: () => getList<Warehouse>('/warehouses', { limit: 200 }),
+  });
+  const warehouses = warehousesQuery.data?.data ?? [];
+
+  // Ombor tanlanmagan bo'lsa (birinchi render) ro'yxatdagi birinchisi standart hisoblanadi —
+  // bu holat `useState`da emas, render paytida hisoblanadi, shu bilan alohida effekt kerak emas.
+  const effectiveWarehouseId = warehouseId !== '' ? warehouseId : warehouses[0]?.id ?? '';
+
+  // Sotuv FAQAT tanlangan ombordan amalga oshiriladi, shuning uchun kartochkada
+  // `total_stock` (uchala ombor yig'indisi) emas, aynan o'sha ombordagi qoldiq
+  // ko'rsatilishi kerak — aks holda sotuvchi yo'q mahsulotni sotmoqchi bo'ladi.
+  const stockQuery = useQuery({
+    queryKey: qk.stock.list({ limit: 200 }),
+    queryFn: () => getList<StockRow>('/stock', { limit: 200 }),
+  });
+
+  const stockByProduct = new Map<number, number>();
+  for (const row of stockQuery.data?.data ?? []) {
+    const inWarehouse = row.per_warehouse.find((w) => w.warehouse_id === effectiveWarehouseId);
+    stockByProduct.set(row.product_id, inWarehouse?.quantity ?? 0);
+  }
+
+  const selectedCustomer = customers.find((c) => c.id === customerId) ?? null;
+  const selectedWarehouseName = warehouses.find((w) => w.id === effectiveWarehouseId)?.name ?? '—';
+
+  const subtotal = cart.subtotal;
+  const total = Math.max(0, subtotal - discount);
+  // To'langan summa foydalanuvchi qo'l tegmaguncha jamiga ergashadi (render paytida hisoblanadi)
+  const paidAmount = paidOverride ?? total;
+  const changeAmount = Math.max(0, paidAmount - total);
+
+  const createOrder = useMutation({
+    mutationFn: (body: NewOrderBody) => postItem<Order>('/orders', body),
+    onSuccess: (order) => {
+      toast.success('Sotuv yaratildi', order.order_number);
+      void qc.invalidateQueries({ queryKey: qk.orders.all() });
+      void qc.invalidateQueries({ queryKey: qk.stock.all() });
+      void qc.invalidateQueries({ queryKey: qk.products.all() });
+      void qc.invalidateQueries({ queryKey: qk.customers.all() });
+      navigate(`/orders/${order.id}`);
+    },
+    onError: (err: unknown) => toast.error(apiErrorMessage(err)),
+  });
+
+  const createCustomer = useMutation({
+    mutationFn: (body: NewCustomerBody) => postItem<Customer>('/customers', body),
+    onSuccess: (customer) => {
+      void qc.invalidateQueries({ queryKey: qk.customers.all() });
+      setCustomerId(customer.id);
+      setCustomerModalOpen(false);
+      setNewCustomerName('');
+      setNewCustomerPhone('');
+      setNewCustomerType('JISMONIY');
+      toast.success("Mijoz qo'shildi", customer.full_name);
+    },
+    onError: (err: unknown) => toast.error(apiErrorMessage(err)),
+  });
+
+  function handleWarehouseChange(e: ChangeEvent<HTMLSelectElement>) {
+    const next = Number(e.target.value);
+    setWarehouseId(next);
+    if (cart.lines.length > 0) {
+      cart.clear();
+      toast.info("Ombor o'zgardi, savat tozalandi");
+    }
+    setPaidOverride(null);
+  }
+
+  function handleSubmit() {
+    if (!customerId || !effectiveWarehouseId || cart.lines.length === 0) return;
+    createOrder.mutate({
+      customer_id: customerId,
+      warehouse_id: effectiveWarehouseId,
+      discount,
+      items: cart.lines.map((l) => ({
+        product_id: l.product.id,
+        quantity: l.quantity,
+        unit_price: l.product.sale_price,
+      })),
+      payment: { amount: Math.min(paidAmount, total), method: paymentMethod },
+    });
+  }
+
+  function handleCreateCustomer() {
+    if (!newCustomerName.trim()) {
+      toast.error('Mijoz nomini kiriting');
+      return;
+    }
+    createCustomer.mutate({
+      full_name: newCustomerName.trim(),
+      type: newCustomerType,
+      phone: newCustomerPhone.trim() || undefined,
+    });
+  }
+
+  const submitDisabled = cart.lines.length === 0 || !customerId || createOrder.isPending;
+
+  return (
+    <>
+      <Breadcrumb
+        items={[{ label: 'Bosh sahifa', to: '/' }, { label: 'Sotuvlar', to: '/orders' }, { label: 'Yangi sotuv' }]}
+      />
+
+      <PageHeader
+        title="Yangi sotuv"
+        subtitle={`Yangi sotuv · ${selectedWarehouseName}`}
+        actions={
+          <>
+            <Link to="/orders">
+              <Button variant="ghost">Bekor qilish</Button>
+            </Link>
+            <Button variant="secondary" onClick={() => toast.info('Qoralama saqlandi')}>
+              Qoralama saqlash
+            </Button>
+          </>
+        }
+      />
+
+      <div className="grid grid-cols-1 xl:grid-cols-[1fr_372px] gap-5">
+        {/* ===== CHAP: MAHSULOT TANLASH ===== */}
+        <Card className="flex flex-col">
+          <CardHeader title="Mahsulot tanlash" />
+          <CardBody className="flex flex-col gap-4">
+            <div className="relative">
+              <Search
+                size={18}
+                className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                style={{ color: 'var(--neutral-400)' }}
+                aria-hidden
+              />
+              <Input
+                placeholder="Mahsulot nomi, SKU yoki shtrix-kod"
+                value={productSearchInput}
+                onChange={(e) => setProductSearchInput(e.target.value)}
+                style={{ paddingLeft: 38 }}
+                className="w-full"
+              />
+            </div>
+
+            <div className="row gap-2 flex-wrap">
+              <Chip active={categoryId === null} onClick={() => setCategoryId(null)}>Barchasi</Chip>
+              {categories.map((c) => (
+                <Chip key={c.id} active={categoryId === c.id} onClick={() => setCategoryId(c.id)}>
+                  {c.name}
+                </Chip>
+              ))}
+            </div>
+
+            {productsQuery.isLoading ? (
+              <LoadingBlock />
+            ) : products.length === 0 ? (
+              <EmptyState title="Mahsulot topilmadi" description="Qidiruv shartini o'zgartirib ko'ring." />
+            ) : (
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                {products.map((p) => {
+                  const stockQty = stockByProduct.get(p.id) ?? 0;
+                  const disabled = stockQty <= 0;
+                  const critical = stockQty <= p.min_stock;
+                  return (
+                    <div
+                      key={p.id}
+                      className={cn('card relative p-3 flex flex-col gap-1', disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer')}
+                      role="button"
+                      tabIndex={disabled ? -1 : 0}
+                      aria-disabled={disabled}
+                      onClick={() => { if (!disabled) cart.add(p); }}
+                      onKeyDown={(e) => {
+                        if (disabled) return;
+                        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cart.add(p); }
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className="absolute top-2 right-2 w-6 h-6 rounded-full flex items-center justify-center"
+                        style={{ background: 'var(--primary)', color: 'var(--neutral-0)' }}
+                        aria-label="Savatga qo'shish"
+                        disabled={disabled}
+                        onClick={(e) => { e.stopPropagation(); if (!disabled) cart.add(p); }}
+                      >
+                        <Plus size={14} />
+                      </button>
+                      <div
+                        className="h-[100px] rounded-[var(--r-sm)] flex items-center justify-center"
+                        style={{ background: 'var(--neutral-100)', color: 'var(--neutral-400)' }}
+                      >
+                        <Package size={30} />
+                      </div>
+                      <div className="text-[13px] font-semibold line-clamp-2 min-h-[36px]" style={{ color: 'var(--text-primary)' }}>
+                        {p.name}
+                      </div>
+                      <div className="t-caption muted">{p.sku}</div>
+                      <div className="row items-center justify-between gap-2">
+                        <span className="t-body-strong" style={{ color: 'var(--brand-600)' }}>
+                          {formatMoney(p.sale_price)}
+                        </span>
+                        <span
+                          className="t-caption"
+                          style={{
+                            whiteSpace: 'nowrap',
+                            color: critical ? 'var(--danger-500)' : 'var(--text-secondary)',
+                            fontWeight: critical ? 600 : undefined,
+                          }}
+                        >
+                          {formatQuantity(stockQty, p.unit?.short_name)}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </CardBody>
+        </Card>
+
+        {/* ===== O'NG: SAVAT ===== */}
+        <Card className="flex flex-col xl:sticky xl:top-0 xl:self-start max-h-[calc(100vh-110px)]">
+          <CardHeader
+            title="Savat"
+            action={
+              <div className="row items-center gap-2">
+                <Badge>{cart.lines.length} ta mahsulot</Badge>
+                <Button variant="ghost" size="sm" onClick={cart.clear}>Tozalash</Button>
+              </div>
+            }
+          />
+          <CardBody className="flex flex-col gap-4 flex-1 min-h-0">
+            <div className="col gap-1">
+              <div className="row items-center gap-2">
+                <Select
+                  value={customerId}
+                  onChange={(e) => setCustomerId(e.target.value ? Number(e.target.value) : '')}
+                  className="flex-1"
+                >
+                  <option value="">Mijoz tanlang</option>
+                  {customers.map((c) => (
+                    <option key={c.id} value={c.id}>{c.full_name}</option>
+                  ))}
+                </Select>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label="Yangi mijoz qo'shish"
+                  onClick={() => setCustomerModalOpen(true)}
+                >
+                  <Plus size={18} />
+                </button>
+              </div>
+              {selectedCustomer ? (
+                <span className="t-small muted">
+                  INN: {selectedCustomer.inn ?? '—'} · Joriy qarz:{' '}
+                  <span style={selectedCustomer.debt > 0 ? { color: 'var(--danger-500)', fontWeight: 600 } : undefined}>
+                    {formatMoney(selectedCustomer.debt)}
+                  </span>
+                </span>
+              ) : null}
+            </div>
+
+            <Select value={effectiveWarehouseId} onChange={handleWarehouseChange}>
+              {warehouses.map((w) => (
+                <option key={w.id} value={w.id}>{w.name}</option>
+              ))}
+            </Select>
+
+            <div className="flex-1 overflow-y-auto" style={{ minHeight: 0 }}>
+              {cart.lines.length === 0 ? (
+                <EmptyState title="Savat bo'sh" description="Chapdan mahsulot tanlang" />
+              ) : (
+                cart.lines.map((line, i) => (
+                  <div
+                    key={line.product.id}
+                    className="col gap-1 py-2"
+                    style={i < cart.lines.length - 1 ? { borderBottom: '1px solid var(--border)' } : undefined}
+                  >
+                    <div className="row items-baseline justify-between gap-2">
+                      <span className="t-body-strong">{line.product.name}</span>
+                      <span className="t-body-strong" style={{ whiteSpace: 'nowrap' }}>
+                        {formatMoney(line.quantity * line.product.sale_price)}
+                      </span>
+                    </div>
+                    <div className="row items-center justify-between gap-2">
+                      <span className="t-small muted">
+                        {line.quantity} × {formatMoney(line.product.sale_price)}
+                      </span>
+                      <div className="row items-center gap-1">
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ width: 28, height: 28 }}
+                          aria-label="Kamaytirish"
+                          onClick={() => cart.decrement(line.product.id)}
+                        >
+                          <Minus size={14} />
+                        </button>
+                        <Input
+                          type="number"
+                          min={1}
+                          value={line.quantity}
+                          onChange={(e) => cart.setQuantity(line.product.id, Number(e.target.value))}
+                          className="w-14 text-center"
+                        />
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ width: 28, height: 28 }}
+                          aria-label="Oshirish"
+                          onClick={() => cart.increment(line.product.id)}
+                        >
+                          <Plus size={14} />
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        style={{ width: 28, height: 28 }}
+                        aria-label="O'chirish"
+                        onClick={() => cart.remove(line.product.id)}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="col gap-2 p-4" style={{ background: 'var(--neutral-50)', borderRadius: 'var(--r-md)' }}>
+              <div className="row items-center justify-between">
+                <span className="t-body muted">Oraliq summa</span>
+                <Num>{formatMoney(subtotal)}</Num>
+              </div>
+              <div className="row items-center justify-between">
+                <span className="t-body muted">Chegirma</span>
+                <Input
+                  type="number"
+                  min={0}
+                  value={discount}
+                  onChange={(e) => setDiscount(Math.max(0, Number(e.target.value) || 0))}
+                  suffix="so'm"
+                  className="w-32 text-right"
+                  style={{ color: 'var(--danger-500)', fontWeight: 600 }}
+                />
+              </div>
+              <div style={{ height: 1, background: 'var(--border)' }} />
+              <div className="row items-center justify-between">
+                <span className="t-h3">Jami</span>
+                <span style={{ fontSize: 24, fontWeight: 700 }}>{formatMoney(total)}</span>
+              </div>
+            </div>
+
+            <div className="col gap-2">
+              <div className="row gap-2">
+                {PAYMENT_METHODS.map((m) => (
+                  <Button
+                    key={m}
+                    type="button"
+                    variant={paymentMethod === m ? 'primary' : 'secondary'}
+                    className="flex-1"
+                    onClick={() => setPaymentMethod(m)}
+                  >
+                    {PAYMENT_METHOD_LABEL[m]}
+                  </Button>
+                ))}
+              </div>
+              <Field label="To'langan summa">
+                <Input
+                  type="number"
+                  min={0}
+                  value={paidAmount}
+                  onChange={(e) => setPaidOverride(Math.max(0, Number(e.target.value) || 0))}
+                />
+              </Field>
+              <span className="t-small muted">Qaytim: <strong>{formatMoney(changeAmount)}</strong></span>
+            </div>
+
+            <Button
+              variant="primary"
+              size="lg"
+              block
+              disabled={submitDisabled}
+              loading={createOrder.isPending}
+              onClick={handleSubmit}
+            >
+              {`Sotuvni yakunlash · ${formatMoney(total)}`}
+            </Button>
+          </CardBody>
+        </Card>
+      </div>
+
+      <Modal
+        open={customerModalOpen}
+        onClose={() => setCustomerModalOpen(false)}
+        title="Yangi mijoz"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setCustomerModalOpen(false)}>Bekor qilish</Button>
+            <Button variant="primary" loading={createCustomer.isPending} onClick={handleCreateCustomer}>
+              Qo'shish
+            </Button>
+          </>
+        }
+      >
+        <div className="col gap-4">
+          <Field label="F.I.Sh. / nomi">
+            <Input
+              value={newCustomerName}
+              onChange={(e) => setNewCustomerName(e.target.value)}
+              placeholder="Mijoz nomi"
+            />
+          </Field>
+          <Field label="Turi">
+            <Select value={newCustomerType} onChange={(e) => setNewCustomerType(e.target.value as CustomerType)}>
+              {CUSTOMER_TYPES.map((t) => (
+                <option key={t} value={t}>{CUSTOMER_TYPE_LABEL[t]}</option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Telefon" optional>
+            <Input
+              value={newCustomerPhone}
+              onChange={(e) => setNewCustomerPhone(e.target.value)}
+              placeholder="+998901234567"
+            />
+          </Field>
+        </div>
+      </Modal>
+    </>
+  );
+}

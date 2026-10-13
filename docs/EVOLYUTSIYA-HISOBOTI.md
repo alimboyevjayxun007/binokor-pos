@@ -63,7 +63,81 @@ kelmasdi.
 
 ## 2-bosqich — Frontend
 
-**Teg:** `v0.2-frontend` · *(bajarilmoqda)*
+**Teg:** `v0.2-frontend`
+
+### Nima qilindi
+
+| Deliverable | Hajm |
+|---|---|
+| Marshrutlar | 17 ta (lazy yuklash bilan) |
+| Sahifalar | 16 ta + 404 |
+| Umumiy UI komponentlar | 30+ |
+| Mock API (MSW) endpointlari | 35+ |
+| Testlar | 29 ta (format va CSV) |
+| Kod hajmi | ~8 500 qator TypeScript |
+
+Minimal talab — 5 ta ishlaydigan sahifa. Bajarildi — **17 ta marshrut**.
+
+### Asosiy qaror: dizayn fayllarini ko'chirish
+
+1-bosqichdagi `tokens.css` va `_shell.css` React loyihasiga **jismonan ko'chirildi**
+(`src/styles/`). Komponent ko'rinishi (tugma, jadval, badge, karta) o'sha fayldan
+keladi, TailwindCSS esa faqat joylashuv uchun ishlatiladi.
+
+Sabab: odatda dizayndan kodga o'tishda ranglar qo'lda ko'chiriladi va vaqt o'tib maket
+bilan dastur bir-biridan uzoqlashadi. Bitta manba ishlatilganda bu imkonsiz bo'ladi.
+
+Maketda bo'lmagan, lekin ishlaydigan ilovada zarur bo'lgan narsa — **responsiv qatlam**:
+1280px da sidebar ikonkalarga qisqaradi, 1024px da chetdan chiqadigan panelga aylanadi,
+768px da jadvallar gorizontal aylanadi.
+
+### Mock API — nega MSW
+
+Backend 3-bosqichda yoziladi, lekin frontend hozir ishlashi kerak edi. MSW brauzerda
+Service Worker sifatida ishlab, so'rovlarni **tarmoq darajasida** ushlaydi. Natijada
+ilova kodida bironta ham `if (mock)` sharti yo'q — komponentlar haqiqiy HTTP so'rov
+yuboradi.
+
+Mock API biznes-qoidalarni ham bajaradi: sotuvda qoldiq kamayadi va `CHIQIM` harakati
+yoziladi, qoldiq yetmasa `409` qaytariladi, bekor qilinganda qoldiq tiklanadi.
+
+4-bosqichda `VITE_USE_MOCK=false` kifoya — frontend kodiga tegilmaydi.
+
+### Jarayonda topilgan va tuzatilgan xatolar
+
+| № | Xato | Qanday topildi | Sabab |
+|---|---|---|---|
+| 1 | `formatQuantity(240)` → `"24"` | Birlik test | Ortiqcha nollarni kesish regex'i butun sondan ham nol olib tashlagan. Endi kesish faqat kasr qismiga qo'llanadi |
+| 2 | Kirish sahifasida chap panel ekranning faqat yarmini egallagan | Brauzerda DOM o'lchash | Maketda ota element qat'iy 1024px edi, ilovada esa `min-height` ishlatiladi. CSS da foizli balandlik `min-height` ga nisbatan hisoblanmaydi va `auto` ga tushadi. Flex stretch bilan almashtirildi |
+| 3 | Dashboardda "Kritik qoldiq = 0", lekin yonidagi kartada ro'yxat to'la | Brauzerda solishtirish | KPI uchala ombor yig'indisini minimal qoldiq bilan solishtirgan, karta esa har bir omborni alohida. `min_stock` — bitta ombor uchun chegara, shuning uchun mahsulot holati eng yomon ombor bo'yicha aniqlanadigan qilindi |
+| 4 | POS ekranida mahsulot kartochkasida uchala ombor yig'indisi ko'rsatilgan | Uchidan-uchiga sinov | Sotuv faqat tanlangan ombordan bo'ladi — sotuvchi 370 ta deb o'ylab, aslida 20 tasi bor mahsulotni sotmoqchi bo'lardi |
+| 5 | `useDebouncedValue` hooki uch joyda takrorlangan | Lint + ko'rib chiqish | Parallel ishlagan agentlar bir-biridan xabarsiz bir xil hook yozgan. `src/shared/hooks/` ga birlashtirildi |
+
+### Uchidan-uchiga sinov natijasi
+
+POS orqali haqiqiy sotuv yaratildi va quyidagilar tasdiqlandi:
+
+| Ko'rsatkich | Sotuvdan oldin | Sotuvdan keyin |
+|---|---|---|
+| Markaziy ombor qoldig'i (Sement M400) | 20 qop | **15 qop** |
+| Jami qoldiq | 370 | **365** |
+| Sotuvlar soni | 96 | **97** |
+| Ombor harakati | — | `CHIQIM · 5 qop · SOT-2026-000097` |
+
+Qoldiqdan ko'p miqdor kiritilganda tizim `409` qaytardi, o'zbekcha xabar ko'rsatdi
+(`Omborda yetarli qoldiq yo'q: Sement M400 50kg qop`) va **savat saqlanib qoldi** —
+foydalanuvchi miqdorni tuzatib qayta urinishi mumkin.
+
+### Qabul mezonlari
+
+| Mezon | Natija |
+|---|---|
+| `npm run build` | ✅ xatosiz |
+| `npm run lint` | ✅ 0 ogohlantirish, 0 xato |
+| `npm test` | ✅ 29/29 |
+| Marshrutlar | ✅ 17/17 brauzerda tekshirildi |
+| Responsive | ✅ 375px da sidebar drawer, jadval scroll, gorizontal overflow yo'q |
+| Rolli ruxsat | ✅ Sotuvchi 7 ta menyu ko'radi, `/reports` ga kirsa "Ruxsat yo'q" |
 
 ---
 

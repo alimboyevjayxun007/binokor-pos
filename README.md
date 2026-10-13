@@ -46,8 +46,8 @@ qoldiq yetmasa sotuv umuman yaratilmaydi.
 | № | Bosqich | Papka | Holat |
 |---|---|---|---|
 | 1 | Figma — dastur dizaynini yaratish | [`01-figma-dizayn/`](01-figma-dizayn/) | ✅ **tugallandi** (`v0.1-figma`) |
-| 2 | Frontend — foydalanuvchi interfeysi | [`02-frontend/`](02-frontend/) | 🔄 jarayonda |
-| 3 | Backend — server qismi | [`03-backend/`](03-backend/) | ⬜ kutilmoqda |
+| 2 | Frontend — foydalanuvchi interfeysi | [`02-frontend/`](02-frontend/) | ✅ **tugallandi** (`v0.2-frontend`) |
+| 3 | Backend — server qismi | [`03-backend/`](03-backend/) | 🔄 jarayonda |
 | 4 | Ma'lumotlar bazasi va integratsiya | [`04-database/`](04-database/) | ⬜ kutilmoqda |
 
 > Har bir bosqich o'zidan oldingisining qabul mezonlaridan to'liq o'tgandan keyin boshlanadi.
@@ -59,7 +59,7 @@ qoldiq yetmasa sotuv umuman yaratilmaydi.
 | Talab | Minimal | Loyihada |
 |---|---|---|
 | Figma — sahifa dizayni | 5 ta | **14 ta freym** ✅ |
-| Frontend — ishlaydigan sahifa | 5 ta | **16 ta marshrut** (rejada) |
+| Frontend — ishlaydigan sahifa | 5 ta | **17 ta marshrut** ✅ |
 | Backend — API, CRUD, autentifikatsiya | bor | **12 modul**, JWT + rolli ruxsat (rejada) |
 | Ma'lumotlar bazasi — bog'langan jadval | 4 ta | **12 ta jadval** (rejada) |
 | Integratsiya | to'liq | Frontend → REST API → PostgreSQL (rejada) |

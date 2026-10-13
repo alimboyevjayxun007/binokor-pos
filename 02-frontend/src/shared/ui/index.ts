@@ -8,4 +8,5 @@ export * from './Form';
 export * from './Modal';
 export * from './PageHeader';
 export * from './Table';
+export * from './toast.store';
 export * from './Tabs';

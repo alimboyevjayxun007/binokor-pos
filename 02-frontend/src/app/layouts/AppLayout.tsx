@@ -2,8 +2,8 @@
  * Ilovaning asosiy karkasi — sidebar + topbar + kontent.
  * Markup 1-bosqichdagi `frames/_partials.html` kanonik skeletidan olingan.
  */
-import { useEffect, useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   ArrowDownUp, Bell, Building2, CircleHelp, FolderTree, LayoutGrid, LineChart,
   LogOut, Menu, Package, Search, Settings, ShoppingCart, Users, Warehouse,
@@ -68,11 +68,11 @@ export function AppLayout() {
   const user = useAuth((s) => s.user);
   const logout = useAuth((s) => s.logout);
   const navigate = useNavigate();
-  const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
 
-  // Marshrut almashganda mobil menyu yopiladi
-  useEffect(() => setMenuOpen(false), [location.pathname]);
+  // Mobil menyu marshrut almashganda yopiladi. Buni effekt bilan emas, havola
+  // bosilgan joyda bajaramiz — effekt qo'shimcha render sikliga sabab bo'lardi.
+  const closeMenu = () => setMenuOpen(false);
 
   async function handleLogout() {
     await logout();
@@ -85,7 +85,7 @@ export function AppLayout() {
       <button
         type="button"
         className={cn('sidebar-backdrop', menuOpen && 'sidebar-backdrop--visible')}
-        onClick={() => setMenuOpen(false)}
+        onClick={closeMenu}
         aria-label="Menyuni yopish"
         tabIndex={menuOpen ? 0 : -1}
       />
@@ -109,6 +109,7 @@ export function AppLayout() {
                   end={end}
                   className={({ isActive }) => cn('nav-item', isActive && 'nav-item--active')}
                   title={label}
+                  onClick={closeMenu}
                 >
                   <Icon size={20} aria-hidden />
                   <span>{label}</span>

@@ -251,6 +251,20 @@
   font-size: var(--fs-small);
 }
 
+/* ===== ILOVA KONTEKSTIDAGI TUZATISH =====
+   Maketda ota element `.frame` qat'iy 1024px balandlikda edi, shuning uchun
+   `.auth-side` va `.auth-main` dagi `height: 100%` to'g'ri ishlardi.
+   Ilovada ota element `.auth-shell` `min-height: 100dvh` ishlatadi — CSS da
+   foizli balandlik `min-height` ga nisbatan HISOBLANMAYDI va `auto` ga tushib
+   qoladi. Natijada chap panel ekranning faqat bir qismini egallardi.
+   Yechim: foizli balandlik o'rniga flex stretch. */
+.auth-side,
+.auth-main {
+  height: auto;
+  align-self: stretch;
+}
+
+
 /* ===== RESPONSIV (maketda yo'q — faqat ishlaydigan ilovada kerak) ===== */
 
 @media (max-width: 1100px) {

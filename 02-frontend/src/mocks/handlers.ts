@@ -86,6 +86,23 @@ export function stockLevel(quantity: number, minStock: number): StockLevel {
   return 'YETARLI';
 }
 
+/**
+ * `min_stock` — bitta OMBOR uchun kritik chegara (qayta buyurtma nuqtasi),
+ * jami qoldiq uchun emas. Shuning uchun mahsulotning umumiy holati eng yomon
+ * ombordagi holat bo'yicha aniqlanadi: bitta filialda tugab qolgan bo'lsa,
+ * boshqasida ko'p bo'lsa ham bu muammo — mijozga o'sha filialda sotib
+ * bo'lmaydi.
+ */
+const LEVEL_RANK: Record<StockLevel, number> = { KRITIK: 0, KAM: 1, YETARLI: 2 };
+
+function worstStockLevel(productId: number, minStock: number): StockLevel {
+  const rows = stock.filter((s) => s.product_id === productId);
+  if (rows.length === 0) return 'KRITIK';
+  return rows
+    .map((row) => stockLevel(row.quantity, minStock))
+    .reduce((worst, level) => (LEVEL_RANK[level] < LEVEL_RANK[worst] ? level : worst), 'YETARLI' as StockLevel);
+}
+
 function hydrateProduct(product: Product): Product {
   const category = categoryOf(product.category_id);
   const supplier = supplierOf(product.supplier_id);
@@ -96,7 +113,7 @@ function hydrateProduct(product: Product): Product {
     unit: unitOf(product.unit_id),
     supplier: supplier ? { id: supplier.id, name: supplier.name } : null,
     total_stock: total,
-    stock_level: stockLevel(total, product.min_stock),
+    stock_level: worstStockLevel(product.id, product.min_stock),
   };
 }
 
@@ -517,7 +534,9 @@ const stockHandlers = [
         min_stock: product.min_stock,
         per_warehouse: perWarehouse,
         total,
-        level: stockLevel(total, warehouseId ? product.min_stock / warehouses.length : product.min_stock),
+        level: warehouseId
+          ? stockLevel(total, product.min_stock)
+          : worstStockLevel(product.id, product.min_stock),
         value: total * product.purchase_price,
       };
     });
@@ -547,10 +566,13 @@ const stockHandlers = [
 
     const levels = products.reduce(
       (acc, product) => {
-        const total = warehouseId
-          ? stock.find((s) => s.product_id === product.id && s.warehouse_id === Number(warehouseId))?.quantity ?? 0
-          : totalStock(product.id);
-        acc[stockLevel(total, product.min_stock)] += 1;
+        const level = warehouseId
+          ? stockLevel(
+              stock.find((s) => s.product_id === product.id && s.warehouse_id === Number(warehouseId))?.quantity ?? 0,
+              product.min_stock,
+            )
+          : worstStockLevel(product.id, product.min_stock);
+        acc[level] += 1;
         return acc;
       },
       { KRITIK: 0, KAM: 0, YETARLI: 0 } as Record<StockLevel, number>,
@@ -971,7 +993,7 @@ const reportHandlers = [
       monthly_sales_delta: delta,
       active_customers: activeCustomers,
       active_customers_delta: 5.1,
-      low_stock_count: products.filter((p) => stockLevel(totalStock(p.id), p.min_stock) === 'KRITIK').length,
+      low_stock_count: products.filter((p) => worstStockLevel(p.id, p.min_stock) === 'KRITIK').length,
       low_stock_delta: -2,
       unpaid_amount: unpaid,
       unpaid_delta: -8.3,
