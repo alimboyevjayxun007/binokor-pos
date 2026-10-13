@@ -1,0 +1,97 @@
+import {
+  ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Logger,
+} from '@nestjs/common';
+import type { Request, Response } from 'express';
+import { QueryFailedError } from 'typeorm';
+
+/** PostgreSQL xato kodlari — https://www.postgresql.org/docs/current/errcodes-appendix.html */
+const PG_UNIQUE_VIOLATION = '23505';
+const PG_FOREIGN_KEY_VIOLATION = '23503';
+const PG_CHECK_VIOLATION = '23514';
+
+interface PgError {
+  code?: string;
+  detail?: string;
+  constraint?: string;
+}
+
+/**
+ * Barcha xatolarni brief 6-bo'limidagi yagona shaklga keltiradi:
+ * `{ statusCode, message, error, path, timestamp }`
+ *
+ * Ma'lumotlar bazasi xatolari ham shu yerda foydalanuvchi o'qiydigan
+ * o'zbekcha matnga aylantiriladi — frontend `message` ni to'g'ridan-to'g'ri
+ * toast'da ko'rsatadi.
+ */
+@Catch()
+export class HttpExceptionFilter implements ExceptionFilter {
+  private readonly logger = new Logger(HttpExceptionFilter.name);
+
+  catch(exception: unknown, host: ArgumentsHost): void {
+    const ctx = host.switchToHttp();
+    const response = ctx.getResponse<Response>();
+    const request = ctx.getRequest<Request>();
+
+    let status = HttpStatus.INTERNAL_SERVER_ERROR;
+    let message: string | string[] = 'Serverda kutilmagan xatolik yuz berdi';
+    let error = 'Internal Server Error';
+
+    if (exception instanceof HttpException) {
+      status = exception.getStatus();
+      const body = exception.getResponse();
+      if (typeof body === 'string') {
+        message = body;
+      } else if (typeof body === 'object' && body !== null) {
+        const parsed = body as { message?: string | string[]; error?: string };
+        message = parsed.message ?? exception.message;
+        error = parsed.error ?? error;
+      }
+      if (error === 'Internal Server Error') error = exception.name.replace('Exception', '');
+    } else if (exception instanceof QueryFailedError) {
+      const pg = exception.driverError as PgError;
+      switch (pg.code) {
+        case PG_UNIQUE_VIOLATION:
+          status = HttpStatus.CONFLICT;
+          error = 'Conflict';
+          message = uniqueMessage(pg.constraint);
+          break;
+        case PG_FOREIGN_KEY_VIOLATION:
+          status = HttpStatus.CONFLICT;
+          error = 'Conflict';
+          message = "Bu yozuv boshqa ma'lumotlar bilan bog'langan — avval ularni o'zgartiring";
+          break;
+        case PG_CHECK_VIOLATION:
+          status = HttpStatus.BAD_REQUEST;
+          error = 'Bad Request';
+          message = "Kiritilgan qiymat ruxsat etilgan chegaradan tashqarida";
+          break;
+        default:
+          this.logger.error(`Baza xatosi: ${exception.message}`, exception.stack);
+      }
+    } else {
+      this.logger.error(
+        `Kutilmagan xato: ${exception instanceof Error ? exception.message : String(exception)}`,
+        exception instanceof Error ? exception.stack : undefined,
+      );
+    }
+
+    response.status(status).json({
+      statusCode: status,
+      message,
+      error,
+      path: request.url,
+      timestamp: new Date().toISOString(),
+    });
+  }
+}
+
+/** Unikal cheklov nomidan tushunarli xabar yasaydi. */
+function uniqueMessage(constraint?: string): string {
+  if (!constraint) return 'Bunday yozuv allaqachon mavjud';
+  if (constraint.includes('email')) return 'Bu email allaqachon band';
+  if (constraint.includes('sku')) return 'Bu SKU allaqachon mavjud';
+  if (constraint.includes('slug')) return 'Bunday nomli kategoriya allaqachon bor';
+  if (constraint.includes('order_number')) return 'Bu sotuv raqami allaqachon mavjud';
+  if (constraint.includes('stock_product_warehouse')) return 'Bu mahsulot uchun shu omborda qoldiq yozuvi allaqachon bor';
+  return 'Bunday yozuv allaqachon mavjud';
+}

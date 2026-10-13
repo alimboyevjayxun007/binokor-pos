@@ -23,9 +23,9 @@
 |---|---|
 | Dizayn | Figma (HTML maket → `html.to.design` import) |
 | Frontend | React 19 + TypeScript (`.tsx`) + Vite + TailwindCSS v4 + React Router v7 + TanStack Query v5 + React Hook Form + Zod + Recharts |
-| Backend | NestJS 11 + TypeScript + TypeORM + Passport JWT + class-validator + Swagger |
+| Backend | NestJS 12 + TypeScript + TypeORM + Passport JWT + class-validator + Swagger |
 | Ma'lumotlar bazasi | PostgreSQL 18.6 (mahalliy server) |
-| Test | Backend: Jest (unit + e2e). Frontend: Vitest + React Testing Library |
+| Test | Backend: Vitest (unit + e2e) — NestJS 12 skeleti shuni ishlatadi. Frontend: Vitest + React Testing Library |
 
 ### Mahalliy muhit (shu kompyuterda aniqlangan)
 

@@ -1,0 +1,66 @@
+import {
+  Check, Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn,
+} from 'typeorm';
+import { MovementReference, MovementType } from './enums.js';
+import { Product } from './product.entity.js';
+import { User } from './user.entity.js';
+import { Warehouse } from './warehouse.entity.js';
+import { numericTransformer } from './numeric.transformer.js';
+
+/**
+ * Brief 4.8 — ombor harakatlari jurnali.
+ *
+ * Bu jadval HECH QACHON tahrirlanmaydi yoki o'chirilmaydi — u qoldiq qanday
+ * o'zgarganining tarixi. Xato bo'lsa, teskari `KORREKSIYA` yoziladi.
+ */
+@Entity('stock_movements')
+@Check('"quantity" > 0')
+export class StockMovement {
+  @PrimaryGeneratedColumn()
+  id: number;
+
+  @Column({ type: 'int' })
+  product_id: number;
+
+  @ManyToOne(() => Product, (product) => product.movements, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'product_id' })
+  product: Product;
+
+  @Column({ type: 'int' })
+  warehouse_id: number;
+
+  @ManyToOne(() => Warehouse, (warehouse) => warehouse.movements, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'warehouse_id' })
+  warehouse: Warehouse;
+
+  @Index()
+  @Column({ type: 'enum', enum: MovementType })
+  type: MovementType;
+
+  /** Har doim musbat — yo'nalish `type` orqali aniqlanadi */
+  @Column({ type: 'numeric', precision: 14, scale: 3, transformer: numericTransformer })
+  quantity: number;
+
+  @Column({ type: 'numeric', precision: 14, scale: 2, default: 0, transformer: numericTransformer })
+  unit_price: number;
+
+  @Column({ type: 'enum', enum: MovementReference, nullable: true })
+  reference_type: MovementReference | null;
+
+  @Column({ type: 'int', nullable: true })
+  reference_id: number | null;
+
+  @Column({ type: 'text', nullable: true })
+  note: string | null;
+
+  @Column({ type: 'int' })
+  user_id: number;
+
+  @ManyToOne(() => User, (user) => user.movements, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'user_id' })
+  user: User;
+
+  @Index()
+  @CreateDateColumn({ type: 'timestamptz' })
+  created_at: Date;
+}
