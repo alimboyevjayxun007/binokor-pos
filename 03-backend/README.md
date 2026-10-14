@@ -1,124 +1,158 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# 3-bosqich — Backend
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+> **Mavzu:** Qurilish materiallarini sotish va ombor hisobini yuritish web ilovasi (BINOKOR)
+> **Maqsad:** Foydalanuvchilarni autentifikatsiya qilish, ma'lumotlarni qayta ishlash,
+> CRUD operatsiyalari va REST API ni amalga oshirish.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+---
 
-## Description
+## Texnologiyalar
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+| Qatlam | Tanlov | Nega |
+|---|---|---|
+| Karkas | **NestJS 12** + TypeScript (strict) | Modulli tuzilma, DI, dekoratorlar — katta loyihada tartib saqlanadi |
+| ORM | **TypeORM** | Entity'lar bevosita ma'lumotlar modelini ifodalaydi; tranzaksiya va lock qo'llab-quvvatlanadi |
+| Baza | **PostgreSQL 18** | `NUMERIC` aniq pul hisobi uchun, `ENUM` holatlar uchun, tranzaksiya kafolati |
+| Auth | **Passport JWT** + **bcrypt** | Stateless token, parol 10 round bilan hashlanadi |
+| Validatsiya | **class-validator** + **Joi** | So'rov tanasi va muhit o'zgaruvchilari uchun |
+| Hujjat | **Swagger** | `/api/docs` da interaktiv API |
+| Test | **Vitest** | NestJS 12 skeletining standarti |
 
-## Project setup
+---
+
+## Ishga tushirish
 
 ```bash
-$ npm install
+cd 03-backend && npm install && cp .env.example .env
 ```
 
-## Compile and run the project
+`.env` dagi `DB_PASSWORD` va `JWT_SECRET` qiymatlarini to'ldiring, so'ng:
 
 ```bash
-# development
-$ npm run start
-
-# watch mode
-$ npm run start:dev
-
-# production mode
-$ npm run start:prod
+npm run start:dev
 ```
 
-## Run tests
+| Manzil | Tavsif |
+|---|---|
+| <http://localhost:3000/api/v1> | REST API |
+| <http://localhost:3000/api/docs> | Swagger hujjatlari |
+
+| Buyruq | Vazifa |
+|---|---|
+| `npm run start:dev` | Ishlab chiqish serveri (kuzatuv rejimida) |
+| `npm run build` | TypeScript tekshiruvi + yig'ish |
+| `npm test` | Unit testlar |
+| `npm run test:e2e` | Uchidan-uchiga testlar |
+| `npm run lint` | Kod tekshiruvi |
+
+---
+
+## Tuzilma
+
+```
+src/
+├── config/                  Muhit o'zgaruvchilari + Joi validatsiyasi
+├── database/entities/       12 ta TypeORM entity + ENUM tiplari
+├── common/                  Butun ilova bo'ylab umumiy qatlam
+│   ├── dto/                    PaginationDto, paginated()
+│   ├── interceptors/           javobni {data, meta} ga o'rash
+│   ├── filters/                xatolarni yagona shaklga keltirish
+│   ├── guards/                 rolga asoslangan ruxsat
+│   └── decorators/             @Roles, @Public, @CurrentUser
+└── modules/
+    ├── auth/                autentifikatsiya (JWT + bcrypt)
+    ├── users/               foydalanuvchilar (ADMIN)
+    ├── categories/  units/  suppliers/        ma'lumotnomalar
+    ├── products/            mahsulotlar
+    ├── warehouses/  stock/  omborlar, qoldiqlar, harakatlar
+    ├── customers/  orders/  mijozlar, sotuvlar, to'lovlar
+    └── reports/             hisobotlar
+```
+
+---
+
+## Asosiy qarorlar
+
+### Javob va xato formati — bitta joyda
+
+`ResponseInterceptor` har qanday javobni `{ data: ... }` ga o'raydi, ro'yxatlar esa
+`{ data: [...], meta: { page, limit, total, totalPages } }` ko'rinishida chiqadi.
+Shu sababli kontrollerlar oddiy obyekt qaytaradi — o'rash haqida o'ylamaydi.
+
+`HttpExceptionFilter` barcha xatolarni brief 6-bo'limidagi shaklga keltiradi va
+**PostgreSQL xato kodlarini o'zbekcha matnga aylantiradi**:
+
+| PG kodi | Holat | Foydalanuvchi ko'radigan xabar |
+|---|---|---|
+| `23505` | unikal cheklov | `Bu SKU allaqachon mavjud` |
+| `23503` | tashqi kalit | `Bu yozuv boshqa ma'lumotlar bilan bog'langan` |
+| `23514` | CHECK cheklovi | `Kiritilgan qiymat ruxsat etilgan chegaradan tashqarida` |
+
+Frontend `message` maydonini to'g'ridan-to'g'ri foydalanuvchiga ko'rsatadi —
+shuning uchun barcha xabarlar o'zbekcha.
+
+### Xavfsiz standart: global JWT guard
+
+`JwtAuthGuard` butun ilovaga qo'llanadi. Yangi endpoint yozilganda u **avtomatik
+himoyalangan** bo'ladi; ochiq qilish uchun aniq `@Public()` yozish kerak.
+Teskarisi (har bir endpointga qo'lda guard qo'yish) bitta joyni unutib qo'yish
+xavfini tug'dirardi.
+
+### `NUMERIC` ustunlar uchun transformer
+
+PostgreSQL `NUMERIC` ni `pg` drayveri **satr** sifatida qaytaradi (aniqlikni
+yo'qotmaslik uchun). JSON javobda esa `"48000.00"` emas, `48000` kerak. Shuning
+uchun barcha pul va miqdor ustunlarida `numericTransformer` ishlatiladi.
+
+### Tranzaksiya va qulflash
+
+Sotuv yaratish va ombor harakati — bir nechta jadvalni o'zgartiradi, shuning
+uchun ular **bitta tranzaksiya** ichida bajariladi. Qoldiq qatori
+`pessimistic_write` lock bilan o'qiladi: ikkita sotuvchi bir vaqtda oxirgi
+mahsulotni sotmoqchi bo'lsa, ikkinchisi kutadi va qoldiq yetmasligini ko'radi.
+Bu bo'lmaganda qoldiq manfiy bo'lib ketishi mumkin edi.
+
+### `min_stock` — bitta ombor uchun chegara
+
+Mahsulotning kritiklik holati **eng yomon ombordagi** holat bo'yicha aniqlanadi:
+bitta filialda tugab qolgan bo'lsa, boshqasida ko'p bo'lsa ham bu muammo —
+mijozga o'sha filialda sotib bo'lmaydi. 2-bosqichda aynan shu qoida buzilgani
+uchun boshqaruv panelida ko'rsatkich bilan ro'yxat bir-biriga mos kelmagan edi.
+
+---
+
+## API
+
+To'liq va interaktiv hujjat: <http://localhost:3000/api/docs>
+
+Tezkor sinov:
 
 ```bash
-# unit tests
-$ npm run test
-
-# e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
+curl -s -X POST http://localhost:3000/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"admin@binokor.uz","password":"Parol123!"}'
 ```
 
-## Deployment
-
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
-
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+Qaytgan `access_token` ni keyingi so'rovlarda ishlating:
 
 ```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
+curl -s http://localhost:3000/api/v1/products \
+  -H "Authorization: Bearer <token>"
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+### Rollar va ruxsatlar
 
-## Observability
+| Rol | Nimalarga ruxsat |
+|---|---|
+| `ADMIN` | Hamma narsa + foydalanuvchilar va omborlarni boshqarish |
+| `MENEJER` | Mahsulot, kategoriya, mijoz, yetkazib beruvchi, hisobotlar |
+| `OMBORCHI` | Ombor kirim/chiqim, qoldiqlar |
+| `SOTUVCHI` | Sotuv yaratish, mijozlarni ko'rish |
 
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
+---
 
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
+## Frontend bilan bog'lanish
 
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
-
-To add it to this project:
-
-```bash
-$ npm install @nestjs/observe
-```
-
-Then follow the [setup guide](https://docs.nestjs.com/observability/overview) - it takes a single import and an app key.
-
-The free plan needs no payment details and covers 300,000 events a month. You can also browse the [live demo](https://www.observe-demo.nestjs.com/dashboard) first - the whole dashboard over a busy service's data, with nothing to install.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+API shartnomasi (`docs/LOYIHA-BRIEF.md`, 6-bo'lim) 2-bosqichdagi mock API bilan
+**aynan bir xil**. Shu sababli 4-bosqichda frontendda `VITE_USE_MOCK=false`
+qilish kifoya — React kodiga bitta qator ham o'zgarish kiritilmaydi.

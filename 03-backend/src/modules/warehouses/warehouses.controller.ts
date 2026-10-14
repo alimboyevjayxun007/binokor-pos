@@ -1,0 +1,52 @@
+import {
+  Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Patch, Post, Query,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { Roles } from '../../common/index.js';
+import { UserRole } from '../../database/entities/index.js';
+import { WarehousesService } from './warehouses.service.js';
+import { CreateWarehouseDto, UpdateWarehouseDto, WarehouseQueryDto } from './dto/warehouse.dto.js';
+
+@ApiTags('Omborlar')
+@ApiBearerAuth()
+@Controller('warehouses')
+export class WarehousesController {
+  constructor(private readonly warehouses: WarehousesService) {}
+
+  @Get()
+  @ApiOperation({ summary: "Omborlar ro'yxati" })
+  findAll(@Query() query: WarehouseQueryDto) {
+    return this.warehouses.findAll(query);
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Bitta ombor' })
+  @ApiResponse({ status: 404, description: 'Ombor topilmadi' })
+  findOne(@Param('id', ParseIntPipe) id: number) {
+    return this.warehouses.findOne(id);
+  }
+
+  @Roles(UserRole.ADMIN)
+  @Post()
+  @ApiOperation({ summary: 'Yangi ombor yaratish (barcha mahsulotlar uchun 0 qoldiq ochiladi)' })
+  create(@Body() dto: CreateWarehouseDto) {
+    return this.warehouses.create(dto);
+  }
+
+  @Roles(UserRole.ADMIN)
+  @Patch(':id')
+  @ApiOperation({ summary: 'Omborni tahrirlash' })
+  @ApiResponse({ status: 404, description: 'Ombor topilmadi' })
+  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateWarehouseDto) {
+    return this.warehouses.update(id, dto);
+  }
+
+  @Roles(UserRole.ADMIN)
+  @Delete(':id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: "Omborni o'chirish" })
+  @ApiResponse({ status: 409, description: "Omborda qoldiq yoki sotuvlar bor" })
+  async remove(@Param('id', ParseIntPipe) id: number): Promise<void> {
+    await this.warehouses.remove(id);
+  }
+}

@@ -1,0 +1,53 @@
+import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { UsersService } from './users.service.js';
+import { CreateUserDto } from './dto/create-user.dto.js';
+import { UpdateUserDto } from './dto/update-user.dto.js';
+import { QueryUserDto } from './dto/query-user.dto.js';
+import { CurrentUser, Roles, type AuthUser } from '../../common/index.js';
+import { UserRole } from '../../database/entities/enums.js';
+
+/** Brief 6-bo'lim — `/users` barcha amallar faqat ADMIN uchun. */
+@ApiTags('Foydalanuvchilar')
+@ApiBearerAuth()
+@Roles(UserRole.ADMIN)
+@Controller('users')
+export class UsersController {
+  constructor(private readonly users: UsersService) {}
+
+  @Get()
+  @ApiOperation({ summary: "Foydalanuvchilar ro'yxati" })
+  findAll(@Query() dto: QueryUserDto) {
+    return this.users.findAll(dto);
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Bitta foydalanuvchi' })
+  @ApiResponse({ status: 404, description: 'Foydalanuvchi topilmadi' })
+  findOne(@Param('id', ParseIntPipe) id: number) {
+    return this.users.findOne(id);
+  }
+
+  @Post()
+  @ApiOperation({ summary: 'Yangi foydalanuvchi yaratish' })
+  @ApiResponse({ status: 409, description: 'Email allaqachon band' })
+  create(@Body() dto: CreateUserDto) {
+    return this.users.create(dto);
+  }
+
+  @Patch(':id')
+  @ApiOperation({ summary: 'Foydalanuvchini tahrirlash' })
+  @ApiResponse({ status: 404, description: 'Foydalanuvchi topilmadi' })
+  @ApiResponse({ status: 409, description: 'Email allaqachon band' })
+  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateUserDto) {
+    return this.users.update(id, dto);
+  }
+
+  @Delete(':id')
+  @ApiOperation({ summary: "Foydalanuvchini o'chirish" })
+  @ApiResponse({ status: 400, description: "O'z hisobini o'chirishga urinish" })
+  @ApiResponse({ status: 409, description: 'Foydalanuvchining sotuvlari bor' })
+  remove(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
+    return this.users.remove(id, user);
+  }
+}

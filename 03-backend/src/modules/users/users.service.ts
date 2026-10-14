@@ -1,0 +1,96 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import bcrypt from 'bcrypt';
+import { Order, User } from '../../database/entities/index.js';
+import { paginated, type AuthUser, type ListMeta } from '../../common/index.js';
+import type { CreateUserDto } from './dto/create-user.dto.js';
+import type { UpdateUserDto } from './dto/update-user.dto.js';
+import type { QueryUserDto } from './dto/query-user.dto.js';
+
+/** bcrypt murakkablik darajasi — `auth.service.ts` dagi kabi 10 round (brief 4.1). */
+const BCRYPT_ROUNDS = 10;
+
+/** `sortBy` orqali kelgan ustun nomini whitelist qilish — SQL in'eksiyadan himoya. */
+const SORTABLE_COLUMNS = new Set(['id', 'full_name', 'email', 'role', 'is_active', 'created_at', 'updated_at']);
+
+@Injectable()
+export class UsersService {
+  constructor(
+    @InjectRepository(User) private readonly users: Repository<User>,
+    @InjectRepository(Order) private readonly orders: Repository<Order>,
+  ) {}
+
+  async findAll(dto: QueryUserDto): Promise<{ data: User[]; meta: ListMeta }> {
+    const qb = this.users.createQueryBuilder('u');
+
+    if (dto.search) {
+      qb.andWhere(
+        '(u.full_name ILIKE :search OR u.email ILIKE :search OR u.phone ILIKE :search)',
+        { search: `%${dto.search}%` },
+      );
+    }
+    if (dto.role) qb.andWhere('u.role = :role', { role: dto.role });
+    if (dto.isActive !== undefined) qb.andWhere('u.is_active = :isActive', { isActive: dto.isActive });
+
+    const sortBy = dto.sortBy && SORTABLE_COLUMNS.has(dto.sortBy) ? dto.sortBy : 'created_at';
+    qb.orderBy(`u.${sortBy}`, dto.sortOrder ?? 'DESC');
+    qb.skip(dto.skip).take(dto.limit ?? 20);
+
+    const [rows, total] = await qb.getManyAndCount();
+    return paginated(rows, total, dto);
+  }
+
+  async findOne(id: number): Promise<User> {
+    const user = await this.users.findOne({ where: { id } });
+    if (!user) throw new NotFoundException('Foydalanuvchi topilmadi');
+    return user;
+  }
+
+  async create(dto: CreateUserDto): Promise<User> {
+    const exists = await this.users.findOne({ where: { email: dto.email } });
+    if (exists) throw new ConflictException('Bu email allaqachon band');
+
+    const user = this.users.create({
+      full_name: dto.full_name,
+      email: dto.email,
+      password_hash: await bcrypt.hash(dto.password, BCRYPT_ROUNDS),
+      phone: dto.phone ?? null,
+      role: dto.role,
+      is_active: dto.is_active ?? true,
+    });
+    return this.users.save(user);
+  }
+
+  async update(id: number, dto: UpdateUserDto): Promise<User> {
+    const user = await this.findOne(id);
+
+    if (dto.email !== undefined && dto.email !== user.email) {
+      const exists = await this.users.findOne({ where: { email: dto.email } });
+      if (exists) throw new ConflictException('Bu email allaqachon band');
+      user.email = dto.email;
+    }
+    if (dto.full_name !== undefined) user.full_name = dto.full_name;
+    if (dto.phone !== undefined) user.phone = dto.phone ?? null;
+    if (dto.role !== undefined) user.role = dto.role;
+    if (dto.is_active !== undefined) user.is_active = dto.is_active;
+    if (dto.password) user.password_hash = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
+
+    return this.users.save(user);
+  }
+
+  async remove(id: number, currentUser: AuthUser): Promise<{ success: true; message: string }> {
+    if (id === currentUser.id) {
+      throw new BadRequestException("O'z hisobingizni o'chira olmaysiz");
+    }
+    const user = await this.findOne(id);
+
+    const hasOrders = await this.orders.existsBy({ user_id: id });
+    if (hasOrders) {
+      throw new ConflictException("Bu foydalanuvchining sotuvlari bor — o'chirish o'rniga bloklang");
+    }
+
+    await this.users.remove(user);
+    return { success: true, message: "Foydalanuvchi o'chirildi" };
+  }
+}

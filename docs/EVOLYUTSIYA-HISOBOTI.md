@@ -143,7 +143,77 @@ foydalanuvchi miqdorni tuzatib qayta urinishi mumkin.
 
 ## 3-bosqich — Backend
 
-**Teg:** `v0.3-backend` · *(kutilmoqda)*
+**Teg:** `v0.3-backend`
+
+### Nima qilindi
+
+| Deliverable | Hajm |
+|---|---|
+| Modullar | 11 ta (auth, users, categories, units, suppliers, warehouses, products, stock, customers, orders, reports) |
+| Endpointlar | **49 ta** |
+| Entity (jadval) | 12 ta |
+| Unit testlar | 43 ta |
+| E2E testlar | 14 ta (haqiqiy PostgreSQL ga qarshi) |
+
+Minimal talab — API, CRUD va foydalanuvchi autentifikatsiyasi. Bajarildi.
+
+### Texnik qarorlar
+
+**ESM majburiyati.** NestJS 12 paketlari faqat ESM. Avval CommonJS ga o'tkazishga
+urinildi (nisbiy importlarda `.js` kengaytmasi yozilmasligi uchun), lekin
+`@nestjs/*` paketlarini `require` qilib bo'lmasligi aniqlandi va ESM ga
+qaytarildi. Shu sababli loyihada barcha nisbiy importlar `.js` bilan tugaydi.
+
+**Xavfsiz standart — global JWT guard.** `JwtAuthGuard` butun ilovaga qo'llanadi;
+ochiq endpoint aniq `@Public()` bilan belgilanadi. Teskarisi (har bir endpointga
+qo'lda guard qo'yish) bitta joyni unutib qo'yish xavfini tug'dirardi.
+
+**Parol himoyasi uch qatlamli:** `select: false` (bazadan umuman yuklanmaydi),
+`@Exclude()` (serializer kesib tashlaydi) va bog'langan foydalanuvchilar uchun
+`pickUser()` oq ro'yxati (faqat `id` va `full_name`).
+
+**Tranzaksiya va qulflash.** Sotuv yaratish, ombor harakati va sotuvni bekor
+qilish — bir nechta jadvalni o'zgartiradi, shuning uchun ular bitta tranzaksiya
+ichida. Qoldiq qatori `pessimistic_write` lock bilan o'qiladi: ikkita sotuvchi
+bir vaqtda oxirgi mahsulotni sotmoqchi bo'lsa, ikkinchisi kutadi va qoldiq
+yetmasligini ko'radi. Bu bo'lmaganda qoldiq manfiy bo'lib ketishi mumkin edi.
+
+**`NUMERIC` transformer.** PostgreSQL `NUMERIC` ni `pg` drayveri satr sifatida
+qaytaradi. JSON javobda `"48000.00"` emas, `48000` kerak — shuning uchun barcha
+pul va miqdor ustunlarida transformer ishlatiladi.
+
+### Jarayonda topilgan va tuzatilgan xatolar
+
+| № | Xato | Qanday topildi | Yechim |
+|---|---|---|---|
+| 1 | `import * as Joi` ESM da ishlamadi | Server ishga tushmadi | `import Joi from 'joi'` — CommonJS paketlar uchun default import |
+| 2 | Qoldiq darajasi qoidasi **uch joyda uch xil** edi | Agentlar hisobotlarini solishtirish | `min_stock = 0` holatini `stock`/`products` KRITIK, `reports` esa YETARLI deb hisoblagan. Qoida `common/stock-level.util.ts` ga birlashtirildi, SQL varianti ham shu fayldan (`CRITICAL_STOCK_SQL`) |
+| 3 | `stock-level.util.ts` ikki modulda takrorlangan | Kod ko'rib chiqish | Parallel ishlagan agentlar bir-biridan xabarsiz bir xil fayl yozgan — umumiy qatlamga ko'chirildi |
+| 4 | Tokensiz so'rovda xabar inglizcha ("Unauthorized") | API sinovi | Passport standart xabarini `handleRequest` da o'zbekchaga almashtirildi, token muddati tugaganligi alohida xabar bilan |
+
+### Qabul mezonlari
+
+| Mezon | Natija |
+|---|---|
+| `npm run build` | ✅ xatosiz |
+| `npm test` | ✅ 43/43 |
+| `npm run test:e2e` | ✅ 14/14 (haqiqiy bazaga qarshi) |
+| Swagger | ✅ `/api/docs` ochiladi |
+| Jadvallar | ✅ 12 jadval, 7 ENUM tipi, 17 tashqi kalit |
+| Biznes-qoidalar | ✅ qoldiq yetmasa 409 va tranzaksiya bekor; bekor qilinganda qoldiq qaytadi (70 → 100); to'lov holati avtomatik; mijoz qarzi qayta hisoblanadi |
+| Rolli ruxsat | ✅ SOTUVCHI mahsulot qo'sha olmaydi (403) |
+
+### Ochiq qolgan cheklovlar (halol qayd)
+
+1. **`npm run lint` da 7 ta ogohlantirish** — `no-misused-spread`: servislar entity
+   nusxasini spread qiladi va bu prototipni yo'qotadi. Bu yerda xavfsizlik
+   muammosi emas (parol uch qatlam bilan himoyalangan, bog'langan foydalanuvchilar
+   oq ro'yxatdan o'tadi), lekin uslub jihatdan toza emas. 4-bosqichda e2e test
+   bilan parol sizib chiqmasligi aniq tasdiqlanadi.
+2. **`GET /products` sahifalashni xotirada bajaradi** — `stock_level` omborlar
+   bo'yicha hisoblanadigan qiymat bo'lgani uchun SQL da filtrlash murakkab
+   subquery talab qiladi. 48 ta mahsulotda sezilmaydi; minglab mahsulotda
+   optimallashtirish kerak bo'ladi.
 
 ---
 
