@@ -67,56 +67,55 @@ Bitta freymni eksport qilish uchun raqamini bering: `node tools/export-png.mjs 0
 
 ---
 
-## Figma'ga import qilish (3 ta usul)
+## Figma fayli
 
-### Usul 1 — `html.to.design` plugini (tavsiya etiladi)
+**Tayyor Figma fayli:** <https://www.figma.com/design/RDLUP8qD7nnQtGKgOEptET>
 
-Bu usul maketni **tahrirlanadigan Figma qatlamlari** (layer) sifatida import qiladi: freymlar, auto-layout,
-matn qatlamlari, ranglar — hammasi Figma obyektlariga aylanadi.
+Barcha 13 ta maket shu faylga **tahrirlanadigan Figma qatlamlari** sifatida
+import qilingan — rasm emas, haqiqiy freymlar, matn qatlamlari va ranglar.
 
-1. Terminalda lokal serverni ishga tushiring:
-   ```bash
-   cd 01-figma-dizayn && python3 -m http.server 8899
-   ```
-2. Figma'da yangi fayl yarating: **BINOKOR — Qurilish materiallari ERP**
-3. Menyu: **Plugins → Browse plugins in Community** → `html.to.design` → **Run**
-4. Plugin oynasida **"Import from URL"** tabini tanlang
-5. Ketma-ket quyidagi manzillarni import qiling (har biri alohida freym bo'ladi):
-   ```
-   http://127.0.0.1:8899/frames/01-kirish.html
-   http://127.0.0.1:8899/frames/02-royxatdan-otish.html
-   http://127.0.0.1:8899/frames/03-boshqaruv-paneli.html
-   http://127.0.0.1:8899/frames/04-mahsulotlar.html
-   http://127.0.0.1:8899/frames/04b-mahsulot-modal.html
-   http://127.0.0.1:8899/frames/05-mahsulot-tafsiloti.html
-   http://127.0.0.1:8899/frames/06-ombor-qoldiqlari.html
-   http://127.0.0.1:8899/frames/07-kirim-chiqim.html
-   http://127.0.0.1:8899/frames/08-sotuvlar.html
-   http://127.0.0.1:8899/frames/09-yangi-sotuv.html
-   http://127.0.0.1:8899/frames/10-mijozlar.html
-   http://127.0.0.1:8899/frames/11-hisobotlar.html
-   http://127.0.0.1:8899/frames/12-profil.html
-   http://127.0.0.1:8899/frames/00-komponentlar.html
-   ```
-   Import sozlamalari: **Viewport width = 1440**, **Load fonts = on**.
-6. Plugin lokal manzilga ula olmasa — `--allow-local` varianti o'rniga maketni
-   [surge.sh](https://surge.sh) yoki [Netlify Drop](https://app.netlify.com/drop) ga
-   bepul yuklab, o'sha URL ni bering.
+| Figma node | Freym |
+|---|---|
+| `1:2` | Tizimga kirish |
+| `2:2` | Ro'yxatdan o'tish |
+| `3:2` | Boshqaruv paneli |
+| `4:2` | Mahsulotlar |
+| `5:2` | Mahsulot qo'shish modali |
+| `6:2` | Mahsulot tafsiloti |
+| `7:2` | Ombor qoldiqlari |
+| `8:2` | Kirim / Chiqim |
+| `9:2` | Sotuvlar |
+| `10:2` | Yangi sotuv (POS) |
+| `11:2` | Mijozlar |
+| `12:2` | Hisobotlar |
+| `13:2` | Profil va sozlamalar |
 
-### Usul 2 — Dizayn tokenlarini Figma o'zgaruvchilariga aylantirish
+### Qanday import qilingan
+
+Figma MCP connector'ining `html_to_figma` vositasi orqali. 13 ta freym bitta
+o'zini-o'zi ta'minlovchi HTML hujjatga birlashtirildi (barcha CSS ichkariga
+ko'chirildi, chunki tashqi resurslar yuklanmaydi) va `.frame` selektori bilan
+yuborildi — har bir moslik alohida Figma freymiga aylandi.
+
+Qayta import qilish kerak bo'lsa, birlashtirilgan hujjatni shu buyruq bilan
+hosil qilish mumkin: `node tools/export-png.mjs` bilan bir xil mantiq, lekin
+CSS inline qilinadi.
+
+### Eslatma: konvertatsiyadagi kichik farqlar
+
+- **Donut diagramma** soddalashgan ko'rinishda chiqadi — u `stroke-dasharray`
+  texnikasida chizilgan, Figma esa buni to'liq o'girmaydi.
+- **Shriftlar** — Inter Figma hisobida mavjud bo'lmasa, yaqin shriftga
+  almashtiriladi. [Figma'ga shrift qo'shish](https://help.figma.com/hc/en-us/articles/360039956894).
+
+Qolgan barcha element — tugma, jadval, badge, karta, sidebar — maketdagidek.
+
+### Dizayn tokenlarini Figma o'zgaruvchilariga aylantirish
 
 1. Figma'da **Plugins → Tokens Studio for Figma** ni ishga tushiring
-2. **Settings → File storage → Local document** ni tanlang
-3. **Tools → Load from file/folder** → `tokens/design-tokens.json` faylini yuklang
-4. **Apply to document** — barcha ranglar, shriftlar va spacing Figma Variables sifatida paydo bo'ladi
-
-Shundan keyin Figma'dagi har bir element haqiqiy o'zgaruvchiga bog'langan bo'ladi — bu
-dizayn tizimining "to'g'ri" qurilganini ko'rsatadi.
-
-### Usul 3 — PNG sifatida (eng tez, lekin tahrirlab bo'lmaydi)
-
-`export/` papkasidagi PNG fayllarni Figma kanvasiga sudrab tashlang. Hisobot va
-taqdimot slaydlari uchun yetarli, lekin qatlamlar bo'lmaydi.
+2. **Settings → File storage → Local document**
+3. **Tools → Load from file/folder** → `tokens/design-tokens.json`
+4. **Apply to document** — ranglar, shriftlar va spacing Figma Variables bo'ladi
 
 ---
 

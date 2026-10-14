@@ -38,8 +38,17 @@ export class WarehousesService {
       qb.andWhere('warehouse.is_active = :isActive', { isActive: query.isActive });
     }
 
-    const sortBy = query.sortBy === 'name' ? 'warehouse.name' : 'warehouse.created_at';
-    qb.orderBy(sortBy, query.sortOrder ?? 'DESC');
+    // Omborlar — ma'lumotnoma ro'yxati, shuning uchun standart tartib
+    // yaratilish ketma-ketligi (id ASC): Markaziy ombor birinchi bo'ladi.
+    // `created_at DESC` bu yerda noto'g'ri bo'lardi — eng yangi filial
+    // ro'yxat boshida turib, formalarda standart tanlov bo'lib qolardi.
+    if (query.sortBy === 'name') {
+      qb.orderBy('warehouse.name', query.sortOrder ?? 'ASC');
+    } else if (query.sortBy === 'created_at') {
+      qb.orderBy('warehouse.created_at', query.sortOrder ?? 'DESC');
+    } else {
+      qb.orderBy('warehouse.id', 'ASC');
+    }
     qb.skip(query.skip).take(query.limit ?? 20);
 
     const [rows, total] = await qb.getManyAndCount();

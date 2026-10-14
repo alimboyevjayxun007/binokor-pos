@@ -160,6 +160,10 @@ amaliyotlar/
 ```sql
 user_role       : 'ADMIN' | 'MENEJER' | 'OMBORCHI' | 'SOTUVCHI'
 movement_type   : 'KIRIM' | 'CHIQIM' | 'KORREKSIYA'
+                  KIRIM      — qoldiqni OSHIRADI (yetkazib berish, sotuv bekor qilinishi)
+                  CHIQIM     — qoldiqni KAMAYTIRADI (sotuv)
+                  KORREKSIYA — qoldiqni KAMAYTIRADI (inventarizatsiya farqi, yaroqsizlik)
+                  Invariant: quantity = Σ(KIRIM) − Σ(CHIQIM) − Σ(KORREKSIYA)
 customer_type   : 'JISMONIY' | 'YURIDIK'
 order_status    : 'YANGI' | 'TASDIQLANGAN' | 'YETKAZILGAN' | 'BEKOR_QILINGAN'
 payment_status  : 'TOLANMAGAN' | 'QISMAN' | 'TOLANGAN'
@@ -185,7 +189,12 @@ orders ──1:N──> payments
 
 1. **Sotuv yaratilganda** `orders` + `order_items` yoziladi, har bir qator uchun `stock.quantity` **kamayadi** va `stock_movements`ga `CHIQIM` yoziladi. Hammasi bitta **tranzaksiya** ichida.
 2. **Qoldiq yetarli bo'lmasa** sotuvga ruxsat berilmaydi → `409 Conflict`, xabar: `"Omborda yetarli qoldiq yo'q: {mahsulot nomi}"`.
-3. **Sotuv bekor qilinganda** qoldiq ortga qaytariladi (`KORREKSIYA` harakati).
+3. **Sotuv bekor qilinganda** qoldiq ortga qaytariladi — `KIRIM` harakati yoziladi
+   (`reference_type: ORDER`, izoh: `"{raqam} bekor qilindi"`). Mahsulot jismonan
+   omborga qaytgani uchun bu kirim.
+   *Eslatma: dastlab bu yerda `KORREKSIYA` ko'rsatilgan edi, lekin bu invariantni
+   buzardi — `quantity` ustuni ishorasiz (`CHECK > 0`), demak yo'nalishni harakat
+   TURI aniqlaydi. 4-bosqichdagi integratsiya testi buni aniqladi.*
 4. `total_amount = subtotal - discount`, `subtotal = Σ order_items.total_price`.
 5. **To'lov qo'shilganda** `orders.paid_amount` ortadi va `payment_status` avtomatik hisoblanadi:
    `paid_amount = 0 → TOLANMAGAN`, `0 < paid_amount < total_amount → QISMAN`, `paid_amount >= total_amount → TOLANGAN`.

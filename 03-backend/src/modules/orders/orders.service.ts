@@ -281,12 +281,18 @@ export class OrdersService {
             );
           }
 
+          // Bekor qilinganda mahsulot JISMONAN omborga qaytadi, shuning uchun
+          // bu KIRIM harakati. Dastlab bu yerda KORREKSIYA yozilardi va
+          // qoldiq invarianti buzilardi: `quantity` ustuni ishorasiz
+          // (CHECK > 0), demak harakat turi yo'nalishni aniqlaydi —
+          // KIRIM qo'shadi, CHIQIM va KORREKSIYA ayiradi. KORREKSIYA esa
+          // faqat kamaytirish uchun (inventarizatsiya farqi, yaroqsizlik).
           await manager.save(
             StockMovement,
             manager.create(StockMovement, {
               product_id: item.product_id,
               warehouse_id: order.warehouse_id,
-              type: MovementType.KORREKSIYA,
+              type: MovementType.KIRIM,
               quantity: item.quantity,
               unit_price: item.unit_price,
               reference_type: MovementReference.ORDER,

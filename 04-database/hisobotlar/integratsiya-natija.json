@@ -1,0 +1,229 @@
+{
+  "sana": "2026-10-14T20:39:36.379209",
+  "jami": 37,
+  "otgan": 37,
+  "natijalar": [
+    {
+      "nom": "Admin tizimga kiradi",
+      "ok": true,
+      "kutilgan": "200",
+      "olingan": "200"
+    },
+    {
+      "nom": "JWT token qaytdi (mock emas)",
+      "ok": true,
+      "kutilgan": "eyJ... bilan boshlanadi",
+      "olingan": "eyJhbGciOi"
+    },
+    {
+      "nom": "Parol hash javobda yo'q",
+      "ok": true,
+      "kutilgan": "yo'q",
+      "olingan": "yo'q"
+    },
+    {
+      "nom": "Yaroqsiz token rad etiladi",
+      "ok": true,
+      "kutilgan": "401",
+      "olingan": "401"
+    },
+    {
+      "nom": "Noto'g'ri parol rad etiladi",
+      "ok": true,
+      "kutilgan": "401",
+      "olingan": "401"
+    },
+    {
+      "nom": "12 ta jadval",
+      "ok": true,
+      "kutilgan": "12",
+      "olingan": "12"
+    },
+    {
+      "nom": "17 ta tashqi kalit",
+      "ok": true,
+      "kutilgan": "17",
+      "olingan": "17"
+    },
+    {
+      "nom": "Indekssiz tashqi kalit yo'q",
+      "ok": true,
+      "kutilgan": "0",
+      "olingan": "0"
+    },
+    {
+      "nom": "48 ta mahsulot",
+      "ok": true,
+      "kutilgan": "48",
+      "olingan": "48"
+    },
+    {
+      "nom": "Qoldiq harakatlar jurnaliga mos",
+      "ok": true,
+      "kutilgan": "0 nomuvofiqlik",
+      "olingan": "0"
+    },
+    {
+      "nom": "Sotuv summalari to'g'ri",
+      "ok": true,
+      "kutilgan": "0 xato",
+      "olingan": "0"
+    },
+    {
+      "nom": "To'lov holati to'g'ri hisoblangan",
+      "ok": true,
+      "kutilgan": "0 xato",
+      "olingan": "0"
+    },
+    {
+      "nom": "Manfiy qoldiq yo'q",
+      "ok": true,
+      "kutilgan": "0",
+      "olingan": "0"
+    },
+    {
+      "nom": "Mahsulotlarni o'qish",
+      "ok": true,
+      "kutilgan": "5 ta yozuv",
+      "olingan": "200, 5 ta"
+    },
+    {
+      "nom": "Sahifalash meta ma'lumoti",
+      "ok": true,
+      "kutilgan": "total=48",
+      "olingan": "48"
+    },
+    {
+      "nom": "Mijoz yaratish",
+      "ok": true,
+      "kutilgan": "201",
+      "olingan": "201"
+    },
+    {
+      "nom": "Mijozni tahrirlash",
+      "ok": true,
+      "kutilgan": "manzil yangilandi",
+      "olingan": "200"
+    },
+    {
+      "nom": "Tahrir bazada saqlandi",
+      "ok": true,
+      "kutilgan": "Toshkent, Sergeli",
+      "olingan": "Toshkent, Sergeli"
+    },
+    {
+      "nom": "Mijozni o'chirish",
+      "ok": true,
+      "kutilgan": "204",
+      "olingan": "204"
+    },
+    {
+      "nom": "O'chirish bazada aks etdi",
+      "ok": true,
+      "kutilgan": "0",
+      "olingan": "0"
+    },
+    {
+      "nom": "Qoldiqdan ko'p sotuv rad etiladi",
+      "ok": true,
+      "kutilgan": "409",
+      "olingan": "409"
+    },
+    {
+      "nom": "Xato xabari o'zbekcha",
+      "ok": true,
+      "kutilgan": "Omborda yetarli qoldiq yo'q...",
+      "olingan": "Omborda yetarli qoldiq yo'q: Sement M400 50kg qop"
+    },
+    {
+      "nom": "Rad etilganda qoldiq o'zgarmadi (tranzaksiya bekor)",
+      "ok": true,
+      "kutilgan": "12.000",
+      "olingan": "12.000"
+    },
+    {
+      "nom": "Sotuv yaratildi",
+      "ok": true,
+      "kutilgan": "201",
+      "olingan": "201"
+    },
+    {
+      "nom": "Jami = oraliq − chegirma",
+      "ok": true,
+      "kutilgan": "144000 − 1000",
+      "olingan": "143000"
+    },
+    {
+      "nom": "To'lov holati QISMAN",
+      "ok": true,
+      "kutilgan": "QISMAN",
+      "olingan": "QISMAN"
+    },
+    {
+      "nom": "Qoldiq 3 taga kamaydi",
+      "ok": true,
+      "kutilgan": "9.0",
+      "olingan": "9.000"
+    },
+    {
+      "nom": "CHIQIM harakati yozildi",
+      "ok": true,
+      "kutilgan": "CHIQIM 3.000",
+      "olingan": "CHIQIM 3.000"
+    },
+    {
+      "nom": "Sotuvni bekor qilish",
+      "ok": true,
+      "kutilgan": "200",
+      "olingan": "200"
+    },
+    {
+      "nom": "Bekor qilinganda qoldiq qaytarildi",
+      "ok": true,
+      "kutilgan": "12.000",
+      "olingan": "12.000"
+    },
+    {
+      "nom": "Izchillik buzilmadi",
+      "ok": true,
+      "kutilgan": "0",
+      "olingan": "0"
+    },
+    {
+      "nom": "SOTUVCHI foydalanuvchilarni ko'ra olmaydi",
+      "ok": true,
+      "kutilgan": "403",
+      "olingan": "403"
+    },
+    {
+      "nom": "SOTUVCHI hisobotlarga kira olmaydi",
+      "ok": true,
+      "kutilgan": "403",
+      "olingan": "403"
+    },
+    {
+      "nom": "SOTUVCHI mahsulotlarni ko'ra oladi",
+      "ok": true,
+      "kutilgan": "200",
+      "olingan": "200"
+    },
+    {
+      "nom": "KPI va ro'yxat bir xil sonni beradi",
+      "ok": true,
+      "kutilgan": "low_stock_count=7",
+      "olingan": "ro'yxat=7"
+    },
+    {
+      "nom": "Top mahsulotlar jami tushumdan oshmaydi",
+      "ok": true,
+      "kutilgan": "<= 1859321550",
+      "olingan": "1216581360"
+    },
+    {
+      "nom": "Top mijozlar jami tushumdan oshmaydi",
+      "ok": true,
+      "kutilgan": "<= 1859321550",
+      "olingan": "1035352900"
+    }
+  ]
+}
