@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<title>BINOKOR — ER diagramma</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { --brand:#2563EB; --ink:#0F172A; --muted:#64748B; --line:#E2E8F0; --bg:#F8FAFC; }
+  *{box-sizing:border-box}
+  body{margin:0;padding:40px;background:var(--bg);font-family:Inter,system-ui,sans-serif;color:var(--ink)}
+  header{max-width:1500px;margin:0 auto 28px}
+  h1{font-size:26px;font-weight:700;margin:0 0 6px}
+  p{font-size:14px;color:var(--muted);margin:0;line-height:20px}
+  .meta{display:flex;gap:12px;margin-top:14px;flex-wrap:wrap}
+  .chip{background:#fff;border:1px solid var(--line);border-radius:9999px;padding:5px 14px;font-size:13px;font-weight:500}
+  .chip b{color:var(--brand)}
+  .card{max-width:1500px;margin:0 auto;background:#fff;border:1px solid var(--line);border-radius:14px;padding:28px;overflow-x:auto}
+  #out{display:flex;justify-content:center}
+  #err{color:#DC2626;font-family:ui-monospace,monospace;font-size:13px;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<header>
+  <h1>BINOKOR — ma'lumotlar bazasi tuzilmasi</h1>
+  <p>Qurilish materiallarini sotish va ombor hisobini yuritish tizimi</p>
+  <div class="meta">
+    <span class="chip"><b>12</b> jadval</span>
+    <span class="chip"><b>17</b> tashqi kalit</span>
+    <span class="chip"><b>7</b> ENUM tipi</span>
+    <span class="chip"><b>53</b> indeks</span>
+    <span class="chip">PostgreSQL <b>18</b></span>
+  </div>
+</header>
+<div class="card"><div id="out"></div><div id="err"></div></div>
+<script type="module">
+import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+mermaid.initialize({
+  startOnLoad: false, theme: 'base',
+  themeVariables: {
+    primaryColor:'#EFF6FF', primaryBorderColor:'#2563EB', primaryTextColor:'#0F172A',
+    lineColor:'#94A3B8', fontFamily:'Inter, system-ui, sans-serif', fontSize:'13px',
+  },
+  er: { useMaxWidth:false, entityPadding:12, minEntityWidth:170 },
+});
+const src = "erDiagram\n    users ||--o{ orders : \"rasmiylashtiradi\"\n    users ||--o{ payments : \"qabul qiladi\"\n    users ||--o{ stock_movements : \"bajaradi\"\n    users ||--o{ warehouses : \"boshqaradi\"\n\n    categories ||--o{ categories : \"ota-bola\"\n    categories ||--o{ products : \"guruhlaydi\"\n    units ||--o{ products : \"o_lchaydi\"\n    suppliers ||--o{ products : \"yetkazadi\"\n\n    products ||--o{ stock : \"qoldiq\"\n    warehouses ||--o{ stock : \"saqlaydi\"\n\n    products ||--o{ stock_movements : \"harakatlanadi\"\n    warehouses ||--o{ stock_movements : \"joy\"\n\n    customers ||--o{ orders : \"sotib oladi\"\n    warehouses ||--o{ orders : \"jo_natiladi\"\n    orders ||--|{ order_items : \"tarkibi\"\n    products ||--o{ order_items : \"sotiladi\"\n    orders ||--o{ payments : \"to_lovlari\"\n\n    users {\n        serial id PK\n        varchar full_name \"F.I.Sh.\"\n        varchar email UK \"login\"\n        varchar password_hash \"bcrypt, select:false\"\n        enum role \"ADMIN|MENEJER|OMBORCHI|SOTUVCHI\"\n        varchar phone\n        boolean is_active\n        timestamptz created_at\n        timestamptz updated_at\n    }\n\n    categories {\n        serial id PK\n        varchar name\n        varchar slug UK\n        int parent_id FK \"o_ziga, SET NULL\"\n        text description\n        timestamptz created_at\n    }\n\n    units {\n        serial id PK\n        varchar name \"kilogramm\"\n        varchar short_name \"kg\"\n    }\n\n    suppliers {\n        serial id PK\n        varchar name\n        varchar contact_person\n        varchar phone\n        varchar email\n        text address\n        varchar inn\n        boolean is_active\n        timestamptz created_at\n    }\n\n    warehouses {\n        serial id PK\n        varchar name\n        text address\n        int manager_id FK \"users, SET NULL\"\n        boolean is_active\n        timestamptz created_at\n    }\n\n    products {\n        serial id PK\n        varchar sku UK\n        varchar name\n        int category_id FK \"RESTRICT\"\n        int unit_id FK \"RESTRICT\"\n        int supplier_id FK \"SET NULL\"\n        numeric purchase_price \"14,2\"\n        numeric sale_price \"14,2\"\n        numeric min_stock \"bitta ombor uchun chegara\"\n        text description\n        boolean is_active\n        timestamptz created_at\n        timestamptz updated_at\n    }\n\n    stock {\n        serial id PK\n        int product_id FK \"CASCADE\"\n        int warehouse_id FK \"CASCADE\"\n        numeric quantity \"CHECK >= 0\"\n        timestamptz updated_at\n    }\n\n    stock_movements {\n        serial id PK\n        int product_id FK \"RESTRICT\"\n        int warehouse_id FK \"RESTRICT\"\n        enum type \"KIRIM|CHIQIM|KORREKSIYA\"\n        numeric quantity \"CHECK > 0\"\n        numeric unit_price\n        enum reference_type \"ORDER|SUPPLY|MANUAL\"\n        int reference_id\n        text note\n        int user_id FK \"RESTRICT\"\n        timestamptz created_at\n    }\n\n    customers {\n        serial id PK\n        varchar full_name\n        enum type \"JISMONIY|YURIDIK\"\n        varchar phone\n        varchar email\n        text address\n        varchar inn\n        numeric debt \"sotuvlardan hisoblanadi\"\n        timestamptz created_at\n        timestamptz updated_at\n    }\n\n    orders {\n        serial id PK\n        varchar order_number UK \"SOT-2026-000001\"\n        int customer_id FK \"RESTRICT\"\n        int warehouse_id FK \"RESTRICT\"\n        int user_id FK \"RESTRICT\"\n        enum status \"YANGI|TASDIQLANGAN|YETKAZILGAN|BEKOR_QILINGAN\"\n        enum payment_status \"TOLANMAGAN|QISMAN|TOLANGAN\"\n        numeric subtotal\n        numeric discount\n        numeric total_amount \"subtotal - discount\"\n        numeric paid_amount\n        text note\n        timestamptz created_at\n        timestamptz updated_at\n    }\n\n    order_items {\n        serial id PK\n        int order_id FK \"CASCADE\"\n        int product_id FK \"RESTRICT\"\n        numeric quantity \"CHECK > 0\"\n        numeric unit_price \"sotuv paytidagi narx\"\n        numeric total_price \"quantity * unit_price\"\n    }\n\n    payments {\n        serial id PK\n        int order_id FK \"CASCADE\"\n        numeric amount \"CHECK > 0\"\n        enum method \"NAQD|PLASTIK|OTKAZMA\"\n        int user_id FK \"RESTRICT\"\n        timestamptz paid_at\n        text note\n    }\n";
+try {
+  const { svg } = await mermaid.render('erd', src);
+  document.getElementById('out').innerHTML = svg;
+  window.__ok = true;
+} catch (e) {
+  document.getElementById('err').textContent = 'MERMAID XATOSI:\n' + (e?.message ?? String(e));
+  window.__ok = false;
+}
+</script>
+</body>
+</html>

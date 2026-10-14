@@ -1,0 +1,163 @@
+%% BINOKOR — ma'lumotlar bazasi ER diagrammasi
+%% Qurilish materiallarini sotish va ombor hisobini yuritish tizimi
+%% PostgreSQL 18 · 12 jadval · 17 tashqi kalit
+%%
+%% Ko'rish: https://mermaid.live  yoki  04-database/erd/erd.html
+
+erDiagram
+    users ||--o{ orders : "rasmiylashtiradi"
+    users ||--o{ payments : "qabul qiladi"
+    users ||--o{ stock_movements : "bajaradi"
+    users ||--o{ warehouses : "boshqaradi"
+
+    categories ||--o{ categories : "ota-bola"
+    categories ||--o{ products : "guruhlaydi"
+    units ||--o{ products : "o_lchaydi"
+    suppliers ||--o{ products : "yetkazadi"
+
+    products ||--o{ stock : "qoldiq"
+    warehouses ||--o{ stock : "saqlaydi"
+
+    products ||--o{ stock_movements : "harakatlanadi"
+    warehouses ||--o{ stock_movements : "joy"
+
+    customers ||--o{ orders : "sotib oladi"
+    warehouses ||--o{ orders : "jo_natiladi"
+    orders ||--|{ order_items : "tarkibi"
+    products ||--o{ order_items : "sotiladi"
+    orders ||--o{ payments : "to_lovlari"
+
+    users {
+        serial id PK
+        varchar full_name "F.I.Sh."
+        varchar email UK "login"
+        varchar password_hash "bcrypt, select:false"
+        enum role "ADMIN|MENEJER|OMBORCHI|SOTUVCHI"
+        varchar phone
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    categories {
+        serial id PK
+        varchar name
+        varchar slug UK
+        int parent_id FK "o_ziga, SET NULL"
+        text description
+        timestamptz created_at
+    }
+
+    units {
+        serial id PK
+        varchar name "kilogramm"
+        varchar short_name "kg"
+    }
+
+    suppliers {
+        serial id PK
+        varchar name
+        varchar contact_person
+        varchar phone
+        varchar email
+        text address
+        varchar inn
+        boolean is_active
+        timestamptz created_at
+    }
+
+    warehouses {
+        serial id PK
+        varchar name
+        text address
+        int manager_id FK "users, SET NULL"
+        boolean is_active
+        timestamptz created_at
+    }
+
+    products {
+        serial id PK
+        varchar sku UK
+        varchar name
+        int category_id FK "RESTRICT"
+        int unit_id FK "RESTRICT"
+        int supplier_id FK "SET NULL"
+        numeric purchase_price "14,2"
+        numeric sale_price "14,2"
+        numeric min_stock "bitta ombor uchun chegara"
+        text description
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    stock {
+        serial id PK
+        int product_id FK "CASCADE"
+        int warehouse_id FK "CASCADE"
+        numeric quantity "CHECK >= 0"
+        timestamptz updated_at
+    }
+
+    stock_movements {
+        serial id PK
+        int product_id FK "RESTRICT"
+        int warehouse_id FK "RESTRICT"
+        enum type "KIRIM|CHIQIM|KORREKSIYA"
+        numeric quantity "CHECK > 0"
+        numeric unit_price
+        enum reference_type "ORDER|SUPPLY|MANUAL"
+        int reference_id
+        text note
+        int user_id FK "RESTRICT"
+        timestamptz created_at
+    }
+
+    customers {
+        serial id PK
+        varchar full_name
+        enum type "JISMONIY|YURIDIK"
+        varchar phone
+        varchar email
+        text address
+        varchar inn
+        numeric debt "sotuvlardan hisoblanadi"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    orders {
+        serial id PK
+        varchar order_number UK "SOT-2026-000001"
+        int customer_id FK "RESTRICT"
+        int warehouse_id FK "RESTRICT"
+        int user_id FK "RESTRICT"
+        enum status "YANGI|TASDIQLANGAN|YETKAZILGAN|BEKOR_QILINGAN"
+        enum payment_status "TOLANMAGAN|QISMAN|TOLANGAN"
+        numeric subtotal
+        numeric discount
+        numeric total_amount "subtotal - discount"
+        numeric paid_amount
+        text note
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    order_items {
+        serial id PK
+        int order_id FK "CASCADE"
+        int product_id FK "RESTRICT"
+        numeric quantity "CHECK > 0"
+        numeric unit_price "sotuv paytidagi narx"
+        numeric total_price "quantity * unit_price"
+    }
+
+    payments {
+        serial id PK
+        int order_id FK "CASCADE"
+        numeric amount "CHECK > 0"
+        enum method "NAQD|PLASTIK|OTKAZMA"
+        int user_id FK "RESTRICT"
+        timestamptz paid_at
+        text note
+    }
