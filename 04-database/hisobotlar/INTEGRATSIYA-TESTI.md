@@ -96,6 +96,7 @@ python3 04-database/testlar/integratsiya-test.py natija.json
 | Tekshiruv | Usul | Natija |
 |---|---|---|
 | Backend unit testlar | `npm test` (03-backend) | 43/43 ✅ |
+| Backend lint | `npm run lint` | 0 ogohlantirish ✅ |
 | Backend e2e testlar | `npm run test:e2e` | 14/14 ✅ |
 | Frontend unit testlar | `npm test` (02-frontend) | 29/29 ✅ |
 | Frontend build | `npm run build` | xatosiz ✅ |

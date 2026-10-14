@@ -6,11 +6,29 @@ import { paginated, type ListMeta } from '../../common/index.js';
 import type { CreateCustomerDto, CustomerQueryDto, UpdateCustomerDto } from './dto/customer.dto.js';
 
 /** Mijoz + hisoblangan statistika (brief talabi: har bir mijoz uchun) */
-export type CustomerWithStats = Customer & {
+/**
+ * Mijoz javobi — entity maydonlari + sotuvlardan hisoblangan ko'rsatkichlar.
+ *
+ * `Customer & {...}` o'rniga maydonlar aniq sanab chiqilgan, chunki javob
+ * `{ ...customer }` spread bilan emas, aniq moslashtirish bilan quriladi
+ * (spread entity prototipini yo'qotadi va `class-transformer` dekoratorlari
+ * ishlamay qoladi).
+ */
+export interface CustomerWithStats {
+  id: number;
+  full_name: string;
+  type: Customer['type'];
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  inn: string | null;
+  debt: number;
+  created_at: Date;
+  updated_at: Date;
   order_count: number;
   total_purchase: number;
   last_order_at: Date | null;
-};
+}
 
 /** `sortBy` qiymati ruxsat etilgan SQL ustunga xavfsiz moslanadi. */
 const SORTABLE_COLUMNS: Record<string, string> = {
@@ -126,7 +144,16 @@ export class CustomersService {
 
   private withStats(customer: Customer, stats: OrderStatsRaw | null): CustomerWithStats {
     return {
-      ...customer,
+      id: customer.id,
+      full_name: customer.full_name,
+      type: customer.type,
+      phone: customer.phone,
+      email: customer.email,
+      address: customer.address,
+      inn: customer.inn,
+      debt: customer.debt,
+      created_at: customer.created_at,
+      updated_at: customer.updated_at,
       order_count: Number(stats?.order_count ?? 0),
       total_purchase: Number(stats?.total_purchase ?? 0),
       last_order_at: stats?.last_order_at ?? null,

@@ -22,23 +22,87 @@ type ProductBrief = Pick<Product, 'id' | 'name' | 'sku'> & { unit?: Unit };
 // `Omit` orqali asl `customer`/`warehouse`/... maydonlari olib tashlanadi —
 // aks holda intersection (`Order & {...}`) ikki tipni bitta maydonda
 // birlashtirishga urinib, mos kelmaydigan tip xatosini berardi.
-export type OrderListItem = Omit<Order, 'customer' | 'warehouse' | 'user' | 'items' | 'payments'> & {
+/**
+ * Sotuvning javobga chiqadigan maydonlari.
+ *
+ * `Omit<Order, ...> & {...}` va `{ ...order }` spread o'rniga maydonlar aniq
+ * sanab chiqilgan. Sabab: entity nusxasini spread qilish uning prototipini
+ * yo'qotadi, natijada `class-transformer` dekoratorlari (`@Exclude()`)
+ * ishlamay qoladi. Aniq moslashtirish qaysi ma'lumot tashqariga chiqishini
+ * kodda ko'rinadigan qiladi.
+ */
+export interface OrderBase {
+  id: number;
+  order_number: string;
+  customer_id: number;
+  warehouse_id: number;
+  user_id: number;
+  status: Order['status'];
+  payment_status: Order['payment_status'];
+  subtotal: number;
+  discount: number;
+  total_amount: number;
+  paid_amount: number;
+  note: string | null;
+  created_at: Date;
+  updated_at: Date;
+}
+
+export interface OrderListItem extends OrderBase {
   customer?: CustomerBrief;
   warehouse?: WarehouseBrief;
   user?: UserBrief;
   item_count: number;
-};
+}
 
-export type OrderItemDetail = Omit<OrderItem, 'product'> & { product?: ProductBrief };
-export type PaymentDetail = Omit<Payment, 'user'> & { user?: UserBrief };
+export interface OrderItemDetail {
+  id: number;
+  order_id: number;
+  product_id: number;
+  quantity: number;
+  unit_price: number;
+  total_price: number;
+  product?: ProductBrief;
+}
 
-export type OrderDetail = Omit<Order, 'customer' | 'warehouse' | 'user' | 'items' | 'payments'> & {
+export interface PaymentDetail {
+  id: number;
+  order_id: number;
+  amount: number;
+  method: Payment['method'];
+  user_id: number;
+  paid_at: Date;
+  note: string | null;
+  user?: UserBrief;
+}
+
+export interface OrderDetail extends OrderBase {
   customer?: CustomerBrief;
   warehouse?: WarehouseBrief;
   user?: UserBrief;
   items?: OrderItemDetail[];
   payments?: PaymentDetail[];
-};
+}
+
+/** Sotuv entity'sidan javob maydonlarini ko'chiradi. */
+function pickOrder(order: Order): OrderBase {
+  return {
+    id: order.id,
+    order_number: order.order_number,
+    customer_id: order.customer_id,
+    warehouse_id: order.warehouse_id,
+    user_id: order.user_id,
+    status: order.status,
+    payment_status: order.payment_status,
+    subtotal: order.subtotal,
+    discount: order.discount,
+    total_amount: order.total_amount,
+    paid_amount: order.paid_amount,
+    note: order.note,
+    created_at: order.created_at,
+    updated_at: order.updated_at,
+  };
+}
 
 interface PreparedLine {
   product: Product;
@@ -100,7 +164,7 @@ export class OrdersService {
 
     const itemCounts = await this.itemCountsFor(rows.map((row) => row.id));
     const data: OrderListItem[] = rows.map((order) => ({
-      ...order,
+      ...pickOrder(order),
       customer: order.customer ? this.pickCustomer(order.customer) : undefined,
       warehouse: order.warehouse ? this.pickWarehouse(order.warehouse) : undefined,
       user: order.user ? this.pickUser(order.user) : undefined,
@@ -383,18 +447,29 @@ export class OrdersService {
 
   private toDetail(order: Order): OrderDetail {
     return {
-      ...order,
+      ...pickOrder(order),
       customer: order.customer ? this.pickCustomer(order.customer) : undefined,
       warehouse: order.warehouse ? this.pickWarehouse(order.warehouse) : undefined,
       user: order.user ? this.pickUser(order.user) : undefined,
       items: order.items?.map((item) => ({
-        ...item,
+        id: item.id,
+        order_id: item.order_id,
+        product_id: item.product_id,
+        quantity: item.quantity,
+        unit_price: item.unit_price,
+        total_price: item.total_price,
         product: item.product
           ? { id: item.product.id, name: item.product.name, sku: item.product.sku, unit: item.product.unit }
           : undefined,
       })),
       payments: order.payments?.map((payment) => ({
-        ...payment,
+        id: payment.id,
+        order_id: payment.order_id,
+        amount: payment.amount,
+        method: payment.method,
+        user_id: payment.user_id,
+        paid_at: payment.paid_at,
+        note: payment.note,
         user: payment.user ? this.pickUser(payment.user) : undefined,
       })),
     };

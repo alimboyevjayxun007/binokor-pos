@@ -10,6 +10,43 @@ import type { QuerySupplierDto } from './dto/query-supplier.dto.js';
 /** `sortBy` orqali qabul qilinadigan ustunlar — ixtiyoriy SQL in'ektsiyasining oldini oladi. */
 const SORTABLE_COLUMNS = new Set(['id', 'name', 'created_at']);
 
+/** Yetkazib beruvchi javobi — entity + hisoblangan mahsulotlar soni. */
+export interface SupplierResponse {
+  id: number;
+  name: string;
+  contact_person: string | null;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  inn: string | null;
+  is_active: boolean;
+  created_at: Date;
+  product_count: number;
+}
+
+/**
+ * Entity'ni javob obyektiga aylantiradi.
+ *
+ * `{ ...supplier }` ko'rinishida yozmaymiz: spread entity nusxasining
+ * prototipini yo'qotadi va `class-transformer` dekoratorlari (`@Exclude()`
+ * kabi) ishlamay qoladi. Maydonlarni aniq sanab chiqish — qaysi ma'lumot
+ * tashqariga chiqayotgani kodda ko'rinib turadi.
+ */
+function toResponse(supplier: Supplier, productCount: number): SupplierResponse {
+  return {
+    id: supplier.id,
+    name: supplier.name,
+    contact_person: supplier.contact_person,
+    phone: supplier.phone,
+    email: supplier.email,
+    address: supplier.address,
+    inn: supplier.inn,
+    is_active: supplier.is_active,
+    created_at: supplier.created_at,
+    product_count: productCount,
+  };
+}
+
 /** Brief 4.4 / 6-bo'lim C — yetkazib beruvchilar CRUD. */
 @Injectable()
 export class SuppliersService {
@@ -37,14 +74,14 @@ export class SuppliersService {
     const [rows, total] = await qb.getManyAndCount();
     const counts = await this.countProducts(rows.map((row) => row.id));
 
-    const items = rows.map((row) => ({ ...row, product_count: counts.get(row.id) ?? 0 }));
+    const items = rows.map((row) => toResponse(row, counts.get(row.id) ?? 0));
     return paginated(items, total, dto);
   }
 
-  async findOne(id: number): Promise<Supplier & { product_count: number }> {
+  async findOne(id: number): Promise<SupplierResponse> {
     const supplier = await this.findOneOrFail(id);
     const productCount = await this.productRepo.count({ where: { supplier_id: id } });
-    return { ...supplier, product_count: productCount };
+    return toResponse(supplier, productCount);
   }
 
   async create(dto: CreateSupplierDto): Promise<Supplier> {

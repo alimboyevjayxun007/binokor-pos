@@ -203,17 +203,43 @@ pul va miqdor ustunlarida transformer ishlatiladi.
 | Biznes-qoidalar | ✅ qoldiq yetmasa 409 va tranzaksiya bekor; bekor qilinganda qoldiq qaytadi (70 → 100); to'lov holati avtomatik; mijoz qarzi qayta hisoblanadi |
 | Rolli ruxsat | ✅ SOTUVCHI mahsulot qo'sha olmaydi (403) |
 
-### Ochiq qolgan cheklovlar (halol qayd)
+### 3-bosqichda ochiq qolgan ikki cheklov — 4-bosqichda yopildi
 
-1. **`npm run lint` da 7 ta ogohlantirish** — `no-misused-spread`: servislar entity
-   nusxasini spread qiladi va bu prototipni yo'qotadi. Bu yerda xavfsizlik
-   muammosi emas (parol uch qatlam bilan himoyalangan, bog'langan foydalanuvchilar
-   oq ro'yxatdan o'tadi), lekin uslub jihatdan toza emas. 4-bosqichda e2e test
-   bilan parol sizib chiqmasligi aniq tasdiqlanadi.
-2. **`GET /products` sahifalashni xotirada bajaradi** — `stock_level` omborlar
-   bo'yicha hisoblanadigan qiymat bo'lgani uchun SQL da filtrlash murakkab
-   subquery talab qiladi. 48 ta mahsulotda sezilmaydi; minglab mahsulotda
-   optimallashtirish kerak bo'ladi.
+Dastlab bu ikkisi "keyinroq" deb qoldirilgan edi; keyin ikkalasi ham tuzatildi.
+
+**1. `no-misused-spread` ogohlantirishlari (7 ta).** Servislar javobni
+`{ ...entity, qoshimcha }` ko'rinishida qurardi. Spread entity nusxasining
+prototipini yo'qotadi, natijada `class-transformer` dekoratorlari (`@Exclude()`)
+ishlamay qoladi — ya'ni himoya qatlamlaridan biri jimgina yo'qoladi.
+
+Bu yerda parol baribir sizib chiqmasdi (`select: false` uni bazadan umuman
+yuklamaydi, bog'langan foydalanuvchilar esa `pickUser()` oq ro'yxatidan o'tadi),
+lekin himoya tasodifan saqlanib qolgandi, qoida bo'yicha emas.
+
+Yechim: har bir servisda maydonlarni aniq sanab chiqadigan moslashtirgich
+(`toResponse`, `pickOrder`, `withStats`). Endi javobga nima chiqayotgani kodda
+ko'rinib turadi. **`npm run lint` → 0 ogohlantirish.**
+
+**2. `GET /products` sahifalashni xotirada bajarardi.** Barcha mahsulotlar
+yuklanib, `stock_level` JS da hisoblanib, keyin `slice()` bilan kesilardi.
+
+To'siq shunda ediki, `stock_level` bir nechta ombor qatoridan hisoblanadi.
+Yechim esa bitta kuzatuvda: **eng yomon ombor — eng kichik qoldiqli ombor**,
+chunki daraja funksiyasi qoldiqqa nisbatan monoton. Demak `MIN(quantity)`
+kifoya va butun hisob SQL ga sig'adi:
+
+```sql
+LEFT JOIN (SELECT product_id, SUM(quantity) AS total, MIN(quantity) AS worst
+           FROM stock GROUP BY product_id) sa ON sa.product_id = p.id
+```
+
+Endi filtrlash ham, saralash ham, sahifalash ham bazada bajariladi. So'rov
+rejasi buni tasdiqlaydi: `Limit → top-N heapsort` — PostgreSQL faqat
+so'ralgan 10 qatorni xotirada saqlaydi.
+
+Natija eski variant bilan aynan bir xil ekani tekshirildi (SQL dagi haqiqat
+bilan solishtirib): KRITIK 7, KAM 0, YETARLI 41, jami 48. Sahifalashda
+takrorlanish ham, yo'qolgan yozuv ham yo'q.
 
 ---
 
@@ -339,3 +365,9 @@ xato bazada jimgina to'planib borardi.
 **4. `synchronize: true` qulay, lekin xavfli.** U entity'da e'lon qilinmagan
 hamma narsani o'chiradi. Qo'lda yozilgan indekslar shunday yo'qoldi — va buni
 faqat integratsiya testi aniqladi.
+
+**5. "Bazada hisoblab bo'lmaydi" degan xulosa ko'pincha shoshilinch bo'ladi.**
+`stock_level` bir nechta ombor qatoridan hisoblangani uchun uni SQL ga ko'chirish
+imkonsiz ko'rinardi. Aslida bitta kuzatuv yetarli edi: daraja qoldiqqa nisbatan
+monoton, demak eng yomon ombor — eng kichik qoldiqli ombor, ya'ni `MIN(quantity)`.
+Shundan keyin butun filtr va sahifalash bazaga ko'chdi.
