@@ -11,8 +11,8 @@ import { useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { useQuery } from '@tanstack/react-query';
-import { ArrowDownToLine, ArrowUpFromLine, Camera, LogOut, RefreshCw, Trash2 } from 'lucide-react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { ArrowDownToLine, ArrowUpFromLine, Camera, LogOut, RefreshCw } from 'lucide-react';
 import {
   Avatar, Badge, Breadcrumb, Button, Card, CardBody, CardHeader, Field, Input,
   LoadingBlock, PageHeader, Select, Switch, Tabs, toast,
@@ -141,6 +141,25 @@ export default function ProfilePage() {
   const browserName = useMemo(() => detectBrowser(navigator.userAgent), []);
   const loginTime = useMemo(() => new Date(), []);
 
+  // DIQQAT: bu hook `if (!user) return null` dan OLDIN turishi shart.
+  // React hooklari har renderda BIR XIL tartibda chaqirilishi kerak; erta
+  // `return` dan keyin turgan hook `user` null bo'lganda o'tkazib yuborilardi
+  // va keyingi renderda "Rendered fewer hooks than expected" xatosi chiqardi.
+  const changePasswordMutation = useMutation({
+    mutationFn: (values: { current_password: string; new_password: string }) =>
+      patchItem<{ success: boolean; message?: string }>('/auth/change-password', {
+        current_password: values.current_password,
+        new_password: values.new_password,
+      }),
+    onSuccess: () => {
+      toast.success("Parol yangilandi");
+      securityForm.reset();
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err));
+    },
+  });
+
   if (!user) return null;
 
   /** Yopishtirilgan (narrowed) const — quyidagi yopiq funksiyalarda `user` ning
@@ -149,9 +168,8 @@ export default function ProfilePage() {
 
   async function onSavePersonal(values: PersonalForm) {
     try {
-      const updated = await patchItem<User>(`/users/${currentUser.id}`, {
+      const updated = await patchItem<User>('/auth/me', {
         full_name: values.full_name,
-        email: values.email,
         phone: values.phone ? values.phone : null,
       });
       setUser(updated);
@@ -169,9 +187,12 @@ export default function ProfilePage() {
     });
   }
 
-  function onSubmitSecurity() {
-    toast.success('Parol yangilandi');
-    securityForm.reset();
+
+  function onSubmitSecurity(values: SecurityForm) {
+    changePasswordMutation.mutate({
+      current_password: values.current_password,
+      new_password: values.new_password,
+    });
   }
 
   function toggleNotification(key: keyof NotificationState, label: string) {
@@ -225,23 +246,16 @@ export default function ProfilePage() {
                       <Avatar name={user.full_name} />
                     </div>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Button
                       variant="secondary"
                       size="sm"
                       icon={<Camera size={16} />}
-                      onClick={() => toast.info("Rasm yuklash imkoniyati tez orada qo'shiladi")}
+                      disabled
                     >
                       Rasmni o'zgartirish
                     </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      icon={<Trash2 size={16} />}
-                      onClick={() => toast.info('Profil rasmi olib tashlandi')}
-                    >
-                      O'chirish
-                    </Button>
+                    <span className="t-caption muted">Rasm yuklash keyingi versiyada</span>
                   </div>
                 </div>
 
@@ -265,6 +279,8 @@ export default function ProfilePage() {
                     <Input
                       id="profile-email"
                       type="email"
+                      disabled
+                      readOnly
                       invalid={!!personalForm.formState.errors.email}
                       {...personalForm.register('email')}
                     />
@@ -345,7 +361,11 @@ export default function ProfilePage() {
                     </Field>
                   </div>
                   <div>
-                    <Button type="submit" variant="secondary" loading={securityForm.formState.isSubmitting}>
+                    <Button
+                      type="submit"
+                      variant="secondary"
+                      loading={changePasswordMutation.isPending || securityForm.formState.isSubmitting}
+                    >
                       Parolni yangilash
                     </Button>
                   </div>
@@ -358,6 +378,7 @@ export default function ProfilePage() {
             <Card>
               <CardHeader title="Bildirishnomalar" />
               <CardBody className="col gap-4">
+                <p className="t-caption muted">Sozlamalar hozircha saqlanmaydi — keyingi versiyada</p>
                 <NotificationRow
                   label="Kritik qoldiq haqida ogohlantirish"
                   checked={notifications.criticalStock}
@@ -387,6 +408,7 @@ export default function ProfilePage() {
               <Card>
                 <CardHeader title="Tizim ma'lumotlari" />
                 <CardBody className="col gap-3">
+                  <p className="t-caption muted">Sozlamalar hozircha saqlanmaydi — keyingi versiyada</p>
                   <SystemRow label="Versiya" value="v0.2.0 (frontend)" />
                   <SystemRow label="Muhit" value="Mock API (2-bosqich)" />
                   <SystemRow label="API manzili" value={API_BASE_URL} />

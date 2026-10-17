@@ -145,6 +145,24 @@ if yangi_sotuv:
     check("Izchillik buzilmadi", sql("SELECT count(*) FROM v_stock_consistency") == "0", "0", sql("SELECT count(*) FROM v_stock_consistency"))
 
 print("\n=== 6. ROLLI RUXSAT ===")
+
+# Har bir rol uchun ENG MUHIM tekshiruv: tizimga kirgandan keyin BOSH SAHIFA
+# ochiladimi? Bu test dastlab yo'q edi va natijada `/reports/dashboard` butun
+# kontroller darajasida ADMIN+MENEJER ga yopilib qolgani sezilmay qoldi —
+# SOTUVCHI va OMBORCHI login qilgach darhol 403 ko'rardi, test to'plami esa
+# yashil edi. Saboq: endpointni emas, FOYDALANUVCHI KO'RADIGAN natijani sinash kerak.
+ROLLAR = ["admin", "menejer", "omborchi", "sotuvchi"]
+for rol in ROLLAR:
+    st, r = api("POST", "/auth/login", {"email": f"{rol}@binokor.uz", "password": "Parol123!"})
+    rol_token = r["data"]["access_token"] if st == 200 else None
+    check(f"{rol}: tizimga kiradi", st == 200, "200", str(st))
+    if not rol_token:
+        continue
+    st, _ = api("GET", "/reports/dashboard", token=rol_token)
+    check(f"{rol}: BOSH SAHIFA ochiladi", st == 200, "200", str(st))
+    st, _ = api("PATCH", "/auth/me", {"phone": "+998901234567"}, token=rol_token)
+    check(f"{rol}: o'z profilini saqlay oladi", st == 200, "200", str(st))
+
 st, r = api("POST", "/auth/login", {"email": "sotuvchi@binokor.uz", "password": "Parol123!"})
 sotuvchi_token = r["data"]["access_token"]
 st, _ = api("GET", "/users", token=sotuvchi_token)

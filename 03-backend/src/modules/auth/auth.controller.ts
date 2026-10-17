@@ -1,7 +1,9 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { AuthService } from './auth.service.js';
-import { ChangePasswordDto, LoginDto, RefreshDto, RegisterDto } from './dto/auth.dto.js';
+import {
+  ChangePasswordDto, LoginDto, RefreshDto, RegisterDto, UpdateProfileDto,
+} from './dto/auth.dto.js';
 import { CurrentUser, Public, type AuthUser } from '../../common/index.js';
 
 @ApiTags('Autentifikatsiya')
@@ -52,6 +54,13 @@ export class AuthController {
   @ApiOperation({ summary: 'Joriy foydalanuvchi' })
   me(@CurrentUser() user: AuthUser) {
     return this.auth.findById(user.id);
+  }
+
+  @Patch('me')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Profil ma'lumotlarini tahrirlash" })
+  updateProfile(@CurrentUser() user: AuthUser, @Body() dto: UpdateProfileDto) {
+    return this.auth.updateProfile(user.id, dto);
   }
 
   @Patch('change-password')

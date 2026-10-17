@@ -9,7 +9,7 @@
  * 2-bosqichda so'rovlarga MSW (mock) javob beradi, 4-bosqichda esa Vite proxy
  * orqali haqiqiy NestJS serveriga ketadi — kodning o'zi o'zgarmaydi.
  */
-import axios, { AxiosError, type AxiosInstance } from 'axios';
+import axios, { AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
 
 export const API_BASE_URL = '/api/v1';
 
@@ -99,15 +99,69 @@ export function apiErrorMessage(error: unknown): string {
   return 'Kutilmagan xatolik yuz berdi.';
 }
 
-/** 401 kelganda tokenni tozalab, kirish sahifasiga qaytaramiz. */
+interface RetryConfig extends InternalAxiosRequestConfig {
+  _retry?: boolean;
+}
+
+/**
+ * Bir vaqtda bir nechta so'rov 401 xatosi olganda, refresh so'rovi faqat bir marta
+ * yuborilishi va qolgan barcha so'rovlar shu bitta Promise natijasini kutishi uchun
+ * modul darajasida umumiy promise saqlanadi.
+ */
+let refreshPromise: Promise<string> | null = null;
+
+/** 401 kelganda tokenni yangilash (refresh) yoki kirish sahifasiga yo'naltirish. */
 api.interceptors.response.use(
   (response) => response,
-  (error: AxiosError) => {
-    const isAuthCall = error.config?.url?.includes('/auth/');
+  async (error: AxiosError) => {
+    const originalRequest = error.config as RetryConfig | undefined;
+    const isAuthCall = originalRequest?.url?.includes("/auth/");
+
+    // 401 xatosi kelsa, bu /auth/ so'rovi bo'lmasa va bu so'rov hali qayta urinilmagan bo'lsa:
+    // _retry bayrog'i cheksiz tsikl (infinite loop) yuzaga kelishining oldini oladi —
+    // so'rov faqat bir marta qayta yuboriladi.
+    if (error.response?.status === 401 && !isAuthCall && originalRequest && !originalRequest._retry) {
+      originalRequest._retry = true;
+      const refreshToken = tokenStore.getRefresh();
+
+      if (refreshToken) {
+        if (!refreshPromise) {
+          refreshPromise = (async () => {
+            try {
+              // Refresh so'rovini api instansiyasi orqali emas, toza axios bilan yuboramiz —
+              // aks holda interceptor o'zini o'zi qayta chaqirib yuboradi.
+              const response = await axios.post<ItemResponse<{ access_token: string; refresh_token: string }>>(
+                `${API_BASE_URL}/auth/refresh`,
+                { refresh_token: refreshToken },
+                { headers: { "Content-Type": "application/json" } },
+              );
+              const { access_token, refresh_token: newRefreshToken } = response.data.data;
+              tokenStore.set(access_token, newRefreshToken);
+              return access_token;
+            } finally {
+              refreshPromise = null;
+            }
+          })();
+        }
+
+        try {
+          const newAccessToken = await refreshPromise;
+          originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
+          return api(originalRequest);
+        } catch (refreshErr) {
+          tokenStore.clear();
+          if (!window.location.pathname.startsWith("/login")) {
+            window.location.assign("/login");
+          }
+          return Promise.reject(refreshErr);
+        }
+      }
+    }
+
     if (error.response?.status === 401 && !isAuthCall) {
       tokenStore.clear();
-      if (!window.location.pathname.startsWith('/login')) {
-        window.location.assign('/login');
+      if (!window.location.pathname.startsWith("/login")) {
+        window.location.assign("/login");
       }
     }
     return Promise.reject(error);

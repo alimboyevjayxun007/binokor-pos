@@ -10,6 +10,7 @@ import {
   LoadingBlock, Num, PageHeader, Select, StatBox, Table, toast,
 } from '@/shared/ui';
 import { getItem, getList } from '@/shared/lib/api';
+import { csvFileName, downloadCsv, type CsvColumn } from '@/shared/lib/csv';
 import {
   formatDate, formatMonth, formatMoney, formatMoneyShort, formatQuantity, toInputDate,
 } from '@/shared/lib/format';
@@ -36,6 +37,31 @@ function buildParams(filters: SalesFilters): Record<string, unknown> {
   if (filters.categoryId) params.categoryId = filters.categoryId;
   return params;
 }
+
+type TopProductItem = SalesReport['top_products'][number];
+type TopCustomerItem = SalesReport['top_customers'][number];
+
+/**
+ * Pul qiymatlari CSV ga BUTUN son sifatida yoziladi. So'mda tiyin yo'q, va
+ * hisobotdagi tushum chegirmaga mutanosib taqsimlanganda kasrli chiqadi
+ * (masalan 400277867.963743) — Excel da bu xunuk ko'rinadi.
+ */
+const pul = (value: number) => Math.round(value);
+
+const TOP_PRODUCTS_CSV: CsvColumn<TopProductItem>[] = [
+  { header: 'ID', value: (p) => p.product_id },
+  { header: 'Mahsulot', value: (p) => p.name },
+  { header: 'Miqdor', value: (p) => p.quantity },
+  { header: "O'lchov birligi", value: (p) => p.unit },
+  { header: 'Tushum', value: (p) => pul(p.revenue) },
+];
+
+const TOP_CUSTOMERS_CSV: CsvColumn<TopCustomerItem>[] = [
+  { header: 'ID', value: (p) => p.customer_id },
+  { header: 'Mijoz', value: (p) => p.full_name },
+  { header: 'Sotuvlar soni', value: (p) => p.order_count },
+  { header: 'Jami summa', value: (p) => pul(p.total) },
+];
 
 export default function ReportsPage() {
   const [draft, setDraft] = useState<SalesFilters>(createDefaultFilters);
@@ -66,8 +92,25 @@ export default function ReportsPage() {
     setApplied(fresh);
   };
 
-  const handleExport = () => {
-    toast.info("Eksport 4-bosqichda backend orqali ulanadi");
+  const handleExportProducts = () => {
+    if (!data?.top_products?.length) {
+      toast.info("Eksport qilish uchun mahsulotlar ma'lumoti yo'q");
+      return;
+    }
+    downloadCsv(csvFileName('eng-kop-sotilgan-mahsulotlar'), data.top_products, TOP_PRODUCTS_CSV);
+  };
+
+  const handleExportCustomers = () => {
+    if (!data?.top_customers?.length) {
+      toast.info("Eksport qilish uchun mijozlar ma'lumoti yo'q");
+      return;
+    }
+    downloadCsv(csvFileName('eng-faol-mijozlar'), data.top_customers, TOP_CUSTOMERS_CSV);
+  };
+
+  const handleGenerateReport = () => {
+    setApplied(draft);
+    refetch();
   };
 
   return (
@@ -79,9 +122,31 @@ export default function ReportsPage() {
         subtitle={`${formatDate(applied.from)} — ${formatDate(applied.to)} oralig'idagi tahliliy ko'rsatkichlar`}
         actions={
           <>
-            <Button variant="secondary" icon={<Download />} onClick={handleExport}>Excel</Button>
-            <Button variant="secondary" icon={<Download />} onClick={handleExport}>PDF</Button>
-            <Button variant="primary" icon={<FileText />}>Hisobot yaratish</Button>
+            <Button
+              variant="secondary"
+              icon={<Download size={16} />}
+              onClick={handleExportProducts}
+              disabled={!data || data.top_products.length === 0}
+            >
+              Mahsulotlar CSV
+            </Button>
+            <Button
+              variant="secondary"
+              icon={<Download size={16} />}
+              onClick={handleExportCustomers}
+              disabled={!data || data.top_customers.length === 0}
+            >
+              Mijozlar CSV
+            </Button>
+            <div className="flex items-center gap-1.5">
+              <Button variant="secondary" icon={<Download size={16} />} disabled>
+                PDF
+              </Button>
+              <span className="t-caption muted">PDF keyingi versiyada</span>
+            </div>
+            <Button variant="primary" icon={<FileText size={16} />} onClick={handleGenerateReport}>
+              Hisobot yaratish
+            </Button>
           </>
         }
       />

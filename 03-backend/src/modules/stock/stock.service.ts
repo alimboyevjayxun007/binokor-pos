@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { Product, Stock, Warehouse } from '../../database/entities/index.js';
 import { paginated, type ListMeta } from '../../common/index.js';
 import { productStockLevel, warehouseStockLevel, type StockLevel } from '../../common/index.js';
@@ -26,6 +26,28 @@ export interface StockSummary {
   levels: Record<StockLevel, number>;
 }
 
+/** `getRawAndEntities()` qaytaradigan hisoblangan ustunlar. */
+interface ComputedStockRaw {
+  total_stock: string | number | null;
+  stock_level: StockLevel;
+}
+
+const SORTABLE_COLUMNS = new Set(['id', 'name', 'sku', 'purchase_price', 'sale_price', 'min_stock', 'created_at']);
+
+/**
+ * Qoldiq darajasi — `common/stock-level.util.ts` dagi qoidaning SQL varianti.
+ * Daraja funksiyasi qoldiq miqdoriga nisbatan monoton, shuning uchun eng yomon
+ * ombor = `MIN(quantity)`.
+ */
+const LEVEL_SQL = `CASE
+  WHEN p.min_stock <= 0 THEN 'YETARLI'
+  WHEN COALESCE(sa.worst, 0) <= p.min_stock THEN 'KRITIK'
+  WHEN COALESCE(sa.worst, 0) <= p.min_stock * 1.25 THEN 'KAM'
+  ELSE 'YETARLI'
+END`;
+
+const TOTAL_SQL = 'COALESCE(sa.total, 0)';
+
 @Injectable()
 export class StockService {
   constructor(
@@ -37,31 +59,65 @@ export class StockService {
   async findAll(query: StockQueryDto): Promise<{ data: StockRow[]; meta: ListMeta }> {
     const warehouses = await this.warehouseRepo.find({ order: { id: 'ASC' } });
 
-    const productsQb = this.productRepo.createQueryBuilder('product').leftJoinAndSelect('product.unit', 'unit');
-    if (query.search) {
-      productsQb.andWhere('(product.name ILIKE :q OR product.sku ILIKE :q)', { q: `%${query.search}%` });
+    // warehouseId berilgan taqdirda, faqat o'sha ombor bo'yicha agregatsiya qilinadi.
+    // Berilmagan taqdirda, barcha omborlar bo'yicha yig'indi va eng kichik qoldiq olinadi.
+    const stockAggSql = query.warehouseId !== undefined
+      ? `SELECT product_id, SUM(quantity) AS total, MIN(quantity) AS worst FROM stock WHERE warehouse_id = :warehouseId GROUP BY product_id`
+      : `SELECT product_id, SUM(quantity) AS total, MIN(quantity) AS worst FROM stock GROUP BY product_id`;
+
+    const qb = this.productRepo
+      .createQueryBuilder('p')
+      .leftJoinAndSelect('p.unit', 'unit')
+      .leftJoin(`(${stockAggSql})`, 'sa', 'sa.product_id = p.id')
+      .addSelect(TOTAL_SQL, 'total_stock')
+      .addSelect(LEVEL_SQL, 'stock_level');
+
+    if (query.warehouseId !== undefined) {
+      qb.setParameter('warehouseId', query.warehouseId);
     }
-    productsQb.orderBy('product.name', 'ASC');
-    const products = await productsQb.getMany();
 
-    const stockRows = await this.stockRepo.find();
+    if (query.search) {
+      qb.andWhere('(p.name ILIKE :search OR p.sku ILIKE :search)', { search: `%${query.search}%` });
+    }
 
-    let rows: StockRow[] = products.map((product) => {
+    if (query.stockLevel) {
+      qb.andWhere(`${LEVEL_SQL} = :stockLevel`, { stockLevel: query.stockLevel });
+    }
+
+    const sortColumn = query.sortBy && SORTABLE_COLUMNS.has(query.sortBy) ? query.sortBy : 'name';
+    const sortOrder = query.sortBy && SORTABLE_COLUMNS.has(query.sortBy) ? (query.sortOrder ?? 'ASC') : 'ASC';
+    qb.orderBy(`p.${sortColumn}`, sortOrder);
+
+    // `getCount()` limit/offset ni hisobga olmaydi — umumiy son to'g'ri chiqadi
+    const total = await qb.getCount();
+    qb.offset(query.skip).limit(query.limit ?? 20);
+
+    const { entities, raw } = await qb.getRawAndEntities<ComputedStockRaw>();
+
+    if (entities.length === 0) {
+      return paginated([], total, query);
+    }
+
+    // Sahifadagi mahsulotlar uchun per_warehouse qatorlarini to'ldirish
+    const productIds = entities.map((p) => p.id);
+    const pageStockRows = await this.stockRepo.find({
+      where: { product_id: In(productIds) },
+    });
+
+    const stockMap = new Map<string, number>();
+    for (const s of pageStockRows) {
+      stockMap.set(`${s.product_id}_${s.warehouse_id}`, s.quantity);
+    }
+
+    const rows: StockRow[] = entities.map((product, index) => {
       const perWarehouse = warehouses.map((warehouse) => ({
         warehouse_id: warehouse.id,
         warehouse_name: warehouse.name,
-        quantity: stockRows.find(
-          (s) => s.product_id === product.id && s.warehouse_id === warehouse.id,
-        )?.quantity ?? 0,
+        quantity: stockMap.get(`${product.id}_${warehouse.id}`) ?? 0,
       }));
 
-      const total = query.warehouseId !== undefined
-        ? perWarehouse.find((p) => p.warehouse_id === query.warehouseId)?.quantity ?? 0
-        : perWarehouse.reduce((sum, p) => sum + p.quantity, 0);
-
-      const level = query.warehouseId !== undefined
-        ? warehouseStockLevel(total, product.min_stock)
-        : productStockLevel(perWarehouse.map((row) => row.quantity), product.min_stock);
+      const totalStock = Number(raw[index]?.total_stock ?? 0);
+      const level = (raw[index]?.stock_level as StockLevel) ?? 'KRITIK';
 
       return {
         product_id: product.id,
@@ -70,21 +126,13 @@ export class StockService {
         unit: product.unit?.short_name ?? '',
         min_stock: product.min_stock,
         per_warehouse: perWarehouse,
-        total,
+        total: totalStock,
         level,
-        value: total * product.purchase_price,
+        value: totalStock * Number(product.purchase_price),
       };
     });
 
-    if (query.stockLevel) rows = rows.filter((r) => r.level === query.stockLevel);
-
-    const total = rows.length;
-    const page = query.page ?? 1;
-    const limit = query.limit ?? 20;
-    const start = (page - 1) * limit;
-    const paged = rows.slice(start, start + limit);
-
-    return paginated(paged, total, query);
+    return paginated(rows, total, query);
   }
 
   async summary(query: StockSummaryQueryDto): Promise<StockSummary> {

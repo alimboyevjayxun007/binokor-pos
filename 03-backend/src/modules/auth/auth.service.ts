@@ -8,7 +8,7 @@ import type ms from 'ms';
 import { Repository } from 'typeorm';
 import bcrypt from 'bcrypt';
 import { User, UserRole } from '../../database/entities/index.js';
-import type { ChangePasswordDto, LoginDto, RegisterDto } from './dto/auth.dto.js';
+import type { ChangePasswordDto, LoginDto, RegisterDto, UpdateProfileDto } from './dto/auth.dto.js';
 import type { JwtPayload } from './jwt.strategy.js';
 
 /** bcrypt murakkablik darajasi — brief 4.1 ga ko'ra 10 round. */
@@ -104,6 +104,19 @@ export class AuthService {
 
     user.password_hash = await bcrypt.hash(dto.new_password, BCRYPT_ROUNDS);
     await this.users.save(user);
+  }
+
+  async updateProfile(userId: number, dto: UpdateProfileDto): Promise<User> {
+    const user = await this.findById(userId);
+
+    if (dto.full_name !== undefined) {
+      user.full_name = dto.full_name;
+    }
+    if (dto.phone !== undefined) {
+      user.phone = dto.phone ? dto.phone : null;
+    }
+
+    return this.users.save(user);
   }
 
   private async issueTokens(user: Pick<User, 'id' | 'email' | 'role'>): Promise<AuthTokens> {

@@ -34,6 +34,10 @@ bahoga emas, **tijoriy mahsulotga aylantirish** masalasiga tegishli.
 
 ## 1. Darhol tuzatilishi kerak — 0-bosqich
 
+> **✅ BAJARILDI** (2026-10-17). Quyidagi jadval tarixiy yozuv sifatida qoldirildi —
+> qaysi xato bo'lgani va qanday topilgani ko'rinib tursin. Tuzatish `agy` CLI
+> (Gemini 3.8 Flash) subagentlari bilan qilindi, tekshiruv alohida o'tkazildi.
+
 Bular yangi funksiya emas, **buzilgan narsalar**. Audit topdi, men amalda tasdiqladim:
 
 | Xato | Dalil | Og'irlik |
@@ -57,6 +61,26 @@ kerak. Har bir rol uchun "login qil → bosh sahifa ochildimi" degan oddiy test 
 birinchi kunida topardi.
 
 **Hajmi:** 1–2 kun. Bulardan keyin tizim demo sifatida ishonchli bo'ladi.
+
+### Natija
+
+| Rol | Bosh sahifa (oldin → keyin) | Profil saqlash (oldin → keyin) |
+|---|---|---|
+| Sotuvchi | 403 → **200** | 403 → **200** |
+| Omborchi | 403 → **200** | 403 → **200** |
+| Menejer | 200 → 200 | 403 → **200** |
+| Admin | 200 → 200 | 200 → 200 |
+
+Moliyaviy hisobotlar (`/reports/sales`, `/reports/stock`) ataylab ADMIN va MENEJER
+uchun yopiq qoldi — bu to'g'ri cheklov.
+
+Profil saqlash uchun `/users/:id` ni ADMIN'dan ochish **noto'g'ri** bo'lardi (u boshqa
+xodimlarni boshqarish uchun). O'rniga `PATCH /auth/me` qo'shildi — foydalanuvchi faqat
+o'zini, faqat `full_name` va `phone` ni o'zgartira oladi; email va rol himoyalangan.
+
+**Test qoplamasi kengaytirildi:** integratsiya testiga har bir rol uchun "login qildi →
+bosh sahifa ochildimi → profilini saqlay oladimi" tekshiruvi qo'shildi (37 → 49 test).
+Aynan shu tur test dastlab bo'lmagani uchun xato sezilmay qolgan edi.
 
 ---
 
