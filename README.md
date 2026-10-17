@@ -69,6 +69,10 @@ qoldiq yetmasa sotuv umuman yaratilmaydi.
 
 ## Hujjatlar
 
+- [`docs/tahlil/00-XULOSA-VA-YOL-XARITASI.md`](docs/tahlil/00-XULOSA-VA-YOL-XARITASI.md) —
+  **bozor va mahsulot tahlili:** tizim real do'konda ishlaydimi, nima yetishmaydi,
+  qanday ketma-ketlikda rivojlantirish kerak
+
 - [`docs/LOYIHA-BRIEF.md`](docs/LOYIHA-BRIEF.md) — **texnik topshiriq va yagona haqiqat manbasi**:
   ma'lumotlar modeli, biznes-qoidalar, API shartnomasi, dizayn tokenlari, demo ma'lumotlar
 - [`01-figma-dizayn/DESIGN-SYSTEM.md`](01-figma-dizayn/DESIGN-SYSTEM.md) — dizayn tizimi
