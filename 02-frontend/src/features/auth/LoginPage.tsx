@@ -11,7 +11,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Eye, EyeOff } from 'lucide-react';
 import { Button, Checkbox, Field, Input, toast } from '@/shared/ui';
-import { apiErrorMessage } from '@/shared/lib/api';
+import { apiErrorMessage, IS_MOCK_MODE } from '@/shared/lib/api';
 import { useAuth } from './auth.store';
 
 const loginSchema = z.object({
@@ -49,7 +49,9 @@ export default function LoginPage() {
     formState: { errors, isSubmitting },
   } = useForm<LoginForm>({
     resolver: zodResolver(loginSchema),
-    defaultValues: { email: 'admin@binokor.uz', password: '', remember: true },
+    // Demo email faqat mock rejimida oldindan to'ldiriladi — real (production)
+    // rejimda hech qanday hisob ma'lumoti ko'rsatma sifatida chiqarilmaydi.
+    defaultValues: { email: IS_MOCK_MODE ? 'admin@binokor.uz' : '', password: '', remember: true },
   });
 
   async function performLogin(email: string, password: string) {
@@ -134,22 +136,26 @@ export default function LoginPage() {
             Kirish
           </Button>
 
-          <div className="auth-divider">
-            <span className="auth-divider__line" />
-            <span>yoki</span>
-            <span className="auth-divider__line" />
-          </div>
+          {IS_MOCK_MODE ? (
+            <>
+              <div className="auth-divider">
+                <span className="auth-divider__line" />
+                <span>yoki</span>
+                <span className="auth-divider__line" />
+              </div>
 
-          <Button
-            type="button"
-            variant="secondary"
-            size="lg"
-            block
-            loading={isSubmitting}
-            onClick={() => performLogin('admin@binokor.uz', DEMO_PASSWORD)}
-          >
-            Demo hisob bilan kirish
-          </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="lg"
+                block
+                loading={isSubmitting}
+                onClick={() => performLogin('admin@binokor.uz', DEMO_PASSWORD)}
+              >
+                Demo hisob bilan kirish
+              </Button>
+            </>
+          ) : null}
         </form>
 
         <p className="auth-switch">
@@ -157,33 +163,37 @@ export default function LoginPage() {
         </p>
       </div>
 
-      <div className="auth-demo">
-        <div className="auth-demo__title">Demo hisoblar</div>
-        <div className="auth-demo__table">
-          <span className="auth-demo__head">Rol</span>
-          <span className="auth-demo__head">Email</span>
-          <span className="auth-demo__head">Parol</span>
+      {/* Demo hisob ko'rsatmalari FAQAT mock (demo) rejimida chiqadi — real
+          rejimda hech qanday parol/hisob ma'lumoti ekranga chiqarilmaydi. */}
+      {IS_MOCK_MODE ? (
+        <div className="auth-demo">
+          <div className="auth-demo__title">Demo hisoblar</div>
+          <div className="auth-demo__table">
+            <span className="auth-demo__head">Rol</span>
+            <span className="auth-demo__head">Email</span>
+            <span className="auth-demo__head">Parol</span>
 
-          {DEMO_ACCOUNTS.map((account) => (
-            <Fragment key={account.email}>
-              <button
-                type="button"
-                className="auth-demo__cell auth-demo__cell--role bg-transparent border-0 text-left cursor-pointer"
-                onClick={() => fillDemoAccount(account.email)}
-                title="Bosing — forma to'ldiriladi"
-              >
-                {account.role}
-              </button>
-              <span className="auth-demo__cell cursor-pointer" onClick={() => fillDemoAccount(account.email)}>
-                {account.email}
-              </span>
-              <span className="auth-demo__cell cursor-pointer" onClick={() => fillDemoAccount(account.email)}>
-                {DEMO_PASSWORD}
-              </span>
-            </Fragment>
-          ))}
+            {DEMO_ACCOUNTS.map((account) => (
+              <Fragment key={account.email}>
+                <button
+                  type="button"
+                  className="auth-demo__cell auth-demo__cell--role bg-transparent border-0 text-left cursor-pointer"
+                  onClick={() => fillDemoAccount(account.email)}
+                  title="Bosing — forma to'ldiriladi"
+                >
+                  {account.role}
+                </button>
+                <span className="auth-demo__cell cursor-pointer" onClick={() => fillDemoAccount(account.email)}>
+                  {account.email}
+                </span>
+                <span className="auth-demo__cell cursor-pointer" onClick={() => fillDemoAccount(account.email)}>
+                  {DEMO_PASSWORD}
+                </span>
+              </Fragment>
+            ))}
+          </div>
         </div>
-      </div>
+      ) : null}
     </>
   );
 }

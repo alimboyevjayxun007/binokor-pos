@@ -723,6 +723,16 @@ input, select, textarea {
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;
+  /*
+   * UX-FIX (2026-11-14) — uzun birlik nomi bilan matn (masalan ombor
+   * harakatlari jadvalidagi "Miqdor" ustuni) `white-space: nowrap`
+   * tufayli hujayra chegarasidan ~20px chiqib, qo'shni ustunga
+   * ("OMBOR") yopishardi (DOM: `scrollWidth=113px` > `td width=91px`).
+   * `overflow`/`text-overflow` yo'q edi — endi hujayra chegarasidan
+   * tashqariga chiqqan matn kesiladi ("...").
+   */
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .table th.table__num {
@@ -791,6 +801,22 @@ input, select, textarea {
 .page-btn:disabled {
   color: var(--neutral-300);
   cursor: not-allowed;
+}
+
+/* ===== KBD (POS-01 — tezkor klaviatura ko'rsatkichi) ===== */
+.kbd {
+  display: inline-block;
+  min-width: 1.6em;
+  text-align: center;
+  padding: 1px var(--sp-2);
+  margin-right: 2px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--neutral-50);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
 }
 
 /* ===== BADGE ===== */
@@ -1310,4 +1336,75 @@ textarea:focus-visible,
 @media (max-width: 480px) {
   .topbar__search { display: none; }
   .page-header__actions .btn span { display: none; }
+}
+
+/* =============================================================================
+   POS-02 (ACCEPTANCE.md, E-bo'lim) — termal chek printeri shabloni (58mm/80mm)
+
+   Ekranda `.receipt-print` HECH QACHON ko'rinmaydi. Chop etishda
+   (`window.print()`) FAQAT u ko'rinadi — boshqa butun UI `display:none`.
+   Kenglik `document.body`ga qo'yilgan `data-receipt-width` atributi orqali
+   tanlanadi (`OrderDetailPage.tsx`dagi "58mm"/"80mm" tugmalari).
+   ========================================================================== */
+.receipt-print {
+  display: none;
+}
+
+@media print {
+  body * {
+    display: none !important;
+  }
+  .receipt-print,
+  .receipt-print * {
+    display: revert !important;
+  }
+  .receipt-print {
+    display: block !important;
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 80mm;
+    padding: 4mm;
+    font-family: 'Courier New', monospace;
+    font-size: 11px;
+    line-height: 1.35;
+    color: #000;
+    background: #fff;
+  }
+  body[data-receipt-width='58mm'] .receipt-print {
+    width: 58mm;
+    font-size: 10px;
+  }
+  @page {
+    margin: 0;
+  }
+}
+
+.receipt-print__center {
+  text-align: center;
+}
+.receipt-print__strong {
+  font-weight: 700;
+}
+.receipt-print__small {
+  font-size: 0.85em;
+  /* Uzun shtrix-kod/URL matni tor (58mm) kenglikda ham sig'ishi uchun. */
+  word-break: break-all;
+}
+.receipt-print__hr {
+  border-top: 1px dashed #000;
+  margin: 3px 0;
+}
+.receipt-print__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+.receipt-print__item {
+  margin-bottom: 2px;
+  /* Uzun mahsulot nomi — qatorni buzmasdan o'raladi (ACCEPTANCE.md "chekka holatlar"). */
+  overflow-wrap: break-word;
+}
+.receipt-print__qr {
+  margin: 4px 0;
 }

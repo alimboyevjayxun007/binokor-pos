@@ -10,9 +10,9 @@
  * yangilanganda bir xil ma'lumot chiqadi, aks holda testlar beqaror bo'lardi.
  */
 import type {
-  Category, Customer, CustomerType, Order, OrderItem, OrderStatus, Payment,
-  PaymentMethod, PaymentStatus, Product, Stock, StockMovement, Supplier, Unit,
-  User, Warehouse,
+  AuditLog, CashShift, Category, Customer, CustomerType, Order, OrderItem, OrderStatus, Payment,
+  PaymentMethod, PaymentStatus, Product, Stock, StockMovement, Supplier, SupplierPayment,
+  Supply, SupplyItem, Unit, User, Warehouse, WarehouseTransfer, WarehouseTransferItem,
 } from '@/shared/types/domain';
 
 /* ===== Determinatsiyalangan tasodifiy sonlar (mulberry32) ===== */
@@ -188,6 +188,16 @@ export const products: Product[] = PRODUCT_SEED.map((seed, i) => ({
   description: seed.description ?? null,
   image_url: null,
   is_active: true,
+  // POS-04 (ACCEPTANCE.md, E-bo'lim) — seed'da MXIK hali yo'q ("to'ldirilmagan"),
+  // QQS standart 12% (backend `TAX_DEFAULT_VAT_PERCENT` bilan bir xil).
+  mxik_code: null,
+  package_code: null,
+  vat_percent: 12,
+  price_includes_vat: true,
+  // POS-01 — demo uchun FAQAT 1-mahsulotga namunaviy shtrix-kod beriladi
+  // (haqiqiy do'konda hammasiga bo'lishi kerak, lekin bu mock/demo ma'lumot —
+  // qolganlari "hali kiritilmagan" holatini ko'rsatadi).
+  barcode: i === 0 ? '4780000000001' : null,
   created_at: daysAgo(randInt(200, 265)),
   updated_at: daysAgo(randInt(1, 60)),
 }));
@@ -295,6 +305,12 @@ export const movements: StockMovement[] = [];
       const total = quantity * product.sale_price;
       subtotal += total;
 
+      // POS-04 (ACCEPTANCE.md, E-bo'lim) — backend bilan BIR XIL snapshot
+      // naqshi: "ichidan" (standart) rejimda QQS narx ICHIDAN ajratiladi,
+      // total_price o'zgarmaydi.
+      const vatPercent = product.vat_percent ?? 12;
+      const vatAmount = Math.round((total - total / (1 + vatPercent / 100)) * 100) / 100;
+
       rows.push({
         id: itemId++,
         order_id: orderId,
@@ -302,6 +318,8 @@ export const movements: StockMovement[] = [];
         quantity,
         unit_price: product.sale_price,
         total_price: total,
+        vat_percent: vatPercent,
+        vat_amount: vatAmount,
       });
     }
     if (rows.length === 0) continue;
@@ -350,6 +368,10 @@ export const movements: StockMovement[] = [];
       created_at: createdAt,
       updated_at: createdAt,
       item_count: rows.length,
+      // POS-04/POS-05 — demo rejimida ham backend javob shakli bilan mos
+      // (mock hech qachon haqiqiy fiskal operatorga ulanmaydi).
+      vat_total: Math.round(rows.reduce((sum, r) => sum + (r.vat_amount ?? 0), 0) * 100) / 100,
+      fiscal_status: 'SOZLANMAGAN',
     });
 
     orderItems.push(...rows);
@@ -428,12 +450,190 @@ for (const customer of customers) {
   customer.last_order_at = own.at(-1)?.created_at ?? null;
 }
 
+/* ===== 11. Audit jurnali (SYS-02, mock demo rejimi uchun) ===== */
+
+const admin = users[0]!;
+const menejer = users[1]!;
+const sotuvchi = users[3]!;
+
+export const auditLogs: AuditLog[] = [
+  {
+    id: 1, user_id: sotuvchi.id, user_role: sotuvchi.role, action: 'LOGIN_SUCCESS', entity: 'auth',
+    entity_id: String(sotuvchi.id), method: 'POST', path: '/api/v1/auth/login', status_code: 200,
+    ip_address: '192.168.1.14', user_agent: 'Mozilla/5.0', summary: null,
+    old_value: null, new_value: null, created_at: daysAgo(2),
+    user: { id: sotuvchi.id, full_name: sotuvchi.full_name, email: sotuvchi.email },
+  },
+  {
+    id: 2, user_id: menejer.id, user_role: menejer.role, action: 'UPDATE', entity: 'products',
+    entity_id: '3', method: 'PATCH', path: '/api/v1/products/3', status_code: 200,
+    ip_address: '192.168.1.22', user_agent: 'Mozilla/5.0', summary: '{"sale_price":52000}',
+    old_value: { sale_price: 48000 }, new_value: { sale_price: 52000 }, created_at: daysAgo(1),
+    user: { id: menejer.id, full_name: menejer.full_name, email: menejer.email },
+  },
+  {
+    id: 3, user_id: admin.id, user_role: admin.role, action: 'DELETE', entity: 'suppliers',
+    entity_id: '5', method: 'DELETE', path: '/api/v1/suppliers/5', status_code: 200,
+    ip_address: '192.168.1.5', user_agent: 'Mozilla/5.0', summary: null,
+    old_value: { id: 5, name: "Qurilish Baza MChJ" }, new_value: null, created_at: daysAgo(1),
+    user: { id: admin.id, full_name: admin.full_name, email: admin.email },
+  },
+  {
+    id: 4, user_id: null, user_role: null, action: 'LOGIN_FAILED', entity: 'auth',
+    entity_id: null, method: 'POST', path: '/api/v1/auth/login', status_code: 401,
+    ip_address: '85.14.22.10', user_agent: 'curl/8.4.0', summary: '{"email":"admin@binokor.uz"}',
+    old_value: null, new_value: null, created_at: daysAgo(0),
+    user: null,
+  },
+];
+
+/* ===== 12. RET-05: ta'minotchi fakturalari va to'lovlari (mock demo) ===== */
+
+export const supplies: Supply[] = [];
+export const supplyItems: SupplyItem[] = [];
+export const supplierPayments: SupplierPayment[] = [];
+
+{
+  let supplyId = 1;
+  let supplyItemId = 1;
+  let paymentId = 1;
+  const storekeeper = users.find((u) => u.role === 'OMBORCHI')!;
+
+  // Har bir ta'minotchi uchun 2 ta faktura: biri to'liq to'langan (YOPILGAN),
+  // biri qisman (OCHIQ) — qarz daftarida ikkisi ham mazmunli ko'rinsin.
+  for (const supplier of suppliers) {
+    const supplierProducts = products.filter((p) => p.supplier_id === supplier.id).slice(0, 3);
+    if (supplierProducts.length === 0) continue;
+
+    for (let round = 0; round < 2; round++) {
+      const ago = 60 - round * 25 + randInt(0, 5);
+      const createdAt = daysAgo(ago, randInt(9, 16), randInt(0, 59));
+      const items = supplierProducts.map((product) => {
+        const quantity = Math.round(product.min_stock * (0.6 + rand() * 1.4));
+        const purchasePrice = Math.round(product.purchase_price * (0.94 + rand() * 0.08));
+        return {
+          id: supplyItemId++,
+          supply_id: supplyId,
+          product_id: product.id,
+          quantity,
+          purchase_price: purchasePrice,
+          total_price: quantity * purchasePrice,
+        };
+      });
+      const totalAmount = items.reduce((sum, i) => sum + i.total_price, 0);
+      const fullyPaid = round === 0;
+      const paidAmount = fullyPaid ? totalAmount : Math.round((totalAmount * (0.3 + rand() * 0.3)) / 1000) * 1000;
+
+      supplies.push({
+        id: supplyId,
+        supplier_id: supplier.id,
+        warehouse_id: pick(warehouses).id,
+        invoice_number: `NAK-2026-${String(supplyId).padStart(5, '0')}`,
+        total_amount: totalAmount,
+        paid_amount: paidAmount,
+        status: fullyPaid ? 'YOPILGAN' : 'OCHIQ',
+        note: null,
+        created_by: storekeeper.id,
+        created_at: createdAt,
+      });
+      supplyItems.push(...items);
+
+      if (paidAmount > 0) {
+        supplierPayments.push({
+          id: paymentId++,
+          supplier_id: supplier.id,
+          amount: paidAmount,
+          user_id: storekeeper.id,
+          paid_at: daysAgo(Math.max(0, ago - 5)),
+          note: fullyPaid ? "To'liq to'lov" : "Qisman to'lov",
+        });
+      }
+
+      supplyId++;
+    }
+  }
+}
+
+/* ===== 13. RET-06: filiallararo tovar ko'chirish (mock demo) ===== */
+
+export const warehouseTransfers: WarehouseTransfer[] = [];
+export const warehouseTransferItems: WarehouseTransferItem[] = [];
+
+{
+  const storekeeper = users.find((u) => u.role === 'OMBORCHI')!;
+  let transferId = 1;
+  let transferItemId = 1;
+
+  function addTransfer(opts: {
+    from: number; to: number; status: WarehouseTransfer['status']; agoSent: number; agoReceived?: number;
+    lines: { productId: number; quantity: number; receivedQuantity?: number | null }[];
+  }) {
+    const received = opts.status === 'QABUL_QILINDI';
+    warehouseTransfers.push({
+      id: transferId,
+      from_warehouse_id: opts.from,
+      to_warehouse_id: opts.to,
+      status: opts.status,
+      sent_by: storekeeper.id,
+      received_by: received ? storekeeper.id : null,
+      sent_at: daysAgo(opts.agoSent),
+      received_at: received ? daysAgo(opts.agoReceived ?? opts.agoSent - 1) : null,
+      note: null,
+    });
+    for (const line of opts.lines) {
+      warehouseTransferItems.push({
+        id: transferItemId++,
+        transfer_id: transferId,
+        product_id: line.productId,
+        quantity: line.quantity,
+        received_quantity: line.receivedQuantity ?? null,
+      });
+    }
+    transferId++;
+  }
+
+  const [whA, whB, whC] = warehouses;
+  const sample = products.slice(0, 6);
+
+  // 1) To'liq qabul qilingan.
+  addTransfer({
+    from: whA!.id, to: whB!.id, status: 'QABUL_QILINDI', agoSent: 10, agoReceived: 9,
+    lines: [
+      { productId: sample[0]!.id, quantity: 40, receivedQuantity: 40 },
+      { productId: sample[1]!.id, quantity: 20, receivedQuantity: 20 },
+    ],
+  });
+
+  // 2) Qisman yo'qotish bilan qabul qilingan.
+  addTransfer({
+    from: whB!.id, to: whC!.id, status: 'QABUL_QILINDI', agoSent: 6, agoReceived: 5,
+    lines: [{ productId: sample[2]!.id, quantity: 30, receivedQuantity: 25 }],
+  });
+
+  // 3) Hali yo'lda (YUBORILDI) — qabul qilinmagan.
+  addTransfer({
+    from: whA!.id, to: whC!.id, status: 'YUBORILDI', agoSent: 1,
+    lines: [{ productId: sample[3]!.id, quantity: 15 }],
+  });
+
+  // 4) Bekor qilingan.
+  addTransfer({
+    from: whC!.id, to: whA!.id, status: 'BEKOR_QILINGAN', agoSent: 20,
+    lines: [{ productId: sample[4]!.id, quantity: 10 }],
+  });
+}
+
 /** Keyingi `id` ni beradi — yangi yozuv qo'shishda ishlatiladi. */
 export function nextId<T extends { id: number }>(rows: T[]): number {
   return rows.reduce((max, row) => Math.max(max, row.id), 0) + 1;
 }
 
+/** POS-03 — kassa smenalari (boshida bo'sh, `POST /cash-shifts` orqali to'ladi). */
+export const cashShifts: CashShift[] = [];
+
 export const db = {
   users, units, categories, suppliers, warehouses, products,
-  stock, customers, orders, orderItems, payments, movements,
+  stock, customers, orders, orderItems, payments, movements, auditLogs,
+  supplies, supplyItems, supplierPayments, warehouseTransfers, warehouseTransferItems,
+  cashShifts,
 };

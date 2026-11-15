@@ -26,6 +26,7 @@ import {
 } from '@/shared/ui';
 import type { TabItem } from '@/shared/ui';
 import { useDebouncedValue } from '@/shared/hooks';
+import { canSell, isManager, useAuth } from '@/features/auth/auth.store';
 
 type StatusTab = OrderStatus | 'ALL';
 
@@ -49,6 +50,28 @@ const ORDER_CSV: CsvColumn<Order>[] = [
 ];
 
 export default function OrdersPage() {
+  // SEC-05 — rol har doim `useAuth()` dan RENDER VAQTIDA o'qiladi.
+  const user = useAuth((s) => s.user);
+  const canCreateOrder = canSell(user);
+  // UX-FIX (2026-11-14) — moliyaviy KPI kartalari ("Jami sotuv"/"To'langan"/
+  // "To'lanmagan"/"O'rtacha chek") ilgari HECH QANDAY rol tekshiruvisiz
+  // hisoblanardi: OMBORCHI `DashboardPage.tsx` dagi kabi himoyalanmagan
+  // bo'lib, butun do'kon aylanmasini ko'rardi (Boshqaruv panelida bu xato
+  // ikki marta — `canSeeRevenueKpi`/`canSeeDebtKpi` va `canSeeFinancialKpi`
+  // bilan — tuzatilgan, lekin shu sahifaga tarqatilmagan edi).
+  //
+  // QAROR — SOTUVCHI uchun ham yashirilgan (faqat ADMIN/MENEJER, ya'ni
+  // `isManager`): Boshqaruv panelidagi `monthly_sales` backend darajasida
+  // (`o.user_id = userId`) SOTUVCHIning FAQAT o'z sotuvi bilan
+  // chegaralangan, lekin shu sahifadagi `jamiSumma`/`toLanganSumma`/
+  // `toLanmaganSumma`/`avgCheck` pastdagi `summaryQuery`dan (oddiy
+  // `GET /orders?...`) hisoblanadi va HECH QANDAY `ownerId` filtri yo'q —
+  // sahifada "faqat o'z sotuvim" ko'rinishi mavjud emas. SOTUVCHIga shu
+  // kartalarni ko'rsatish xuddi OMBORCHIga ko'rsatishdek butun do'kon
+  // aylanmasini oshkor qiladi, shuning uchun minimallashtirish o'rniga
+  // (hali qo'llab bo'lmaydigan) kartalarni butunlay yashirish tanlandi.
+  const canSeeOrderFinancials = isManager(user);
+
   const [statusTab, setStatusTab] = useState<StatusTab>('ALL');
   const [searchInput, setSearchInput] = useState('');
   const [warehouseId, setWarehouseId] = useState<number | ''>('');
@@ -76,9 +99,14 @@ export default function OrdersPage() {
   );
 
   const summaryParams = useMemo(() => ({ ...baseFilters, limit: SUMMARY_SIZE }), [baseFilters]);
+  // `canSeeOrderFinancials` false bo'lganda (OMBORCHI/SOTUVCHI) bu so'rov
+  // UMUMAN yuborilmaydi — kerak bo'lmagan rol uchun moliyaviy kartalarni
+  // hisoblash maqsadida qo'shimcha `GET /orders?limit=200` so'rovi
+  // yuborilmaydi (sahifa tezroq yuklanadi).
   const summaryQuery = useQuery({
     queryKey: qk.orders.list(summaryParams),
     queryFn: () => getList<Order>('/orders', summaryParams),
+    enabled: canSeeOrderFinancials,
   });
 
   const mainParams = useMemo(
@@ -124,9 +152,14 @@ export default function OrdersPage() {
   const orderCount = mainQuery.data?.meta.total ?? filteredSummaryRows.length;
   const avgCheck = orderCount > 0 ? jamiSumma / orderCount : 0;
 
+  // `summaryQuery` o'chirilgan rollar uchun (`canSeeOrderFinancials` false)
+  // sonlarsiz yorliq ko'rsatiladi ("0" emas, `count: undefined` — `Tabs`
+  // komponenti shunda sonni umuman chiqarmaydi).
   const tabItems: TabItem<StatusTab>[] = [
-    { value: 'ALL', label: 'Barchasi', count: summaryRows.length },
-    ...ORDER_STATUSES.map((s) => ({ value: s, label: ORDER_STATUS_LABEL[s], count: tabCounts[s] })),
+    { value: 'ALL', label: 'Barchasi', count: canSeeOrderFinancials ? summaryRows.length : undefined },
+    ...ORDER_STATUSES.map((s) => ({
+      value: s, label: ORDER_STATUS_LABEL[s], count: canSeeOrderFinancials ? tabCounts[s] : undefined,
+    })),
   ];
 
   const rows = mainQuery.data?.data ?? [];
@@ -138,7 +171,11 @@ export default function OrdersPage() {
 
       <PageHeader
         title="Sotuvlar"
-        subtitle={`${orderCount} ta sotuv · jami ${formatMoney(jamiSumma)}`}
+        subtitle={
+          canSeeOrderFinancials
+            ? `${orderCount} ta sotuv · jami ${formatMoney(jamiSumma)}`
+            : `${orderCount} ta sotuv`
+        }
         actions={
           <>
             <Button
@@ -148,19 +185,23 @@ export default function OrdersPage() {
             >
               Eksport
             </Button>
-            <Link to="/orders/new">
-              <Button variant="primary" icon={<Plus size={16} />}>Yangi sotuv</Button>
-            </Link>
+            {canCreateOrder ? (
+              <Link to="/orders/new">
+                <Button variant="primary" icon={<Plus size={16} />}>Yangi sotuv</Button>
+              </Link>
+            ) : null}
           </>
         }
       />
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-5">
-        <StatBox label="Jami sotuv" value={jamiSumma} kind="money" />
-        <StatBox label="To'langan" value={toLanganSumma} kind="money" tone="success" />
-        <StatBox label="To'lanmagan" value={toLanmaganSumma} kind="money" tone="danger" />
-        <StatBox label="O'rtacha chek" value={avgCheck} kind="money" />
-      </div>
+      {canSeeOrderFinancials ? (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-5">
+          <StatBox label="Jami sotuv" value={jamiSumma} kind="money" />
+          <StatBox label="To'langan" value={toLanganSumma} kind="money" tone="success" />
+          <StatBox label="To'lanmagan" value={toLanmaganSumma} kind="money" tone="danger" />
+          <StatBox label="O'rtacha chek" value={avgCheck} kind="money" />
+        </div>
+      ) : null}
 
       <Tabs items={tabItems} value={statusTab} onChange={(v) => updateFilter(() => setStatusTab(v))} />
 

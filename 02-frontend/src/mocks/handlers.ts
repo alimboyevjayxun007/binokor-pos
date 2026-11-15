@@ -7,12 +7,13 @@
  */
 import { HttpResponse, http, delay } from 'msw';
 import {
-  DEMO_PASSWORD, customers, categories, movements, orderItems, orders, payments,
-  products, stock, suppliers, units, users, warehouses, nextId,
+  DEMO_PASSWORD, auditLogs, cashShifts, customers, categories, movements, orderItems, orders,
+  payments, products, stock, suppliers, supplierPayments, supplies, supplyItems, units, users,
+  warehouses, warehouseTransfers, warehouseTransferItems, nextId,
 } from './db';
 import type {
-  Category, Customer, DashboardReport, Order, OrderItem, Product, SalesReport,
-  StockLevel, StockMovement, Supplier, User, Warehouse,
+  AuditLog, CashShift, Category, Customer, DashboardReport, Order, OrderItem, Product, SalesReport,
+  StockLevel, StockMovement, Supplier, Supply, SupplyItem, User, Warehouse, WarehouseTransfer,
 } from '@/shared/types/domain';
 
 const BASE = '/api/v1';
@@ -75,6 +76,62 @@ const warehouseOf = (id: number) => warehouses.find((w) => w.id === id);
 const userOf = (id: number) => users.find((u) => u.id === id);
 const customerOf = (id: number) => customers.find((c) => c.id === id);
 
+/** RET-05 — `Σsupplies.total_amount − Σsupplier_payments.amount`. */
+const supplierDebt = (supplierId: number): number => {
+  const owed = supplies.filter((s) => s.supplier_id === supplierId).reduce((sum, s) => sum + s.total_amount, 0);
+  const paid = supplierPayments.filter((p) => p.supplier_id === supplierId).reduce((sum, p) => sum + p.amount, 0);
+  return owed - paid;
+};
+
+function hydrateSupply(supply: Supply, withItems = false): Supply {
+  const supplier = suppliers.find((s) => s.id === supply.supplier_id);
+  const warehouse = warehouseOf(supply.warehouse_id);
+  const result: Supply = {
+    ...supply,
+    supplier: supplier ? { id: supplier.id, name: supplier.name } : undefined,
+    warehouse: warehouse ? { id: warehouse.id, name: warehouse.name } : undefined,
+    created_by_user: userOf(supply.created_by)
+      ? { id: supply.created_by, full_name: userOf(supply.created_by)!.full_name }
+      : undefined,
+    item_count: supplyItems.filter((i) => i.supply_id === supply.id).length,
+  };
+  if (withItems) {
+    result.items = supplyItems.filter((i) => i.supply_id === supply.id).map((item) => {
+      const product = products.find((p) => p.id === item.product_id);
+      return {
+        ...item,
+        product: product ? { id: product.id, name: product.name, sku: product.sku, unit: unitOf(product.unit_id) } : undefined,
+      };
+    });
+  }
+  return result;
+}
+
+function hydrateTransfer(transfer: WarehouseTransfer, withItems = false): WarehouseTransfer {
+  const from = warehouseOf(transfer.from_warehouse_id);
+  const to = warehouseOf(transfer.to_warehouse_id);
+  const result: WarehouseTransfer = {
+    ...transfer,
+    from_warehouse: from ? { id: from.id, name: from.name } : undefined,
+    to_warehouse: to ? { id: to.id, name: to.name } : undefined,
+    sender: userOf(transfer.sent_by) ? { id: transfer.sent_by, full_name: userOf(transfer.sent_by)!.full_name } : undefined,
+    receiver: transfer.received_by && userOf(transfer.received_by)
+      ? { id: transfer.received_by, full_name: userOf(transfer.received_by)!.full_name }
+      : null,
+    item_count: warehouseTransferItems.filter((i) => i.transfer_id === transfer.id).length,
+  };
+  if (withItems) {
+    result.items = warehouseTransferItems.filter((i) => i.transfer_id === transfer.id).map((item) => {
+      const product = products.find((p) => p.id === item.product_id);
+      return {
+        ...item,
+        product: product ? { id: product.id, name: product.name, sku: product.sku, unit: unitOf(product.unit_id) } : undefined,
+      };
+    });
+  }
+  return result;
+}
+
 function totalStock(productId: number): number {
   return stock.filter((s) => s.product_id === productId).reduce((sum, s) => sum + s.quantity, 0);
 }
@@ -103,7 +160,12 @@ function worstStockLevel(productId: number, minStock: number): StockLevel {
     .reduce((worst, level) => (LEVEL_RANK[level] < LEVEL_RANK[worst] ? level : worst), 'YETARLI' as StockLevel);
 }
 
-function hydrateProduct(product: Product): Product {
+/**
+ * DAT-04 — `warehouseId` berilsa, javobga SHU OMBORDAGI qoldiq
+ * (`warehouse_stock`) ham qo'shiladi (`NewOrderPage.tsx` shundan
+ * foydalanadi, alohida `/stock?limit=200` o'rniga).
+ */
+function hydrateProduct(product: Product, warehouseId?: number): Product {
   const category = categoryOf(product.category_id);
   const supplier = supplierOf(product.supplier_id);
   const total = totalStock(product.id);
@@ -114,6 +176,9 @@ function hydrateProduct(product: Product): Product {
     supplier: supplier ? { id: supplier.id, name: supplier.name } : null,
     total_stock: total,
     stock_level: worstStockLevel(product.id, product.min_stock),
+    warehouse_stock: warehouseId !== undefined
+      ? (stock.find((s) => s.product_id === product.id && s.warehouse_id === warehouseId)?.quantity ?? 0)
+      : undefined,
   };
 }
 
@@ -202,11 +267,15 @@ const authHandlers = [
     if (users.some((u) => u.email.toLowerCase() === body.email!.toLowerCase())) {
       return conflict('/auth/register', "Bu email allaqachon ro'yxatdan o'tgan");
     }
+    // SEC-01 — ochiq ro'yxatdan o'tish HECH QACHON mijoz yuborgan `role`ni
+    // qabul qilmaydi (privilege escalation). Haqiqiy backend `RegisterDto`da
+    // `role` maydoni umuman yo'q — mock ham aynan shunga mos: standart rol
+    // doim SOTUVCHI.
     const user: User = {
       id: nextId(users),
       full_name: body.full_name,
       email: body.email,
-      role: body.role ?? 'SOTUVCHI',
+      role: 'SOTUVCHI',
       phone: body.phone ?? null,
       is_active: true,
       created_at: new Date().toISOString(),
@@ -230,6 +299,21 @@ const authHandlers = [
     await delay(120);
     const { user, response } = requireAuth(request, '/auth/me');
     return response ?? ok(user);
+  }),
+
+  // O'RQ-547 — xodim o'z shaxsiy ma'lumotlarini eksport qiladi. `password_hash`
+  // frontend `User` tipida umuman yo'q, shuning uchun bu yerda ham chiqmaydi.
+  http.get(`${BASE}/auth/me/export`, async ({ request }) => {
+    await delay(120);
+    const { user, response } = requireAuth(request, '/auth/me/export');
+    if (!user) return response!;
+    return ok({
+      full_name: user.full_name,
+      email: user.email,
+      phone: user.phone,
+      role: user.role,
+      created_at: user.created_at,
+    });
   }),
 ];
 
@@ -294,7 +378,9 @@ const referenceHandlers = [
     await delay(120);
     const url = new URL(request.url);
     const rows = search(suppliers, url, ['name', 'phone', 'inn', 'contact_person']);
-    const hydrated = rows.map((s) => ({ ...s, product_count: products.filter((p) => p.supplier_id === s.id).length }));
+    const hydrated = rows.map((s) => ({
+      ...s, product_count: products.filter((p) => p.supplier_id === s.id).length, debt: supplierDebt(s.id),
+    }));
     return list(sort(hydrated, url, 'name'), url);
   }),
 
@@ -329,6 +415,101 @@ const referenceHandlers = [
     }
     suppliers.splice(index, 1);
     return new HttpResponse(null, { status: 204 });
+  }),
+
+  // RET-05 — `debt = Σsupplies.total_amount − Σsupplier_payments.amount`.
+  http.get(`${BASE}/suppliers/:id`, async ({ params }) => {
+    await delay(150);
+    const id = Number(params.id);
+    const supplier = suppliers.find((s) => s.id === id);
+    if (!supplier) return notFound(`/suppliers/${id}`, 'Yetkazib beruvchi topilmadi');
+    return ok({
+      ...supplier,
+      product_count: products.filter((p) => p.supplier_id === id).length,
+      debt: supplierDebt(id),
+    });
+  }),
+
+  http.post(`${BASE}/suppliers/:id/payments`, async ({ request, params }) => {
+    await delay(250);
+    const id = Number(params.id);
+    const supplier = suppliers.find((s) => s.id === id);
+    if (!supplier) return notFound(`/suppliers/${id}/payments`, 'Yetkazib beruvchi topilmadi');
+    const body = (await request.json()) as { amount?: number; note?: string };
+    if (!body.amount || body.amount <= 0) {
+      return fail(400, "Summa noldan katta bo'lishi kerak", 'Bad Request', `/suppliers/${id}/payments`);
+    }
+
+    supplierPayments.push({
+      id: nextId(supplierPayments), supplier_id: id, amount: body.amount,
+      user_id: 1, paid_at: new Date().toISOString(), note: body.note ?? null,
+    });
+
+    // FIFO — eng eski OCHIQ fakturalarni yopib boradi (backend bilan bir xil g'oya).
+    let remaining = body.amount;
+    const openSupplies = supplies
+      .filter((s) => s.supplier_id === id && s.status === 'OCHIQ')
+      .sort((a, b) => a.created_at.localeCompare(b.created_at));
+    for (const supply of openSupplies) {
+      if (remaining <= 0) break;
+      const owed = supply.total_amount - supply.paid_amount;
+      if (owed <= 0) continue;
+      const allocated = Math.min(owed, remaining);
+      supply.paid_amount += allocated;
+      if (supply.paid_amount >= supply.total_amount) supply.status = 'YOPILGAN';
+      remaining -= allocated;
+    }
+
+    return ok({
+      ...supplier,
+      product_count: products.filter((p) => p.supplier_id === id).length,
+      debt: supplierDebt(id),
+    }, 201);
+  }),
+
+  http.get(`${BASE}/suppliers/:id/statement`, async ({ request, params }) => {
+    await delay(200);
+    const id = Number(params.id);
+    const supplier = suppliers.find((s) => s.id === id);
+    if (!supplier) return notFound(`/suppliers/${id}/statement`, 'Yetkazib beruvchi topilmadi');
+
+    const url = new URL(request.url);
+    const from = url.searchParams.get('from');
+    const to = url.searchParams.get('to');
+
+    const mySupplies = supplies.filter((s) => s.supplier_id === id);
+    const myPayments = supplierPayments.filter((p) => p.supplier_id === id);
+
+    const openingSupplies = from ? mySupplies.filter((s) => s.created_at < from) : [];
+    const openingPayments = from ? myPayments.filter((p) => p.paid_at < from) : [];
+    const openingBalance = openingSupplies.reduce((sum, s) => sum + s.total_amount, 0)
+      - openingPayments.reduce((sum, p) => sum + p.amount, 0);
+
+    const inRange = (date: string) => (!from || date >= from) && (!to || date <= `${to}T23:59:59.999Z`);
+
+    const rawLines = [
+      ...mySupplies.filter((s) => inRange(s.created_at)).map((s) => ({
+        date: s.created_at, type: 'FAKTURA' as const, reference: s.invoice_number, amount: s.total_amount,
+      })),
+      ...myPayments.filter((p) => inRange(p.paid_at)).map((p) => ({
+        date: p.paid_at, type: 'TOLOV' as const, reference: p.note ?? `To'lov #${p.id}`, amount: -p.amount,
+      })),
+    ].sort((a, b) => a.date.localeCompare(b.date));
+
+    let balance = openingBalance;
+    const lines = rawLines.map((line) => {
+      balance += line.amount;
+      return { ...line, balance };
+    });
+
+    return ok({
+      supplier: { id: supplier.id, name: supplier.name },
+      from: from ?? null,
+      to: to ?? null,
+      opening_balance: openingBalance,
+      lines,
+      closing_balance: balance,
+    });
   }),
 
   http.get(`${BASE}/warehouses`, async ({ request }) => {
@@ -367,6 +548,11 @@ const userHandlers = [
     let rows = search(users, url, ['full_name', 'email', 'phone']);
     const role = url.searchParams.get('role');
     if (role) rows = rows.filter((u) => u.role === role);
+    // SEC-01 amaliy qism: ADMIN tasdiqlashini kutayotgan (is_active=false)
+    // hisoblarni topish uchun — backend `QueryUserDto.isActive` bilan bir xil.
+    const isActive = url.searchParams.get('isActive');
+    if (isActive === 'true') rows = rows.filter((u) => u.is_active);
+    if (isActive === 'false') rows = rows.filter((u) => !u.is_active);
     return list(sort(rows, url, 'created_at'), url);
   }),
 
@@ -407,6 +593,31 @@ const userHandlers = [
   }),
 ];
 
+/* ===== SYS-02: Audit jurnali (faqat ADMIN — backend `@Roles(ADMIN)`) ===== */
+
+const auditLogHandlers = [
+  http.get(`${BASE}/audit-logs`, async ({ request }) => {
+    await delay(150);
+    const url = new URL(request.url);
+    let rows: AuditLog[] = auditLogs;
+
+    const entity = url.searchParams.get('entity');
+    if (entity) rows = rows.filter((r) => r.entity === entity);
+    const entityId = url.searchParams.get('entity_id');
+    if (entityId) rows = rows.filter((r) => r.entity_id === entityId);
+    const action = url.searchParams.get('action');
+    if (action) rows = rows.filter((r) => r.action === action);
+    const userId = url.searchParams.get('user_id');
+    if (userId) rows = rows.filter((r) => r.user_id === Number(userId));
+    const from = url.searchParams.get('from');
+    if (from) rows = rows.filter((r) => r.created_at >= from);
+    const to = url.searchParams.get('to');
+    if (to) rows = rows.filter((r) => r.created_at <= to);
+
+    return list(sort(rows, url, 'created_at'), url);
+  }),
+];
+
 /* ===== Mahsulotlar ===== */
 
 const productHandlers = [
@@ -417,6 +628,18 @@ const productHandlers = [
       .filter((p) => p.stock_level === 'KRITIK')
       .sort((a, b) => (a.total_stock ?? 0) / (a.min_stock || 1) - (b.total_stock ?? 0) / (b.min_stock || 1));
     return HttpResponse.json({ data: rows, meta: { page: 1, limit: rows.length, total: rows.length, totalPages: 1 } });
+  }),
+
+  // POS-01 (ACCEPTANCE.md, E-bo'lim) — `'barcode/:code'` ikki segmentli yo'l,
+  // `':id'` (bitta segment) bilan HECH QACHON to'qnashmaydi, lekin baribir
+  // statik yo'llar bilan BIR XIL joyda, `:id`dan OLDIN turadi.
+  http.get(`${BASE}/products/barcode/:code`, async ({ params, request }) => {
+    await delay(100);
+    const product = products.find((p) => p.barcode === params.code);
+    if (!product) return notFound('/products/barcode', 'Bu shtrix-kodli mahsulot topilmadi');
+    const warehouseIdParam = new URL(request.url).searchParams.get('warehouseId');
+    const warehouseId = warehouseIdParam ? Number(warehouseIdParam) : undefined;
+    return ok(hydrateProduct(product, warehouseId));
   }),
 
   http.get(`${BASE}/products/:id`, async ({ params }) => {
@@ -443,7 +666,9 @@ const productHandlers = [
     const isActive = url.searchParams.get('isActive');
     if (isActive) rows = rows.filter((p) => p.is_active === (isActive === 'true'));
 
-    let hydrated = rows.map(hydrateProduct);
+    const warehouseIdParam = url.searchParams.get('warehouseId');
+    const warehouseIdFilter = warehouseIdParam ? Number(warehouseIdParam) : undefined;
+    let hydrated = rows.map((p) => hydrateProduct(p, warehouseIdFilter));
     if (url.searchParams.get('stockLevel')) {
       hydrated = hydrated.filter((p) => p.stock_level === url.searchParams.get('stockLevel'));
     }
@@ -470,6 +695,11 @@ const productHandlers = [
       description: body.description ?? null,
       image_url: null,
       is_active: body.is_active ?? true,
+      // POS-04 (ACCEPTANCE.md, E-bo'lim) — backend bilan bir xil standart.
+      mxik_code: body.mxik_code ?? null,
+      package_code: body.package_code ?? null,
+      vat_percent: body.vat_percent ?? 12,
+      price_includes_vat: body.price_includes_vat ?? true,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
@@ -631,7 +861,11 @@ const stockHandlers = [
       stock.push(row);
     }
 
-    const sign = body.type === 'KIRIM' ? 1 : -1;
+    // RET-07 — `KORREKSIYA` uchun `is_increase=true` bo'lsa qoldiqqa
+    // QO'SHILADI, aks holda (yo'q/`false`) hozirgidek AYIRILADI. `KIRIM`/
+    // `CHIQIM` uchun bu maydon e'tiborga olinmaydi (backend bilan bir xil).
+    const isIncreasingCorrection = body.type === 'KORREKSIYA' && body.is_increase === true;
+    const sign = body.type === 'KIRIM' || isIncreasingCorrection ? 1 : -1;
     const next = row.quantity + sign * body.quantity;
     if (next < 0) {
       return conflict('/stock-movements', `Omborda yetarli qoldiq yo'q: ${product.name}`);
@@ -652,9 +886,295 @@ const stockHandlers = [
       note: body.note ?? null,
       user_id: 1,
       created_at: new Date().toISOString(),
+      is_increase: body.type === 'KORREKSIYA' ? (body.is_increase ?? false) : null,
     };
     movements.unshift(movement);
     return ok(hydrateMovement(movement), 201);
+  }),
+];
+
+/* ===== RET-05: ta'minotchi fakturalari ===== */
+
+const supplyHandlers = [
+  http.get(`${BASE}/supplies`, async ({ request }) => {
+    await delay(150);
+    const url = new URL(request.url);
+    let rows = supplies;
+    const supplierId = url.searchParams.get('supplierId');
+    if (supplierId) rows = rows.filter((s) => s.supplier_id === Number(supplierId));
+    const warehouseId = url.searchParams.get('warehouseId');
+    if (warehouseId) rows = rows.filter((s) => s.warehouse_id === Number(warehouseId));
+    const status = url.searchParams.get('status');
+    if (status) rows = rows.filter((s) => s.status === status);
+    const q = url.searchParams.get('search')?.trim().toLowerCase();
+    if (q) rows = rows.filter((s) => s.invoice_number.toLowerCase().includes(q));
+
+    const sorted = [...rows].sort((a, b) => b.created_at.localeCompare(a.created_at));
+    return list(sorted.map((s) => hydrateSupply(s)), url);
+  }),
+
+  http.get(`${BASE}/supplies/:id`, async ({ params }) => {
+    await delay(120);
+    const supply = supplies.find((s) => s.id === Number(params.id));
+    if (!supply) return notFound(`/supplies/${params.id}`, 'Faktura topilmadi');
+    return ok(hydrateSupply(supply, true));
+  }),
+
+  http.post(`${BASE}/supplies`, async ({ request }) => {
+    await delay(300);
+    const body = (await request.json()) as {
+      supplier_id?: number; warehouse_id?: number; invoice_number?: string; note?: string;
+      items?: { product_id: number; quantity: number; purchase_price: number }[];
+    };
+    const supplier = suppliers.find((s) => s.id === body.supplier_id);
+    const warehouse = warehouseOf(body.warehouse_id ?? 0);
+    if (!supplier || !warehouse) return fail(400, "Ta'minotchi yoki ombor tanlanmagan", 'Bad Request', '/supplies');
+    if (!body.invoice_number?.trim()) return fail(400, "Faktura raqami kiritilmagan", 'Bad Request', '/supplies');
+    if (!body.items || body.items.length === 0) {
+      return fail(400, "Kamida bitta mahsulot qatori bo'lishi kerak", 'Bad Request', '/supplies');
+    }
+    if (supplies.some((s) => s.supplier_id === supplier.id && s.invoice_number === body.invoice_number)) {
+      return fail(400, "Bu ta'minotchi uchun shu faktura raqami allaqachon kiritilgan", 'Bad Request', '/supplies');
+    }
+
+    const supplyId = nextId(supplies);
+    const items: SupplyItem[] = body.items.map((item) => ({
+      id: nextId(supplyItems) + supplyItems.length,
+      supply_id: supplyId,
+      product_id: item.product_id,
+      quantity: item.quantity,
+      purchase_price: item.purchase_price,
+      total_price: item.quantity * item.purchase_price,
+    }));
+    const totalAmount = items.reduce((sum, i) => sum + i.total_price, 0);
+
+    const supply: Supply = {
+      id: supplyId,
+      supplier_id: supplier.id,
+      warehouse_id: warehouse.id,
+      invoice_number: body.invoice_number,
+      total_amount: totalAmount,
+      paid_amount: 0,
+      status: 'OCHIQ',
+      note: body.note ?? null,
+      created_by: 1,
+      created_at: new Date().toISOString(),
+    };
+    supplies.push(supply);
+    supplyItems.push(...items);
+
+    // Har bir qator uchun darhol KIRIM (brief: tasdiqlash alohida bosqich emas).
+    for (const item of items) {
+      let row = stock.find((s) => s.product_id === item.product_id && s.warehouse_id === warehouse.id);
+      if (!row) {
+        row = { id: nextId(stock), product_id: item.product_id, warehouse_id: warehouse.id, quantity: 0, updated_at: new Date().toISOString() };
+        stock.push(row);
+      }
+      row.quantity += item.quantity;
+      row.updated_at = new Date().toISOString();
+
+      movements.unshift({
+        id: nextId(movements),
+        product_id: item.product_id,
+        warehouse_id: warehouse.id,
+        type: 'KIRIM',
+        quantity: item.quantity,
+        unit_price: item.purchase_price,
+        reference_type: 'SUPPLY',
+        reference_id: supply.id,
+        note: `Faktura ${supply.invoice_number}`,
+        user_id: 1,
+        created_at: new Date().toISOString(),
+      });
+    }
+
+    return ok(hydrateSupply(supply, true), 201);
+  }),
+];
+
+/* ===== RET-06: filiallararo tovar ko'chirish ===== */
+
+const transferHandlers = [
+  http.get(`${BASE}/warehouse-transfers`, async ({ request }) => {
+    await delay(150);
+    const url = new URL(request.url);
+    let rows = warehouseTransfers;
+    const fromId = url.searchParams.get('fromWarehouseId');
+    if (fromId) rows = rows.filter((t) => t.from_warehouse_id === Number(fromId));
+    const toId = url.searchParams.get('toWarehouseId');
+    if (toId) rows = rows.filter((t) => t.to_warehouse_id === Number(toId));
+    const status = url.searchParams.get('status');
+    if (status) rows = rows.filter((t) => t.status === status);
+
+    const sorted = [...rows].sort((a, b) => b.sent_at.localeCompare(a.sent_at));
+    return list(sorted.map((t) => hydrateTransfer(t)), url);
+  }),
+
+  http.get(`${BASE}/warehouse-transfers/:id`, async ({ params }) => {
+    await delay(120);
+    const transfer = warehouseTransfers.find((t) => t.id === Number(params.id));
+    if (!transfer) return notFound(`/warehouse-transfers/${params.id}`, "Ko'chirish hujjati topilmadi");
+    return ok(hydrateTransfer(transfer, true));
+  }),
+
+  http.post(`${BASE}/warehouse-transfers`, async ({ request }) => {
+    await delay(300);
+    const body = (await request.json()) as {
+      from_warehouse_id?: number; to_warehouse_id?: number; note?: string;
+      items?: { product_id: number; quantity: number }[];
+    };
+    if (body.from_warehouse_id === body.to_warehouse_id) {
+      return fail(400, "Bir xil ombordan o'ziga ko'chirish mumkin emas", 'Bad Request', '/warehouse-transfers');
+    }
+    const from = warehouseOf(body.from_warehouse_id ?? 0);
+    const to = warehouseOf(body.to_warehouse_id ?? 0);
+    if (!from || !to) return notFound('/warehouse-transfers', 'Ombor topilmadi');
+    if (!body.items || body.items.length === 0) {
+      return fail(400, "Kamida bitta mahsulot qatori bo'lishi kerak", 'Bad Request', '/warehouse-transfers');
+    }
+
+    for (const item of body.items) {
+      const row = stock.find((s) => s.product_id === item.product_id && s.warehouse_id === from.id);
+      if ((row?.quantity ?? 0) < item.quantity) {
+        const product = products.find((p) => p.id === item.product_id);
+        return conflict('/warehouse-transfers', `Omborda yetarli qoldiq yo'q: ${product?.name ?? item.product_id}`);
+      }
+    }
+
+    const transferId = nextId(warehouseTransfers);
+    const transfer: WarehouseTransfer = {
+      id: transferId,
+      from_warehouse_id: from.id,
+      to_warehouse_id: to.id,
+      status: 'YUBORILDI',
+      sent_by: 1,
+      received_by: null,
+      sent_at: new Date().toISOString(),
+      received_at: null,
+      note: body.note ?? null,
+    };
+    warehouseTransfers.push(transfer);
+
+    for (const item of body.items) {
+      warehouseTransferItems.push({
+        id: nextId(warehouseTransferItems) + warehouseTransferItems.length,
+        transfer_id: transferId,
+        product_id: item.product_id,
+        quantity: item.quantity,
+        received_quantity: null,
+      });
+
+      const row = stock.find((s) => s.product_id === item.product_id && s.warehouse_id === from.id)!;
+      row.quantity -= item.quantity;
+      row.updated_at = new Date().toISOString();
+
+      movements.unshift({
+        id: nextId(movements),
+        product_id: item.product_id,
+        warehouse_id: from.id,
+        type: 'CHIQIM',
+        quantity: item.quantity,
+        unit_price: 0,
+        reference_type: 'TRANSFER',
+        reference_id: transferId,
+        note: `Ko'chirish #${transferId} -> ${to.name}`,
+        user_id: 1,
+        created_at: new Date().toISOString(),
+      });
+    }
+
+    return ok(hydrateTransfer(transfer, true), 201);
+  }),
+
+  http.patch(`${BASE}/warehouse-transfers/:id/receive`, async ({ request, params }) => {
+    await delay(250);
+    const transfer = warehouseTransfers.find((t) => t.id === Number(params.id));
+    if (!transfer) return notFound(`/warehouse-transfers/${params.id}/receive`, "Ko'chirish hujjati topilmadi");
+    if (transfer.status !== 'YUBORILDI') {
+      return conflict(`/warehouse-transfers/${params.id}/receive`, 'Bu hujjat allaqachon qabul qilingan yoki bekor qilingan');
+    }
+    const body = (await request.json()) as { items?: { product_id: number; received_quantity: number }[] };
+    const overrides = new Map((body.items ?? []).map((i) => [i.product_id, i.received_quantity]));
+
+    const items = warehouseTransferItems.filter((i) => i.transfer_id === transfer.id);
+    for (const item of items) {
+      const requested = overrides.has(item.product_id) ? overrides.get(item.product_id)! : item.quantity;
+      if (requested > item.quantity) {
+        return fail(
+          400,
+          `Qabul qilingan miqdor yuborilganidan ko'p bo'lishi mumkin emas (mahsulot ID ${item.product_id})`,
+          'Bad Request',
+          `/warehouse-transfers/${params.id}/receive`,
+        );
+      }
+      item.received_quantity = requested;
+
+      if (requested > 0) {
+        let row = stock.find((s) => s.product_id === item.product_id && s.warehouse_id === transfer.to_warehouse_id);
+        if (!row) {
+          row = { id: nextId(stock), product_id: item.product_id, warehouse_id: transfer.to_warehouse_id, quantity: 0, updated_at: new Date().toISOString() };
+          stock.push(row);
+        }
+        row.quantity += requested;
+        row.updated_at = new Date().toISOString();
+
+        movements.unshift({
+          id: nextId(movements),
+          product_id: item.product_id,
+          warehouse_id: transfer.to_warehouse_id,
+          type: 'KIRIM',
+          quantity: requested,
+          unit_price: 0,
+          reference_type: 'TRANSFER',
+          reference_id: transfer.id,
+          note: `Ko'chirish #${transfer.id} qabul qilindi`,
+          user_id: 1,
+          created_at: new Date().toISOString(),
+        });
+      }
+    }
+
+    transfer.status = 'QABUL_QILINDI';
+    transfer.received_by = 1;
+    transfer.received_at = new Date().toISOString();
+    return ok(hydrateTransfer(transfer, true));
+  }),
+
+  http.patch(`${BASE}/warehouse-transfers/:id/cancel`, async ({ params }) => {
+    await delay(200);
+    const transfer = warehouseTransfers.find((t) => t.id === Number(params.id));
+    if (!transfer) return notFound(`/warehouse-transfers/${params.id}/cancel`, "Ko'chirish hujjati topilmadi");
+    if (transfer.status !== 'YUBORILDI') {
+      return conflict(`/warehouse-transfers/${params.id}/cancel`, "Faqat yo'ldagi hujjatni bekor qilish mumkin");
+    }
+
+    const items = warehouseTransferItems.filter((i) => i.transfer_id === transfer.id);
+    for (const item of items) {
+      let row = stock.find((s) => s.product_id === item.product_id && s.warehouse_id === transfer.from_warehouse_id);
+      if (!row) {
+        row = { id: nextId(stock), product_id: item.product_id, warehouse_id: transfer.from_warehouse_id, quantity: 0, updated_at: new Date().toISOString() };
+        stock.push(row);
+      }
+      row.quantity += item.quantity;
+      row.updated_at = new Date().toISOString();
+
+      movements.unshift({
+        id: nextId(movements),
+        product_id: item.product_id,
+        warehouse_id: transfer.from_warehouse_id,
+        type: 'KIRIM',
+        quantity: item.quantity,
+        unit_price: 0,
+        reference_type: 'TRANSFER',
+        reference_id: transfer.id,
+        note: `Ko'chirish #${transfer.id} bekor qilindi`,
+        user_id: 1,
+        created_at: new Date().toISOString(),
+      });
+    }
+
+    transfer.status = 'BEKOR_QILINGAN';
+    return ok(hydrateTransfer(transfer, true));
   }),
 ];
 
@@ -687,7 +1207,12 @@ const customerHandlers = [
     const customer: Customer = {
       id: nextId(customers), full_name: body.full_name.trim(), type: body.type ?? 'JISMONIY',
       phone: body.phone ?? null, email: body.email ?? null, address: body.address ?? null,
-      inn: body.inn ?? null, debt: 0, order_count: 0, total_purchase: 0, last_order_at: null,
+      inn: body.inn ?? null, debt: 0,
+      // RET-02/RET-03 — mijoz narx toifasi va qarz limiti/muddati.
+      price_type: body.price_type ?? 'CHAKANA',
+      debt_limit: body.debt_limit ?? 0,
+      default_payment_days: body.default_payment_days ?? 15,
+      order_count: 0, total_purchase: 0, last_order_at: null,
       created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
     };
     customers.push(customer);
@@ -713,6 +1238,51 @@ const customerHandlers = [
     customers.splice(index, 1);
     return new HttpResponse(null, { status: 204 });
   }),
+
+  // RET-04 — umumiy to'lov, eng eski to'lanmagan buyurtmalarni FIFO tartibida yopadi.
+  http.post(`${BASE}/customers/:id/payments`, async ({ request, params }) => {
+    await delay(250);
+    const id = Number(params.id);
+    const customer = customers.find((c) => c.id === id);
+    if (!customer) return notFound(`/customers/${id}`, 'Mijoz topilmadi');
+
+    const body = (await request.json()) as { amount: number; method: 'NAQD' | 'PLASTIK' | 'OTKAZMA'; note?: string };
+    if (!body.amount || body.amount <= 0) {
+      return fail(400, "To'lov summasi noldan katta bo'lishi kerak", 'Bad Request', `/customers/${id}/payments`);
+    }
+
+    const openOrders = orders
+      .filter((o) => o.customer_id === id && o.status !== 'BEKOR_QILINGAN' && o.total_amount > o.paid_amount)
+      .sort((a, b) => a.created_at.localeCompare(b.created_at));
+    if (openOrders.length === 0) {
+      return conflict(`/customers/${id}/payments`, "Bu mijozning to'lanmagan buyurtmalari yo'q");
+    }
+
+    const totalDebt = openOrders.reduce((sum, o) => sum + (o.total_amount - o.paid_amount), 0);
+    if (body.amount > totalDebt) {
+      return conflict(`/customers/${id}/payments`, `To'lov umumiy qarzdan ko'p: umumiy qarz ${totalDebt}`);
+    }
+
+    let remaining = body.amount;
+    for (const order of openOrders) {
+      if (remaining <= 0) break;
+      const orderRemaining = order.total_amount - order.paid_amount;
+      const applied = Math.min(remaining, orderRemaining);
+      if (applied <= 0) continue;
+
+      payments.push({
+        id: nextId(payments), order_id: order.id, amount: applied, method: body.method,
+        type: 'TOLOV', user_id: 1, paid_at: new Date().toISOString(), note: body.note ?? null,
+      });
+      order.paid_amount += applied;
+      order.payment_status = paymentStatusOf(order.total_amount, order.paid_amount);
+      order.updated_at = new Date().toISOString();
+      remaining -= applied;
+    }
+
+    recalcCustomer(id);
+    return ok(customer, 201);
+  }),
 ];
 
 /* ===== Sotuvlar ===== */
@@ -734,6 +1304,18 @@ function paymentStatusOf(total: number, paid: number) {
 }
 
 const orderHandlers = [
+  // D3 (ACCEPTANCE.md, D-bo'lim izohi) -- STATIK yo'l `GET /orders/:id`dan
+  // OLDIN turishi SHART (MSW ham, Nest ham yo'llarni ro'yxatga olingan
+  // tartibda sinaydi) -- aks holda "delivery-candidates" :id parametriga
+  // tushib qolardi.
+  http.get(`${BASE}/orders/delivery-candidates`, async () => {
+    await delay(150);
+    const candidates = users
+      .filter((u) => u.is_active && (u.role === 'OMBORCHI' || u.role === 'ADMIN' || u.role === 'MENEJER'))
+      .map((u) => ({ id: u.id, full_name: u.full_name, role: u.role }));
+    return ok(candidates);
+  }),
+
   http.get(`${BASE}/orders/:id`, async ({ params }) => {
     await delay(180);
     const order = orders.find((o) => o.id === Number(params.id));
@@ -812,7 +1394,15 @@ const orderHandlers = [
       const price = item.unit_price ?? product.sale_price;
       const total = price * item.quantity;
       subtotal += total;
-      rows.push({ id: nextId(orderItems) + rows.length, order_id: orderId, product_id: product.id, quantity: item.quantity, unit_price: price, total_price: total });
+      // POS-04 (ACCEPTANCE.md, E-bo'lim) — backend bilan bir xil snapshot
+      // naqshi ("ichidan" standart rejim).
+      const vatPercent = product.vat_percent ?? 12;
+      const vatAmount = Math.round((total - total / (1 + vatPercent / 100)) * 100) / 100;
+      rows.push({
+        id: nextId(orderItems) + rows.length, order_id: orderId, product_id: product.id,
+        quantity: item.quantity, unit_price: price, total_price: total,
+        vat_percent: vatPercent, vat_amount: vatAmount,
+      });
     }
 
     const discount = Math.max(0, Math.min(body.discount ?? 0, subtotal));
@@ -836,6 +1426,11 @@ const orderHandlers = [
       created_at: createdAt,
       updated_at: createdAt,
       item_count: rows.length,
+      // POS-04/POS-05 — mock hech qachon haqiqiy fiskal operatorga
+      // ulanmaydi, shuning uchun doim SOZLANMAGAN (real backend NullAdapter
+      // bilan bir xil holat).
+      vat_total: Math.round(rows.reduce((sum, r) => sum + (r.vat_amount ?? 0), 0) * 100) / 100,
+      fiscal_status: 'SOZLANMAGAN',
     };
 
     orders.push(order);
@@ -855,7 +1450,10 @@ const orderHandlers = [
     }
 
     if (paid > 0 && body.payment) {
-      payments.push({ id: nextId(payments), order_id: orderId, amount: paid, method: body.payment.method, user_id: 1, paid_at: createdAt, note: null });
+      payments.push({
+        id: nextId(payments), order_id: orderId, amount: paid, method: body.payment.method,
+        type: 'TOLOV', user_id: 1, paid_at: createdAt, note: null,
+      });
     }
 
     recalcCustomer(customer.id);
@@ -890,6 +1488,19 @@ const orderHandlers = [
       }
     }
 
+    // RET-08 — naqd to'langan sotuv bekor qilinganda kassadan pul
+    // qaytarilishi kerak (`payments.type='QAYTARISH'`, MUSBAT summa).
+    if (status === 'BEKOR_QILINGAN' && order.paid_amount > 0) {
+      const lastPayment = payments.filter((p) => p.order_id === order.id && (p.type ?? 'TOLOV') === 'TOLOV').at(-1);
+      payments.push({
+        id: nextId(payments), order_id: order.id, amount: order.paid_amount,
+        method: lastPayment?.method ?? 'NAQD', type: 'QAYTARISH', user_id: 1,
+        paid_at: new Date().toISOString(), note: `${order.order_number} bekor qilingani uchun qaytarish`,
+      });
+      order.paid_amount = 0;
+      order.payment_status = paymentStatusOf(order.total_amount, 0);
+    }
+
     order.status = status;
     order.updated_at = new Date().toISOString();
     recalcCustomer(order.customer_id);
@@ -909,13 +1520,202 @@ const orderHandlers = [
       return conflict(`/orders/${order.id}/payments`, `To'lov qoldiqdan ko'p: qolgan summa ${remaining}`);
     }
 
-    payments.push({ id: nextId(payments), order_id: order.id, amount: body.amount, method: body.method, user_id: 1, paid_at: new Date().toISOString(), note: body.note ?? null });
+    payments.push({
+      id: nextId(payments), order_id: order.id, amount: body.amount, method: body.method,
+      type: 'TOLOV', user_id: 1, paid_at: new Date().toISOString(), note: body.note ?? null,
+    });
     order.paid_amount += body.amount;
     order.payment_status = paymentStatusOf(order.total_amount, order.paid_amount);
     order.updated_at = new Date().toISOString();
     recalcCustomer(order.customer_id);
 
     return ok(hydrateOrder(order, true), 201);
+  }),
+
+  // D3 -- buyurtmani yetkazishga tayinlash (ADMIN/MENEJER).
+  http.patch(`${BASE}/orders/:id/delivery`, async ({ request, params }) => {
+    await delay(220);
+    const order = orders.find((o) => o.id === Number(params.id));
+    if (!order) return notFound(`/orders/${params.id}`, 'Sotuv topilmadi');
+    if (order.status === 'BEKOR_QILINGAN') {
+      return conflict(`/orders/${order.id}/delivery`, "Bekor qilingan sotuvga yetkazuvchi tayinlab bo'lmaydi");
+    }
+
+    const body = (await request.json()) as { delivery_user_id?: number };
+    const deliveryUser = users.find((u) => u.id === body.delivery_user_id);
+    if (!deliveryUser) return notFound(`/orders/${order.id}/delivery`, 'Yetkazuvchi xodim topilmadi');
+    if (deliveryUser.role !== 'OMBORCHI' && deliveryUser.role !== 'ADMIN' && deliveryUser.role !== 'MENEJER') {
+      return fail(400, "Yetkazuvchi faqat OMBORCHI, ADMIN yoki MENEJER rolidagi xodim bo'lishi mumkin", 'Bad Request', `/orders/${order.id}/delivery`);
+    }
+
+    order.delivery_user_id = deliveryUser.id;
+    order.delivery_status = 'TAYINLANDI';
+    order.delivery_assigned_at = new Date().toISOString();
+    order.delivery_completed_at = null;
+    order.updated_at = new Date().toISOString();
+
+    return ok(hydrateOrder(order, true));
+  }),
+
+  // D3 -- yetkazuvchining o'zi "Yetkazildi" deb belgilaydi. OMBORCHI FAQAT
+  // o'ziga tayinlangan buyurtmani yakunlay oladi.
+  http.patch(`${BASE}/orders/:id/delivery/complete`, async ({ request, params }) => {
+    await delay(220);
+    const order = orders.find((o) => o.id === Number(params.id));
+    if (!order) return notFound(`/orders/${params.id}`, 'Sotuv topilmadi');
+    if (order.delivery_user_id == null) {
+      return conflict(`/orders/${order.id}/delivery/complete`, 'Bu sotuvga hali yetkazuvchi tayinlanmagan');
+    }
+
+    const actor = sessionUser(request);
+    if (actor?.role === 'OMBORCHI' && order.delivery_user_id !== actor.id) {
+      return fail(403, 'Bu sotuv sizga tayinlanmagan -- faqat tayinlangan yetkazuvchi yakunlay oladi', 'Forbidden', `/orders/${order.id}/delivery/complete`);
+    }
+    if (order.delivery_status === 'YETKAZILDI') {
+      return conflict(`/orders/${order.id}/delivery/complete`, 'Bu sotuv allaqachon yetkazilgan deb belgilangan');
+    }
+
+    order.delivery_status = 'YETKAZILDI';
+    order.delivery_completed_at = new Date().toISOString();
+    order.updated_at = new Date().toISOString();
+
+    return ok(hydrateOrder(order, true));
+  }),
+];
+
+/* ===== POS-03: kassa smenasi (X/Z hisobot) ===== */
+
+function hydrateCashShift(shift: CashShift): CashShift {
+  const warehouse = warehouses.find((w) => w.id === shift.warehouse_id);
+  const openedBy = users.find((u) => u.id === shift.opened_by);
+  const closedBy = shift.closed_by ? users.find((u) => u.id === shift.closed_by) : null;
+  return {
+    ...shift,
+    warehouse: warehouse ? { id: warehouse.id, name: warehouse.name } : undefined,
+    opened_by_user: openedBy ? { id: openedBy.id, full_name: openedBy.full_name } : undefined,
+    closed_by_user: closedBy ? { id: closedBy.id, full_name: closedBy.full_name } : null,
+  };
+}
+
+/** ACCEPTANCE.md POS-03 — starting_cash + Sigma(naqd TOLOV) - Sigma(naqd QAYTARISH). */
+function computeExpectedCash(shift: CashShift, until: string): number {
+  const relevant = payments.filter((p) => {
+    const order = orders.find((o) => o.id === p.order_id);
+    return order?.warehouse_id === shift.warehouse_id && p.method === 'NAQD'
+      && p.paid_at >= shift.opened_at && p.paid_at <= until;
+  });
+  const tolov = relevant.filter((p) => (p.type ?? 'TOLOV') === 'TOLOV').reduce((sum, p) => sum + p.amount, 0);
+  const qaytarish = relevant.filter((p) => p.type === 'QAYTARISH').reduce((sum, p) => sum + p.amount, 0);
+  return Math.round((shift.starting_cash + tolov - qaytarish) * 100) / 100;
+}
+
+const cashShiftHandlers = [
+  http.get(`${BASE}/cash-shifts/current`, async ({ request }) => {
+    await delay(150);
+    const warehouseId = Number(new URL(request.url).searchParams.get('warehouseId'));
+    const shift = cashShifts.find((s) => s.warehouse_id === warehouseId && s.status === 'OCHIQ');
+    if (!shift) return notFound('/cash-shifts/current', 'Bu omborda ochiq kassa smenasi topilmadi');
+    return ok({ ...hydrateCashShift(shift), expected_cash: computeExpectedCash(shift, new Date().toISOString()) });
+  }),
+
+  http.get(`${BASE}/cash-shifts`, async ({ request }) => {
+    await delay(150);
+    const rows = [...cashShifts].sort((a, b) => b.opened_at.localeCompare(a.opened_at)).map(hydrateCashShift);
+    return list(rows, new URL(request.url));
+  }),
+
+  http.post(`${BASE}/cash-shifts`, async ({ request }) => {
+    await delay(200);
+    const body = (await request.json()) as { warehouse_id: number; starting_cash?: number };
+    const existing = cashShifts.find((s) => s.warehouse_id === body.warehouse_id && s.status === 'OCHIQ');
+    if (existing) return conflict('/cash-shifts', 'Bu ombor uchun allaqachon ochiq kassa smenasi mavjud');
+    const actor = sessionUser(request);
+    const nowIso = new Date().toISOString();
+    const shift: CashShift = {
+      id: nextId(cashShifts),
+      warehouse_id: body.warehouse_id,
+      opened_by: actor?.id ?? 1,
+      opened_at: nowIso,
+      starting_cash: body.starting_cash ?? 0,
+      closed_by: null,
+      closed_at: null,
+      expected_cash: null,
+      actual_cash: null,
+      difference: null,
+      status: 'OCHIQ',
+      is_forced: false,
+    };
+    cashShifts.push(shift);
+    return ok(hydrateCashShift(shift), 201);
+  }),
+
+  http.patch(`${BASE}/cash-shifts/:id/close`, async ({ request, params }) => {
+    await delay(200);
+    const shift = cashShifts.find((s) => s.id === Number(params.id));
+    if (!shift) return notFound(`/cash-shifts/${params.id}/close`, 'Kassa smenasi topilmadi');
+    if (shift.status === 'YOPIQ') return conflict(`/cash-shifts/${params.id}/close`, "Bu kassa smenasi allaqachon yopilgan — natija o'zgartirilmaydi");
+    const { actual_cash } = (await request.json()) as { actual_cash: number };
+    const actor = sessionUser(request);
+    const nowIso = new Date().toISOString();
+    shift.expected_cash = computeExpectedCash(shift, nowIso);
+    shift.actual_cash = actual_cash;
+    shift.difference = Math.round((actual_cash - shift.expected_cash) * 100) / 100;
+    shift.status = 'YOPIQ';
+    shift.closed_by = actor?.id ?? 1;
+    shift.closed_at = nowIso;
+    return ok(hydrateCashShift(shift));
+  }),
+
+  http.post(`${BASE}/cash-shifts/:id/force-close`, async ({ request, params }) => {
+    await delay(200);
+    const shift = cashShifts.find((s) => s.id === Number(params.id));
+    if (!shift) return notFound(`/cash-shifts/${params.id}/force-close`, 'Kassa smenasi topilmadi');
+    if (shift.status === 'YOPIQ') return conflict(`/cash-shifts/${params.id}/force-close`, "Bu kassa smenasi allaqachon yopilgan — natija o'zgartirilmaydi");
+    const actor = sessionUser(request);
+    const nowIso = new Date().toISOString();
+    shift.expected_cash = computeExpectedCash(shift, nowIso);
+    shift.actual_cash = null;
+    shift.difference = null;
+    shift.is_forced = true;
+    shift.status = 'YOPIQ';
+    shift.closed_by = actor?.id ?? 1;
+    shift.closed_at = nowIso;
+    return ok(hydrateCashShift(shift));
+  }),
+];
+
+/* ===== POS-05 (E2) / E1: fiskal holat + 48 soatlik offlayn-urinish oynasi ===== */
+
+const FISCAL_OFFLINE_WINDOW_HOURS = 48;
+
+const fiscalHandlers = [
+  http.get(`${BASE}/fiscal/offline-warnings`, async () => {
+    await delay(150);
+    const threshold = Date.now() - FISCAL_OFFLINE_WINDOW_HOURS * 60 * 60 * 1000;
+    const rows = orders
+      .filter((o) => o.fiscal_status !== 'MUVAFFAQIYATLI' && new Date(o.created_at).getTime() < threshold)
+      .map((o) => ({
+        id: o.id, order_number: o.order_number, fiscal_status: o.fiscal_status ?? 'SOZLANMAGAN',
+        fiscal_retry_count: 0, total_amount: o.total_amount, created_at: o.created_at,
+      }));
+    return ok({ offline_window_hours: FISCAL_OFFLINE_WINDOW_HOURS, orders: rows });
+  }),
+
+  http.get(`${BASE}/fiscal/orders/:id`, async ({ params }) => {
+    await delay(150);
+    const order = orders.find((o) => o.id === Number(params.id));
+    if (!order) return notFound(`/fiscal/orders/${params.id}`, 'Sotuv topilmadi');
+    return ok({ order_id: order.id, fiscal_status: order.fiscal_status ?? 'SOZLANMAGAN', receipts: [] });
+  }),
+
+  // Mock hech qachon haqiqiy fiskal operatorga ulanmaydi (real backenddagi
+  // NullFiscalAdapter bilan BIR XIL qoida) — qayta urinish ham doim
+  // SOZLANMAGAN'da qoladi, soxta muvaffaqiyat hech qachon qaytarilmaydi.
+  http.post(`${BASE}/fiscal/orders/:id/retry`, async ({ params }) => {
+    await delay(200);
+    const order = orders.find((o) => o.id === Number(params.id));
+    if (!order) return notFound(`/fiscal/orders/${params.id}/retry`, 'Sotuv topilmadi');
+    return ok({ fiscal_status: order.fiscal_status ?? 'SOZLANMAGAN' });
   }),
 ];
 
@@ -1020,6 +1820,22 @@ const reportHandlers = [
     const scopeIds = new Set(scope.map((o) => o.id));
     const items = orderItems.filter((i) => scopeIds.has(i.order_id));
 
+    // RET-08 — naqd oqimi: shu davr/ombordagi BARCHA buyurtmalarga tegishli
+    // to'lovlar (bekor qilinganlar ham — ularning TOLOV+QAYTARISH jufti
+    // bir-birini yopadi), sana filtri `payments.paid_at`ga qo'llanadi.
+    const warehouseByOrderId = new Map(orders.map((o) => [o.id, o.warehouse_id]));
+    let cashFlowPayments = payments.filter((p) => {
+      const orderWarehouseId = warehouseByOrderId.get(p.order_id);
+      if (warehouseId && orderWarehouseId !== Number(warehouseId)) return false;
+      return true;
+    });
+    if (from) cashFlowPayments = cashFlowPayments.filter((p) => p.paid_at >= from);
+    if (to) cashFlowPayments = cashFlowPayments.filter((p) => p.paid_at <= `${to}T23:59:59.999Z`);
+    const netCashFlow = cashFlowPayments.reduce(
+      (sum, p) => sum + ((p.type ?? 'TOLOV') === 'TOLOV' ? p.amount : -p.amount),
+      0,
+    );
+
     const revenue = scope.reduce((s, o) => s + o.total_amount, 0);
     const cost = items.reduce((s, i) => {
       const product = products.find((p) => p.id === i.product_id);
@@ -1063,6 +1879,7 @@ const reportHandlers = [
       average_check: scope.length ? Math.round(revenue / scope.length) : 0,
       net_profit: revenue - cost,
       net_profit_delta: 18.2,
+      net_cash_flow: netCashFlow,
       monthly: [...months.entries()]
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([month, v]) => ({ month, revenue: v.revenue, profit: v.revenue - v.cost })),
@@ -1082,13 +1899,38 @@ const reportHandlers = [
   }),
 ];
 
+/**
+ * DE-FIX band 1 (POS-02) — `GET /config/receipt`. Mock rejimda do'kon
+ * haqiqiy ro'yxatdan o'tmagani uchun rekvizitlar "sozlanmagan" holatda
+ * qoladi (backenddagi bo'sh `.env` bilan BIR XIL xatti-harakat — soxta
+ * STIR/raqam hech qachon ko'rsatilmaydi).
+ */
+const shopConfigHandlers = [
+  http.get(`${BASE}/config/receipt`, async () => {
+    await delay(100);
+    return ok({
+      legal_name: 'BINOKOR',
+      inn: null,
+      address: null,
+      phone: null,
+      fiscal_module_number: null,
+    });
+  }),
+];
+
 export const handlers = [
   ...authHandlers,
   ...referenceHandlers,
   ...userHandlers,
+  ...auditLogHandlers,
   ...productHandlers,
   ...stockHandlers,
+  ...supplyHandlers,
+  ...transferHandlers,
   ...customerHandlers,
   ...orderHandlers,
+  ...cashShiftHandlers,
+  ...fiscalHandlers,
   ...reportHandlers,
+  ...shopConfigHandlers,
 ];

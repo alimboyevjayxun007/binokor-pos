@@ -12,17 +12,39 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ArrowDownToLine, ArrowUpFromLine, Camera, LogOut, RefreshCw } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, Camera, Download, LogOut, RefreshCw } from 'lucide-react';
 import {
   Avatar, Badge, Breadcrumb, Button, Card, CardBody, CardHeader, Field, Input,
   LoadingBlock, PageHeader, Select, Switch, Tabs, toast,
 } from '@/shared/ui';
 import type { TabItem } from '@/shared/ui';
-import { API_BASE_URL, apiErrorMessage, getList, patchItem } from '@/shared/lib/api';
+import { API_BASE_URL, IS_MOCK_MODE, apiErrorMessage, getItem, getList, patchItem } from '@/shared/lib/api';
+import { csvFileName, downloadCsv, type CsvColumn } from '@/shared/lib/csv';
 import { formatDate, formatDateTime, formatNumber, formatRelative } from '@/shared/lib/format';
 import { MOVEMENT_TYPE_LABEL, USER_ROLE_LABEL } from '@/shared/types/domain';
 import type { MovementType, Order, StockMovement, User } from '@/shared/types/domain';
 import { useAuth } from '@/features/auth/auth.store';
+
+/**
+ * O'RQ-547 — xodim o'z shaxsiy ma'lumotlarini eksport qiladi.
+ * `password_hash` backend javobida HECH QACHON kelmaydi (`auth.service.ts`
+ * `exportMyData`) — shu sababli bu yerda CSV ustunlari orasida ham yo'q.
+ */
+interface MyDataExport {
+  full_name: string;
+  email: string;
+  phone: string | null;
+  role: User['role'];
+  created_at: string;
+}
+
+const MY_DATA_CSV: CsvColumn<MyDataExport>[] = [
+  { header: 'F.I.Sh.', value: (d) => d.full_name },
+  { header: 'Email', value: (d) => d.email },
+  { header: 'Telefon', value: (d) => d.phone ?? '' },
+  { header: 'Rol', value: (d) => USER_ROLE_LABEL[d.role] },
+  { header: "Ro'yxatdan o'tgan sana", value: (d) => formatDate(d.created_at) },
+];
 
 const PHONE_REGEX = /^\+998\d{9}$/;
 
@@ -158,6 +180,17 @@ export default function ProfilePage() {
     onError: (err) => {
       toast.error(apiErrorMessage(err));
     },
+  });
+
+  // O'RQ-547 — xuddi `changePasswordMutation` kabi, `if (!user) return null`
+  // dan OLDIN bo'lishi SHART (Rules of Hooks).
+  const exportMutation = useMutation({
+    mutationFn: () => getItem<MyDataExport>('/auth/me/export'),
+    onSuccess: (data) => {
+      downloadCsv(csvFileName('mening-malumotlarim'), [data], MY_DATA_CSV);
+      toast.success("Ma'lumotlaringiz yuklab olindi");
+    },
+    onError: (err) => toast.error(apiErrorMessage(err)),
   });
 
   if (!user) return null;
@@ -410,7 +443,7 @@ export default function ProfilePage() {
                 <CardBody className="col gap-3">
                   <p className="t-caption muted">Sozlamalar hozircha saqlanmaydi — keyingi versiyada</p>
                   <SystemRow label="Versiya" value="v0.2.0 (frontend)" />
-                  <SystemRow label="Muhit" value="Mock API (2-bosqich)" />
+                  <SystemRow label="Muhit" value={IS_MOCK_MODE ? 'Mock API (demo rejim)' : 'Real API (ishlab chiqarish)'} />
                   <SystemRow label="API manzili" value={API_BASE_URL} />
                   <SystemRow label="Brauzer" value={browserName} />
                 </CardBody>
@@ -455,6 +488,18 @@ export default function ProfilePage() {
                 <span className="t-body-strong tabular-nums">
                   {ordersQuery.isLoading || totalOrders === undefined ? '—' : `${formatNumber(totalOrders)} ta`}
                 </span>
+              </div>
+              <div style={{ borderTop: '1px solid var(--border)', paddingTop: 'var(--sp-3)' }}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  block
+                  icon={<Download size={16} />}
+                  loading={exportMutation.isPending}
+                  onClick={() => exportMutation.mutate()}
+                >
+                  Mening ma'lumotlarimni yuklab olish
+                </Button>
               </div>
             </CardBody>
           </Card>

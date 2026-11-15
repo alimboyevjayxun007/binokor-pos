@@ -1,0 +1,152 @@
+/**
+ * POS-02 (ACCEPTANCE.md, E-bo'lim) — termal chek printeri shabloni.
+ *
+ * Ekranda HECH QACHON ko'rinmaydi (`receipt-print` klassi — `shell.css`dagi
+ * `@media print` qoidasi orqali faqat chop etishda ko'rsatiladi, boshqa
+ * barcha UI shu rejimda `display:none`). 58mm/80mm o'lchamlar
+ * `OrderDetailPage.tsx`dagi ikki tugma orqali tanlanadi — `document.body`ga
+ * qo'yilgan `data-receipt-width` atributi CSSda kengligini belgilaydi
+ * (React holat/qayta render kechikishisiz, `window.print()` chaqirilishidan
+ * OLDIN sinxron ravishda).
+ */
+import { formatDateTime, formatMoney, formatQuantity } from '@/shared/lib/format';
+import { PAYMENT_METHOD_LABEL } from '@/shared/types/domain';
+import type { Order } from '@/shared/types/domain';
+import { useReceiptConfig } from './receipt-config.api';
+
+export interface ReceiptFiscalInfo {
+  fiscal_sign: string | null;
+  qr_url: string | null;
+  receipt_number: string | null;
+}
+
+interface ReceiptPrintProps {
+  order: Order;
+  /** `useFiscalStatus`dan kelgan eng so'nggi urinish — `MUVAFFAQIYATLI` bo'lmasa `undefined`/`null` bo'lishi mumkin. */
+  fiscalReceipt?: ReceiptFiscalInfo | null;
+}
+
+export function ReceiptPrint({ order, fiscalReceipt }: ReceiptPrintProps) {
+  const remaining = Math.max(0, order.total_amount - order.paid_amount);
+  const isFiscalConfirmed = order.fiscal_status === 'MUVAFFAQIYATLI' && Boolean(fiscalReceipt?.qr_url);
+
+  // DE-FIX band 1 (POS-02, soha mutaxassisi qabul auditi) — do'kon
+  // STIR/INN, rasmiy nomi, manzil, telefon va kassa/fiskal modul raqami
+  // ENDI `.env` orqali sozlanadigan `GET /config/receipt`dan keladi (ilgari
+  // faqat "BINOKOR" degan qattiq kodlangan nom bor edi). So'ralgan paytda
+  // hali javob kelmagan bo'lsa ("—") ko'rsatiladi — chop etish tugmasi
+  // bosilguncha odatda allaqachon keladi (`staleTime` 10 daqiqa).
+  const receiptConfigQuery = useReceiptConfig();
+  const shopConfig = receiptConfigQuery.data;
+
+  return (
+    <div className="receipt-print" aria-hidden>
+      <div className="receipt-print__center receipt-print__strong">{shopConfig?.legal_name ?? 'BINOKOR'}</div>
+      <div className="receipt-print__center">Qurilish mollari savdosi</div>
+      {/* DE-FIX band 1 — qonuniy rekvizitlar: STIR/INN, manzil, telefon,
+          kassa/fiskal modul raqami. Sozlanmagan bo'lsa "—" ko'rsatiladi —
+          SOXTA raqam hech qachon chiqarilmaydi (BRIEF.md 6-qoida). */}
+      <div className="receipt-print__center receipt-print__small">STIR: {shopConfig?.inn ?? '—'}</div>
+      {shopConfig?.address ? (
+        <div className="receipt-print__center receipt-print__small">{shopConfig.address}</div>
+      ) : null}
+      {shopConfig?.phone ? (
+        <div className="receipt-print__center receipt-print__small">Tel: {shopConfig.phone}</div>
+      ) : null}
+      <div className="receipt-print__row">
+        <span>Kassa/fiskal modul №</span>
+        <span>{shopConfig?.fiscal_module_number ?? 'sozlanmagan'}</span>
+      </div>
+      <div className="receipt-print__hr" />
+
+      <div className="receipt-print__row">
+        <span>Chek №</span>
+        <span>{order.order_number}</span>
+      </div>
+      <div className="receipt-print__row">
+        <span>Sana</span>
+        <span>{formatDateTime(order.created_at)}</span>
+      </div>
+      <div className="receipt-print__row">
+        <span>Kassir</span>
+        <span>{order.user?.full_name ?? '—'}</span>
+      </div>
+      <div className="receipt-print__hr" />
+
+      {(order.items ?? []).map((item) => (
+        <div key={item.id} className="receipt-print__item">
+          <div>{item.product?.name ?? '—'}</div>
+          <div className="receipt-print__row">
+            {/* DE-FIX band 1 — qator darajasida QQS stavkasi (ilgari faqat
+                sotuv darajasidagi umumiy summa ko'rsatilardi). */}
+            <span>
+              {formatQuantity(item.quantity, item.unit?.short_name ?? item.product?.unit?.short_name)} × {formatMoney(item.unit_price)}
+              {' · QQS '}{item.vat_percent ?? 0}%
+            </span>
+            <span>{formatMoney(item.total_price)}</span>
+          </div>
+          {/* DE-FIX band 1 — mahsulot MXIK kodi va shtrix-kodi, faqat
+              to'ldirilgan bo'lsa (soxta/bo'sh qiymat ko'rsatilmaydi). */}
+          {item.product?.mxik_code || item.product?.barcode ? (
+            <div className="receipt-print__small">
+              {item.product?.mxik_code ? `MXIK: ${item.product.mxik_code}` : null}
+              {item.product?.mxik_code && item.product?.barcode ? ' · ' : null}
+              {item.product?.barcode ? `Shtrix-kod: ${item.product.barcode}` : null}
+            </div>
+          ) : null}
+        </div>
+      ))}
+      <div className="receipt-print__hr" />
+
+      <div className="receipt-print__row">
+        <span>Oraliq summa</span>
+        <span>{formatMoney(order.subtotal)}</span>
+      </div>
+      {order.discount > 0 ? (
+        <div className="receipt-print__row">
+          <span>Chegirma</span>
+          <span>-{formatMoney(order.discount)}</span>
+        </div>
+      ) : null}
+      {/* POS-04 — soliq hisoboti uchun QQS summasi majburiy ko'rsatiladi. */}
+      <div className="receipt-print__row">
+        <span>Shu jumladan QQS</span>
+        <span>{formatMoney(order.vat_total ?? 0)}</span>
+      </div>
+      <div className="receipt-print__row receipt-print__strong">
+        <span>JAMI</span>
+        <span>{formatMoney(order.total_amount)}</span>
+      </div>
+
+      <div className="receipt-print__hr" />
+      {(order.payments ?? []).map((p) => (
+        <div key={p.id} className="receipt-print__row">
+          <span>{p.type === 'QAYTARISH' ? 'Qaytarildi' : "To'lov"} ({PAYMENT_METHOD_LABEL[p.method]})</span>
+          <span>{formatMoney(p.amount)}</span>
+        </div>
+      ))}
+      {remaining > 0 ? (
+        <div className="receipt-print__row receipt-print__strong">
+          <span>Qarz qoldig'i</span>
+          <span>{formatMoney(remaining)}</span>
+        </div>
+      ) : null}
+
+      <div className="receipt-print__hr" />
+      <div className="receipt-print__center receipt-print__qr">
+        {isFiscalConfirmed ? (
+          <>
+            <div>Fiskal chek: {fiscalReceipt?.receipt_number ?? '—'}</div>
+            <div className="receipt-print__small">{fiscalReceipt?.qr_url}</div>
+          </>
+        ) : (
+          // BRIEF.md 6-qoida / ACCEPTANCE.md POS-02 — soxta/bo'sh QR HECH
+          // QACHON chiqarilmaydi: operator ulanmagan/urinmoqda/rad etgan
+          // holatda ANIQ matn ko'rsatiladi.
+          <div className="receipt-print__strong">FISKAL CHEK EMAS — norasmiy nusxa</div>
+        )}
+      </div>
+      <div className="receipt-print__center receipt-print__small">Xaridingiz uchun rahmat!</div>
+    </div>
+  );
+}

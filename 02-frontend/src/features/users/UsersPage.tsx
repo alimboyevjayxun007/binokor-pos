@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { CheckCircle2, Clock, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import {
@@ -24,6 +24,19 @@ const ROLE_BADGE: Record<UserRole, string> = {
   OMBORCHI: 'badge--qisman',
   SOTUVCHI: 'badge--yetkazilgan',
 };
+
+/**
+ * SEC-01 amaliy qism (ACCEPTANCE.md): prod rejimida yangi ro'yxatdan o'tgan
+ * xodim `is_active=false` bilan yaratiladi va ADMIN tasdiqlashini kutadi.
+ * Holat filtri shu hisoblarni ADMIN uchun ko'zga tashlanadigan qiladi —
+ * aks holda faqat API ni qo'lda chaqirganda ko'rinardi.
+ */
+const STATUS_FILTERS = [
+  { value: '', label: 'Hammasi' },
+  { value: 'true', label: 'Faol' },
+  { value: 'false', label: 'Kutayotgan (nofaol)' },
+] as const;
+type StatusFilter = (typeof STATUS_FILTERS)[number]['value'];
 
 function buildUserSchema(isCreate: boolean) {
   return z
@@ -57,6 +70,7 @@ export default function UsersPage() {
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<UserRole | ''>('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<User | null>(null);
@@ -72,6 +86,7 @@ export default function UsersPage() {
 
   const listParams: ListParams = {
     page, limit: 10, search: search || undefined, role: roleFilter || undefined,
+    isActive: statusFilter === '' ? undefined : statusFilter,
   };
 
   const { data, isLoading, isError, refetch } = useQuery({
@@ -79,9 +94,29 @@ export default function UsersPage() {
     queryFn: () => getList<User>('/users', listParams),
   });
 
+  // Sahifa yuqorisidagi ogohlantirish uchun — joriy filtrlardan mustaqil,
+  // tizimdagi BARCHA kutayotgan hisoblar soni (limit:1, faqat meta.total kerak).
+  const { data: pendingData } = useQuery({
+    queryKey: qk.users.list({ page: 1, limit: 1, isActive: 'false' }),
+    queryFn: () => getList<User>('/users', { page: 1, limit: 1, isActive: 'false' }),
+  });
+  const pendingCount = pendingData?.meta.total ?? 0;
+
+  // UX-FIX (2026-11-14) — "N tasi faol" ilgari FAQAT joriy sahifadagi 10
+  // qatordan (`rows.filter(...)`) hisoblanardi, lekin yonidagi "Jami N ta
+  // foydalanuvchi" `meta.total` — GLOBAL son edi. Natijada masalan "Jami 64
+  // ta foydalanuvchi · 10 tasi faol" ko'rsatilardi, garchi bazada 63/64
+  // faol bo'lsa ham — ADMIN ni chalg'itardi. Endi `pendingCount` bilan BIR
+  // XIL naqsh: alohida `isActive:'true'`, `limit:1` so'rovi, `meta.total`
+  // dan global son olinadi.
+  const { data: activeData } = useQuery({
+    queryKey: qk.users.list({ page: 1, limit: 1, isActive: 'true' }),
+    queryFn: () => getList<User>('/users', { page: 1, limit: 1, isActive: 'true' }),
+  });
+  const faolSoni = activeData?.meta.total ?? 0;
+
   const rows = data?.data ?? [];
   const meta = data?.meta;
-  const faolSoni = rows.filter((u) => u.is_active).length;
 
   const schema = useMemo(() => buildUserSchema(!editing), [editing]);
   const form = useForm<UserFormValues>({ resolver: zodResolver(schema), defaultValues: EMPTY_FORM });
@@ -159,6 +194,18 @@ export default function UsersPage() {
     },
   });
 
+  // SEC-01 amaliy qism: ADMIN kutayotgan hisobni bir bosishda faollashtiradi
+  // — mavjud `PATCH /users/:id {is_active:true}` endpointi orqali, modal
+  // ochmasdan (faqat shu bitta maydon o'zgaradi).
+  const activateMutation = useMutation({
+    mutationFn: (id: number) => patchItem<User>(`/users/${id}`, { is_active: true }),
+    onSuccess: () => {
+      invalidate();
+      toast.success('Hisob faollashtirildi');
+    },
+    onError: (err) => toast.error(apiErrorMessage(err)),
+  });
+
   const onSubmit = form.handleSubmit((values) => {
     if (editing) updateMutation.mutate(values);
     else createMutation.mutate(values);
@@ -180,19 +227,51 @@ export default function UsersPage() {
         }
       />
 
+      {pendingCount > 0 ? (
+        <div
+          className="flex items-center gap-3 rounded-lg px-4 py-3"
+          style={{ background: 'var(--warning-50)', border: '1px solid var(--accent-600)' }}
+          role="status"
+        >
+          <Clock size={18} style={{ color: 'var(--accent-700)', flexShrink: 0 }} />
+          <span className="flex-1">
+            <strong>{pendingCount}</strong> ta hisob tasdiqlashni kutmoqda — yangi ro'yxatdan o'tgan xodimlar
+            tizimga kira olmaydi, administrator faollashtirishi kerak.
+          </span>
+          <button
+            type="button"
+            className="btn btn--secondary btn--sm"
+            onClick={() => { setStatusFilter('false'); setPage(1); }}
+          >
+            <span>Kutayotganlarni ko'rish</span>
+          </button>
+        </div>
+      ) : null}
+
       <div className="flex flex-col gap-5">
         <TableToolbar
           filters={
-            <div className="w-[190px]">
-              <Select
-                value={roleFilter}
-                onChange={(e) => { setRoleFilter(e.target.value as UserRole | ''); setPage(1); }}
-                aria-label="Rol bo'yicha filtr"
-              >
-                <option value="">Barcha rollar</option>
-                {USER_ROLES.map((role) => <option key={role} value={role}>{USER_ROLE_LABEL[role]}</option>)}
-              </Select>
-            </div>
+            <>
+              <div className="w-[190px]">
+                <Select
+                  value={roleFilter}
+                  onChange={(e) => { setRoleFilter(e.target.value as UserRole | ''); setPage(1); }}
+                  aria-label="Rol bo'yicha filtr"
+                >
+                  <option value="">Barcha rollar</option>
+                  {USER_ROLES.map((role) => <option key={role} value={role}>{USER_ROLE_LABEL[role]}</option>)}
+                </Select>
+              </div>
+              <div className="w-[200px]">
+                <Select
+                  value={statusFilter}
+                  onChange={(e) => { setStatusFilter(e.target.value as StatusFilter); setPage(1); }}
+                  aria-label="Holat bo'yicha filtr"
+                >
+                  {STATUS_FILTERS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+                </Select>
+              </div>
+            </>
           }
         >
           <div className="relative w-[280px]">
@@ -268,12 +347,24 @@ export default function UsersPage() {
                           {user.is_active ? (
                             <Badge className="badge--yetkazilgan">Faol</Badge>
                           ) : (
-                            <Badge className="badge--bekor">Bloklangan</Badge>
+                            <Badge className="badge--qisman">Kutmoqda</Badge>
                           )}
                         </td>
                         <td>{formatDate(user.created_at)}</td>
                         <td>
                           <RowActions>
+                            {!user.is_active ? (
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                aria-label="Faollashtirish"
+                                title="Hisobni faollashtirish"
+                                onClick={() => activateMutation.mutate(user.id)}
+                                disabled={activateMutation.isPending}
+                              >
+                                <CheckCircle2 size={16} />
+                              </button>
+                            ) : null}
                             <button type="button" className="icon-btn" aria-label="Tahrirlash" onClick={() => openEdit(user)}>
                               <Pencil size={16} />
                             </button>

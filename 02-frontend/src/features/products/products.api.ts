@@ -29,6 +29,15 @@ export interface ProductPayload {
   min_stock: number;
   description: string | null;
   is_active: boolean;
+  /** POS-04 — 17 raqamli MXIK/IKPU kodi. `null` — "to'ldirilmagan". */
+  mxik_code: string | null;
+  package_code: string | null;
+  /** POS-04 — QQS stavkasi (%). `0` — QQSsiz ("ozod") tovar. */
+  vat_percent: number;
+  /** POS-04 — `true` (standart): narx QQS bilan (ichidan). */
+  price_includes_vat: boolean;
+  /** POS-01 — tashqi shtrix-kod (EAN-8/13, UPC). `null` — hali kiritilmagan. */
+  barcode: string | null;
 }
 
 /* ===== Ro'yxat va bitta mahsulot ===== */
@@ -56,6 +65,20 @@ export function useLowStockCount() {
     queryKey: qk.products.lowStock(),
     queryFn: () => getList<Product>('/products/low-stock'),
     select: (res) => res.meta.total,
+  });
+}
+
+/**
+ * Topbar "Bildirishnomalar" paneli uchun — kritik qoldiqdagi bir nechta
+ * mahsulot (haqiqiy `/products/low-stock` endpointidan, hech qanday qattiq
+ * kodlangan ma'lumot yo'q). Har bir xodim ko'ra oladigan endpoint (BASELINE
+ * 5.1-bo'lim), shuning uchun rol cheklovi kerak emas.
+ */
+export function useLowStockProducts(limit = 5) {
+  return useQuery({
+    queryKey: qk.products.lowStockList(limit),
+    queryFn: () => getList<Product>('/products/low-stock', { limit }),
+    staleTime: 60_000,
   });
 }
 

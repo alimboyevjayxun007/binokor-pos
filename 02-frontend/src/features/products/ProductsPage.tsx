@@ -16,9 +16,11 @@ import {
 import { apiErrorMessage } from '@/shared/lib/api';
 import type { ListParams } from '@/shared/lib/api';
 import { formatMoney } from '@/shared/lib/format';
+import { isValidMxikCode } from '@/shared/lib/mxik';
 import { csvFileName, downloadCsv, type CsvColumn } from '@/shared/lib/csv';
 import { STOCK_LEVEL_LABEL } from '@/shared/types/domain';
 import type { Product } from '@/shared/types/domain';
+import { isManager, useAuth } from '@/features/auth/auth.store';
 import {
   useCategories, useCreateProduct, useDeleteProduct, useLowStockCount,
   useProducts, useSuppliers, useUnits, useUpdateProduct,
@@ -43,6 +45,16 @@ const productSchema = z
     min_stock: z.number().min(0, "Minimal qoldiq manfiy bo'lishi mumkin emas"),
     description: z.string(),
     is_active: z.boolean(),
+    // POS-04 (ACCEPTANCE.md, E-bo'lim) — MXIK/IKPU kodi majburiy EMAS, lekin
+    // kiritilsa aniq 17 raqam bo'lishi SHART (bo'sh satr ham qabul qilinadi
+    // — "to'ldirilmagan" holati).
+    mxik_code: z.string().trim().refine(isValidMxikCode, "MXIK kodi aniq 17 raqamdan iborat bo'lishi kerak"),
+    package_code: z.string().trim().max(10, "O'ram kodi 10 belgidan oshmasligi kerak"),
+    vat_percent: z.number().min(0, "QQS stavkasi manfiy bo'lishi mumkin emas").max(100, "QQS stavkasi 100% dan oshmasligi kerak"),
+    price_includes_vat: z.boolean(),
+    // POS-01 (ACCEPTANCE.md, E-bo'lim) — shtrix-kod majburiy EMAS (bo'sh
+    // satr ham qabul qilinadi, "hali kiritilmagan" holati).
+    barcode: z.string().trim().max(64, "Shtrix-kod 64 belgidan oshmasligi kerak"),
   })
   .refine((data) => data.sale_price >= data.purchase_price, {
     message: 'Sotuv narxi kelish narxidan past',
@@ -62,26 +74,48 @@ const EMPTY_FORM: ProductFormValues = {
   min_stock: 0,
   description: '',
   is_active: true,
+  mxik_code: '',
+  package_code: '',
+  // POS-04 — standart QQS stavkasi (backend `TAX_DEFAULT_VAT_PERCENT`, hozir 12%)
+  // — forma qiymati bilan bir xil, mos kelmasa xodim o'zi o'zgartiradi.
+  vat_percent: 12,
+  price_includes_vat: true,
+  barcode: '',
 };
 
 const PAGE_SIZE = 10;
 
-/** Mahsulotlar jadvalining CSV ustunlari. */
-const PRODUCT_CSV: CsvColumn<Product>[] = [
-  { header: 'SKU', value: (p) => p.sku },
-  { header: 'Mahsulot', value: (p) => p.name },
-  { header: 'Kategoriya', value: (p) => p.category?.name },
-  { header: 'Yetkazib beruvchi', value: (p) => p.supplier?.name },
-  { header: "O'lchov birligi", value: (p) => p.unit?.short_name },
-  { header: 'Kelish narxi', value: (p) => p.purchase_price },
-  { header: 'Sotuv narxi', value: (p) => p.sale_price },
-  { header: 'Qoldiq', value: (p) => p.total_stock ?? 0 },
-  { header: 'Minimal qoldiq', value: (p) => p.min_stock },
-  { header: 'Holat', value: (p) => (p.is_active ? 'Faol' : 'Nofaol') },
-];
+/**
+ * Mahsulotlar jadvalining CSV ustunlari.
+ *
+ * SEC-05/SEC-02 — "Kelish narxi" (tannarx) faqat ADMIN/MENEJER eksportida
+ * bo'ladi; OMBORCHI/SOTUVCHI qisqa (narxsiz) versiyani oladi. Backend ham
+ * bu rollar uchun `purchase_price` maydonini butunlay olib tashlaydi —
+ * shuning uchun `includePurchasePrice=false` bo'lsa ustunni qo'shmaymiz.
+ */
+export function buildProductCsv(includePurchasePrice: boolean): CsvColumn<Product>[] {
+  return [
+    { header: 'SKU', value: (p) => p.sku },
+    { header: 'Mahsulot', value: (p) => p.name },
+    { header: 'Kategoriya', value: (p) => p.category?.name },
+    { header: 'Yetkazib beruvchi', value: (p) => p.supplier?.name },
+    { header: "O'lchov birligi", value: (p) => p.unit?.short_name },
+    ...(includePurchasePrice
+      ? [{ header: 'Kelish narxi', value: (p: Product) => p.purchase_price } as CsvColumn<Product>]
+      : []),
+    { header: 'Sotuv narxi', value: (p) => p.sale_price },
+    { header: 'Qoldiq', value: (p) => p.total_stock ?? 0 },
+    { header: 'Minimal qoldiq', value: (p) => p.min_stock },
+    { header: 'Holat', value: (p) => (p.is_active ? 'Faol' : 'Nofaol') },
+  ];
+}
 
 export default function ProductsPage() {
   const navigate = useNavigate();
+  // SEC-05 — rol har doim `useAuth()` dan RENDER VAQTIDA o'qiladi
+  // (keshlangan qiymat emas), shu sababli bu komponent darajasida.
+  const user = useAuth((s) => s.user);
+  const canManage = isManager(user);
 
   /* ----- Filtrlar ----- */
   const [search, setSearch] = useState('');
@@ -150,6 +184,11 @@ export default function ProductsPage() {
       min_stock: product.min_stock,
       description: product.description ?? '',
       is_active: product.is_active,
+      mxik_code: product.mxik_code ?? '',
+      package_code: product.package_code ?? '',
+      vat_percent: product.vat_percent ?? 12,
+      price_includes_vat: product.price_includes_vat ?? true,
+      barcode: product.barcode ?? '',
     });
     setFormOpen(true);
   }
@@ -166,6 +205,11 @@ export default function ProductsPage() {
       min_stock: values.min_stock,
       description: values.description.trim() ? values.description.trim() : null,
       is_active: values.is_active,
+      mxik_code: values.mxik_code.trim() ? values.mxik_code.trim() : null,
+      package_code: values.package_code.trim() ? values.package_code.trim() : null,
+      vat_percent: values.vat_percent,
+      price_includes_vat: values.price_includes_vat,
+      barcode: values.barcode.trim() ? values.barcode.trim() : null,
     };
 
     const onError = (mutationError: unknown) => {
@@ -203,11 +247,13 @@ export default function ProductsPage() {
             <Button
               variant="secondary"
               icon={<Download size={16} />}
-              onClick={() => downloadCsv(csvFileName('mahsulotlar'), rows, PRODUCT_CSV)}
+              onClick={() => downloadCsv(csvFileName('mahsulotlar'), rows, buildProductCsv(canManage))}
             >
               Eksport
             </Button>
-            <Button variant="primary" icon={<Plus size={16} />} onClick={openCreate}>Yangi mahsulot</Button>
+            {canManage ? (
+              <Button variant="primary" icon={<Plus size={16} />} onClick={openCreate}>Yangi mahsulot</Button>
+            ) : null}
           </>
         }
       />
@@ -272,7 +318,7 @@ export default function ProductsPage() {
                   <th className="table__num">Sotuv narxi</th>
                   <th className="table__num">Qoldiq</th>
                   <th>Holat</th>
-                  <th style={{ width: 112 }}>Amallar</th>
+                  <th style={{ width: 112 }}>{canManage ? 'Amallar' : "Ko'rish"}</th>
                 </tr>
               </thead>
               {isLoading ? (
@@ -284,7 +330,23 @@ export default function ProductsPage() {
                       <td>
                         <input type="checkbox" className="checkbox" aria-label={`${p.name} ni tanlash`} />
                       </td>
-                      <td>{p.sku}</td>
+                      <td>
+                        <span className="row items-center gap-1">
+                          {p.sku}
+                          {/* E1 — MXIK to'ldirilmagan mahsulotlar uchun vizual belgi
+                              (soliq hisoboti uchun muhim — qaysi tovarlar hali
+                              kodlanmagani shu yerda darhol ko'rinadi). */}
+                          {!p.mxik_code ? (
+                            <span title="MXIK kodi kiritilmagan — soliq hisoboti uchun to'ldirish kerak">
+                              <AlertTriangle
+                                size={13}
+                                style={{ color: 'var(--warning-500)' }}
+                                aria-label="MXIK kodi kiritilmagan"
+                              />
+                            </span>
+                          ) : null}
+                        </span>
+                      </td>
                       <td>
                         <CellMain
                           title={<Link to={`/products/${p.id}`}>{p.name}</Link>}
@@ -325,12 +387,17 @@ export default function ProductsPage() {
                           <button type="button" className="icon-btn" aria-label="Ko'rish" onClick={() => navigate(`/products/${p.id}`)}>
                             <Eye size={16} />
                           </button>
-                          <button type="button" className="icon-btn" aria-label="Tahrirlash" onClick={() => openEdit(p)}>
-                            <Pencil size={16} />
-                          </button>
-                          <button type="button" className="icon-btn" aria-label="O'chirish" onClick={() => setDeleteTarget(p)}>
-                            <Trash2 size={16} />
-                          </button>
+                          {/* SEC-05 — "Tahrirlash"/"O'chirish" faqat ADMIN/MENEJER */}
+                          {canManage ? (
+                            <>
+                              <button type="button" className="icon-btn" aria-label="Tahrirlash" onClick={() => openEdit(p)}>
+                                <Pencil size={16} />
+                              </button>
+                              <button type="button" className="icon-btn" aria-label="O'chirish" onClick={() => setDeleteTarget(p)}>
+                                <Trash2 size={16} />
+                              </button>
+                            </>
+                          ) : null}
                         </RowActions>
                       </td>
                     </tr>
@@ -343,7 +410,9 @@ export default function ProductsPage() {
               <EmptyState
                 title="Mahsulot topilmadi"
                 description="Filtr shartlarini o'zgartirib ko'ring yoki yangi mahsulot qo'shing."
-                action={<Button variant="primary" icon={<Plus size={16} />} onClick={openCreate}>Yangi mahsulot</Button>}
+                action={canManage ? (
+                  <Button variant="primary" icon={<Plus size={16} />} onClick={openCreate}>Yangi mahsulot</Button>
+                ) : undefined}
               />
             ) : null}
 
@@ -437,6 +506,56 @@ export default function ProductsPage() {
             />
           </Field>
           <div />
+
+          {/* POS-04 (ACCEPTANCE.md, E-bo'lim) — O'zbekiston soliq talablari:
+              MXIK/IKPU kodi va QQS. Ikkisi ham majburiy emas — kiritilmasa
+              standart qiymatlar (vat_percent=standart, mxik_code="to'ldirilmagan")
+              bilan saqlanadi. */}
+          <Field
+            label="MXIK/IKPU kodi"
+            error={errors.mxik_code?.message}
+            optional
+            hint={!form.watch('mxik_code') ? "To'ldirilmagan — fiskal chek uchun keyinroq kiritiladi" : undefined}
+          >
+            <Input
+              {...form.register('mxik_code')}
+              placeholder="17 raqam, masalan 06601001001000000"
+              maxLength={17}
+              invalid={Boolean(errors.mxik_code)}
+            />
+          </Field>
+          <Field label="O'ram kodi" error={errors.package_code?.message} optional>
+            <Input
+              {...form.register('package_code')}
+              placeholder="Ixtiyoriy"
+              maxLength={10}
+              invalid={Boolean(errors.package_code)}
+            />
+          </Field>
+
+          {/* POS-01 (ACCEPTANCE.md, E-bo'lim) — shtrix-kod majburiy emas. */}
+          <Field label="Shtrix-kod" error={errors.barcode?.message} optional>
+            <Input
+              {...form.register('barcode')}
+              placeholder="Skanerdan o'qiladigan kod (EAN-8/13, UPC)"
+              maxLength={64}
+              invalid={Boolean(errors.barcode)}
+            />
+          </Field>
+          <div />
+
+          <Field label="QQS stavkasi" error={errors.vat_percent?.message}>
+            <Input
+              type="number"
+              step="0.01"
+              suffix="%"
+              {...form.register('vat_percent', { valueAsNumber: true })}
+              invalid={Boolean(errors.vat_percent)}
+            />
+          </Field>
+          <Field label="Narx QQS bilan ko'rsatilgan" optional>
+            <Checkbox label="Ha (ichidan, standart)" {...form.register('price_includes_vat')} />
+          </Field>
 
           <Field label="Izoh" optional className="col-span-2">
             <Textarea

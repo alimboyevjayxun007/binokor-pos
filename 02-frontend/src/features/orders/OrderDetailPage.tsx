@@ -12,15 +12,30 @@ import { Printer } from 'lucide-react';
 import { apiErrorMessage, getItem, patchItem, postItem } from '@/shared/lib/api';
 import { formatDateTime, formatMoney, formatQuantity } from '@/shared/lib/format';
 import { qk } from '@/shared/lib/queryKeys';
-import { PAYMENT_METHODS, PAYMENT_METHOD_LABEL } from '@/shared/types/domain';
-import type { Order, OrderStatus, PaymentMethod } from '@/shared/types/domain';
 import {
-  Breadcrumb, Button, Card, CardBody, CardHeader, ConfirmModal, EmptyState, ErrorBlock,
-  Field, Input, LoadingBlock, Modal, Num, OrderStatusBadge, PageHeader, PaymentStatusBadge,
-  Select, Table, Textarea, toast,
+  DELIVERY_STATUS_LABEL, PAYMENT_METHODS, PAYMENT_METHOD_LABEL, PAYMENT_TYPE_LABEL,
+} from '@/shared/types/domain';
+import type { DeliveryStatus, Order, OrderStatus, PaymentMethod } from '@/shared/types/domain';
+import { canSell, hasRole, isManager, useAuth } from '@/features/auth/auth.store';
+import {
+  Badge, Breadcrumb, Button, Card, CardBody, CardHeader, ConfirmModal, EmptyState, ErrorBlock,
+  Field, FiscalStatusBadge, Input, LoadingBlock, Modal, Num, OrderStatusBadge, PageHeader,
+  PaymentStatusBadge, Select, Table, Textarea, toast,
 } from '@/shared/ui';
+// POS-05 (E2) / E1 — fiskal holat ushbu sahifaga ulanadi (`fiscal.api.ts`
+// ATAYLAB alohida modulda, `docs/ishlar/HOLAT.md` izolyatsiya qoidasi).
+import { useFiscalStatus, useRetryFiscal } from '@/features/fiscal/fiscal.api';
+// POS-02 — termal chek shabloni (ekranda ko'rinmaydi, faqat chop etishda).
+import { ReceiptPrint } from './ReceiptPrint';
 
 const STATUS_OPTIONS: OrderStatus[] = ['YANGI', 'TASDIQLANGAN', 'YETKAZILGAN'];
+
+/** D3 — `GET /orders/delivery-candidates` javobi (PII'siz, faqat tanlash uchun). */
+interface DeliveryCandidate {
+  id: number;
+  full_name: string;
+  role: string;
+}
 
 function DetailRow({ label, value }: { label: string; value: ReactNode }) {
   return (
@@ -36,17 +51,41 @@ export default function OrderDetailPage() {
   const orderId = Number(id);
   const qc = useQueryClient();
 
+  // SEC-05 — rol har doim `useAuth()` dan RENDER VAQTIDA o'qiladi.
+  const user = useAuth((s) => s.user);
+  const canManageOrder = isManager(user);
+  const canHandlePayment = canSell(user);
+  // D3 — yetkazishga tayinlash faqat ADMIN/MENEJER qo'lida.
+  const canAssignDelivery = isManager(user);
+  const isOmborchi = hasRole(user, 'OMBORCHI');
+
   const [cancelOpen, setCancelOpen] = useState(false);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [paymentAmount, setPaymentAmount] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('NAQD');
   const [paymentNote, setPaymentNote] = useState('');
+  const [deliveryUserId, setDeliveryUserId] = useState<number | ''>('');
 
   const query = useQuery({
     queryKey: qk.orders.one(orderId),
     queryFn: () => getItem<Order>(`/orders/${orderId}`),
     enabled: Number.isFinite(orderId),
   });
+
+  // E1 — POS-05: fiskal holat + urinishlar tarixi (chek shablonidagi
+  // QR/fiskal belgi aynan shu so'rovdan keladi).
+  const fiscalQuery = useFiscalStatus(orderId);
+  const retryFiscal = useRetryFiscal();
+
+  // D3 — faqat ADMIN/MENEJER uchun yuklanadi: `GET /orders/delivery-candidates`
+  // `@Roles(ADMIN, MENEJER)` bilan himoyalangan, OMBORCHI uchun so'ralsa 403
+  // qaytaradi — shuning uchun `enabled: canAssignDelivery`.
+  const candidatesQuery = useQuery({
+    queryKey: qk.orders.deliveryCandidates(),
+    queryFn: () => getItem<DeliveryCandidate[]>('/orders/delivery-candidates'),
+    enabled: canAssignDelivery,
+  });
+  const candidates = candidatesQuery.data ?? [];
 
   const changeStatus = useMutation({
     mutationFn: (status: OrderStatus) => patchItem<Order>(`/orders/${orderId}/status`, { status }),
@@ -72,6 +111,29 @@ export default function OrderDetailPage() {
       void qc.invalidateQueries({ queryKey: qk.orders.one(orderId) });
       void qc.invalidateQueries({ queryKey: qk.orders.all() });
       void qc.invalidateQueries({ queryKey: qk.customers.all() });
+    },
+    onError: (err: unknown) => toast.error(apiErrorMessage(err)),
+  });
+
+  // D3 — buyurtmani yetkazishga tayinlash (ADMIN/MENEJER).
+  const assignDelivery = useMutation({
+    mutationFn: (deliveryUserIdToAssign: number) =>
+      patchItem<Order>(`/orders/${orderId}/delivery`, { delivery_user_id: deliveryUserIdToAssign }),
+    onSuccess: () => {
+      toast.success('Yetkazuvchi tayinlandi');
+      void qc.invalidateQueries({ queryKey: qk.orders.one(orderId) });
+      void qc.invalidateQueries({ queryKey: qk.orders.all() });
+    },
+    onError: (err: unknown) => toast.error(apiErrorMessage(err)),
+  });
+
+  // D3 — yetkazuvchining o'zi "Yetkazildi" deb belgilaydi.
+  const completeDelivery = useMutation({
+    mutationFn: () => patchItem<Order>(`/orders/${orderId}/delivery/complete`),
+    onSuccess: () => {
+      toast.success('Yetkazish yakunlandi');
+      void qc.invalidateQueries({ queryKey: qk.orders.one(orderId) });
+      void qc.invalidateQueries({ queryKey: qk.orders.all() });
     },
     onError: (err: unknown) => toast.error(apiErrorMessage(err)),
   });
@@ -106,6 +168,15 @@ export default function OrderDetailPage() {
   const order = query.data;
   const remaining = Math.max(0, order.total_amount - order.paid_amount);
   const isCancelled = order.status === 'BEKOR_QILINGAN';
+  // D3 -- delivery_status eski yozuvlarda/mockda yo'q bo'lishi mumkin
+  // (ixtiyoriy maydon) -> yo'q bo'lsa hali tayinlanmagan deb qabul qilinadi.
+  const deliveryStatus: DeliveryStatus = order.delivery_status ?? 'TAYINLANMAGAN';
+  const isMyDelivery = isOmborchi && order.delivery_user_id === user?.id;
+  const canCompleteDelivery = isMyDelivery && deliveryStatus !== 'YETKAZILDI';
+  // Backend kontekstli PII istisnosi orqali hal qiladi (pickCustomerDetail)
+  // -- bu yerda faqat javobda borligiga qarab ko'rsatamiz, qo'shimcha rol
+  // tekshiruvi yo'q (aks holda ikki joyda bir xil qoida takrorlanib qolardi).
+  const hasDeliveryContact = Boolean(order.customer?.phone || order.customer?.address);
 
   function handleStatusSelect(value: string) {
     changeStatus.mutate(value as OrderStatus);
@@ -132,6 +203,33 @@ export default function OrderDetailPage() {
     addPayment.mutate({ amount: paymentAmount, method: paymentMethod, note: paymentNote.trim() || undefined });
   }
 
+  function handleAssignDelivery() {
+    if (deliveryUserId === '') {
+      toast.error('Yetkazuvchi tanlanmagan');
+      return;
+    }
+    assignDelivery.mutate(deliveryUserId);
+  }
+
+  function handleCompleteDelivery() {
+    completeDelivery.mutate();
+  }
+
+  /**
+   * POS-02 — kenglik `document.body`ga SINXRON yoziladi (React holat/qayta
+   * render kutilmaydi), so'ng darhol `window.print()` chaqiriladi — aks
+   * holda `@media print` qoidasi eski kenglik bilan ishga tushib qolishi
+   * mumkin edi.
+   */
+  function handlePrint(width: '58mm' | '80mm') {
+    document.body.setAttribute('data-receipt-width', width);
+    window.print();
+  }
+
+  function handleRetryFiscal() {
+    retryFiscal.mutate(orderId);
+  }
+
   return (
     <>
       <Breadcrumb
@@ -143,25 +241,41 @@ export default function OrderDetailPage() {
         subtitle={`${formatDateTime(order.created_at)} · ${order.customer?.full_name ?? '—'} · ${order.warehouse?.name ?? '—'}`}
         actions={
           <>
-            <Button variant="secondary" icon={<Printer size={16} />} onClick={() => window.print()}>
-              Chop etish
-            </Button>
-            {!isCancelled ? (
-              <Select
-                value={order.status}
-                onChange={(e) => handleStatusSelect(e.target.value)}
-                disabled={changeStatus.isPending}
-                style={{ width: 180 }}
-                aria-label="Sotuv holati"
-              >
-                {STATUS_OPTIONS.map((s) => (
-                  <option key={s} value={s}>{s === 'YANGI' ? 'Yangi' : s === 'TASDIQLANGAN' ? 'Tasdiqlangan' : 'Yetkazilgan'}</option>
-                ))}
-              </Select>
+            {/* SEC-05 — "Chop etish" ADMIN/MENEJER/SOTUVCHI (OMBORCHI yo'q).
+                POS-02 — 80mm (standart) va 58mm (ixtiyoriy) termal chek
+                o'lchamlari alohida tugmalar bilan — shablon mazmuni bir xil
+                (`ReceiptPrint.tsx`), faqat chop etishdagi kengligi farqlanadi. */}
+            {canHandlePayment ? (
+              <>
+                <Button variant="secondary" icon={<Printer size={16} />} onClick={() => handlePrint('80mm')}>
+                  Chek (80mm)
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => handlePrint('58mm')}>
+                  58mm
+                </Button>
+              </>
             ) : null}
-            <Button variant="danger" disabled={isCancelled} onClick={() => setCancelOpen(true)}>
-              Bekor qilish
-            </Button>
+            {/* SEC-05 — status o'zgartirish / "Bekor qilish" faqat ADMIN/MENEJER */}
+            {canManageOrder ? (
+              <>
+                {!isCancelled ? (
+                  <Select
+                    value={order.status}
+                    onChange={(e) => handleStatusSelect(e.target.value)}
+                    disabled={changeStatus.isPending}
+                    style={{ width: 180 }}
+                    aria-label="Sotuv holati"
+                  >
+                    {STATUS_OPTIONS.map((s) => (
+                      <option key={s} value={s}>{s === 'YANGI' ? 'Yangi' : s === 'TASDIQLANGAN' ? 'Tasdiqlangan' : 'Yetkazilgan'}</option>
+                    ))}
+                  </Select>
+                ) : null}
+                <Button variant="danger" disabled={isCancelled} onClick={() => setCancelOpen(true)}>
+                  Bekor qilish
+                </Button>
+              </>
+            ) : null}
           </>
         }
       />
@@ -183,18 +297,41 @@ export default function OrderDetailPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {(order.items ?? []).map((item, i) => (
-                    <tr key={item.id}>
-                      <td>{i + 1}</td>
-                      <td>
-                        <span className="t-body-strong">{item.product?.name ?? '—'}</span>
-                        {item.product?.sku ? <span className="t-caption muted"> · {item.product.sku}</span> : null}
-                      </td>
-                      <td className="table__num">{formatQuantity(item.quantity, item.product?.unit?.short_name)}</td>
-                      <td className="table__num"><Num>{formatMoney(item.unit_price)}</Num></td>
-                      <td className="table__num"><Num>{formatMoney(item.total_price)}</Num></td>
-                    </tr>
-                  ))}
+                  {(order.items ?? []).map((item, i) => {
+                    // DE-FIX band 3 (D/E-bo'lim soha mutaxassisi qabul
+                    // auditi, RET-02/SYS-02) — kassir `unit_price`ni qo'lda
+                    // o'zgartirgan bo'lsa (`list_price`dan FARQLI), standart
+                    // narx chizilgan holda ko'rsatiladi. FAQAT ADMIN/MENEJER
+                    // uchun (`canManageOrder`) — SOTUVCHI/OMBORCHI uchun
+                    // oddiy narx, "kim chegirma berdi" degan tafsilot ularga
+                    // tegishli emas (SYS-02 auditi faqat boshqaruvchiga).
+                    const isOverridden =
+                      canManageOrder && item.list_price !== undefined && item.list_price !== item.unit_price;
+                    return (
+                      <tr key={item.id}>
+                        <td>{i + 1}</td>
+                        <td>
+                          <span className="t-body-strong">{item.product?.name ?? '—'}</span>
+                          {item.product?.sku ? <span className="t-caption muted"> · {item.product.sku}</span> : null}
+                        </td>
+                        <td className="table__num">{formatQuantity(item.quantity, item.product?.unit?.short_name)}</td>
+                        <td className="table__num">
+                          {isOverridden ? (
+                            <div className="col items-end">
+                              <span className="t-caption muted" style={{ textDecoration: 'line-through' }}>
+                                {formatMoney(item.list_price!)}
+                              </span>
+                              <Num>{formatMoney(item.unit_price)}</Num>
+                              <Badge className="badge--bekor">chegirma</Badge>
+                            </div>
+                          ) : (
+                            <Num>{formatMoney(item.unit_price)}</Num>
+                          )}
+                        </td>
+                        <td className="table__num"><Num>{formatMoney(item.total_price)}</Num></td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </Table>
 
@@ -217,6 +354,7 @@ export default function OrderDetailPage() {
                   <thead>
                     <tr>
                       <th>Sana</th>
+                      <th>Turi</th>
                       <th>Usul</th>
                       <th className="table__num">Summa</th>
                       <th>Xodim</th>
@@ -226,6 +364,12 @@ export default function OrderDetailPage() {
                     {(order.payments ?? []).map((p) => (
                       <tr key={p.id}>
                         <td>{formatDateTime(p.paid_at)}</td>
+                        <td>
+                          {/* RET-08 — bekor qilingan sotuvdan qaytarilgan pul alohida ko'rinadi */}
+                          <Badge className={p.type === 'QAYTARISH' ? 'badge--bekor' : 'badge--yetkazilgan'}>
+                            {PAYMENT_TYPE_LABEL[p.type ?? 'TOLOV']}
+                          </Badge>
+                        </td>
                         <td>{PAYMENT_METHOD_LABEL[p.method]}</td>
                         <td className="table__num"><Num>{formatMoney(p.amount)}</Num></td>
                         <td>{p.user?.full_name ?? '—'}</td>
@@ -248,6 +392,117 @@ export default function OrderDetailPage() {
               <DetailRow label="Sotuvchi" value={<span className="t-body-strong">{order.user?.full_name ?? '—'}</span>} />
               <DetailRow label="Ombor" value={<span className="t-body-strong">{order.warehouse?.name ?? '—'}</span>} />
               <DetailRow label="Yaratilgan" value={<span className="t-small">{formatDateTime(order.created_at)}</span>} />
+              {/* RET-03 — faqat to'liq to'lanmagan sotuvda bor (qarz yo'q bo'lsa muddat ma'nosiz). */}
+              {order.due_date ? (
+                <DetailRow
+                  label="To'lov muddati"
+                  value={
+                    <span
+                      className="t-small"
+                      style={new Date(order.due_date) < new Date() ? { color: 'var(--danger-500)', fontWeight: 600 } : undefined}
+                    >
+                      {formatDateTime(order.due_date)}
+                    </span>
+                  }
+                />
+              ) : null}
+            </CardBody>
+          </Card>
+
+          {/*
+            E1 — POS-05 (E2 qoldirgan ochiq band): fiskal holat/hujjat
+            raqami va "Qayta urinish" tugmasi endi sotuv tafsilotida
+            ko'rinadi (`FiscalStatusBadge`/`fiscal.api.ts` E2 yozgan, lekin
+            hech qayerda render qilinmagan edi). Tugma `@Roles(ADMIN,
+            MENEJER, SOTUVCHI)` bilan BIR XIL ro'yxat (`canHandlePayment`,
+            backend `FiscalController.retry` ruxsatiga mos).
+          */}
+          <Card>
+            <CardHeader title="Fiskal holat" />
+            <CardBody className="col gap-3">
+              <DetailRow label="Holat" value={<FiscalStatusBadge value={order.fiscal_status ?? 'SOZLANMAGAN'} />} />
+              {fiscalQuery.data?.receipts[0]?.receipt_number ? (
+                <DetailRow
+                  label="Fiskal hujjat №"
+                  value={<span className="t-small strong">{fiscalQuery.data.receipts[0].receipt_number}</span>}
+                />
+              ) : null}
+              {fiscalQuery.data?.receipts[0]?.error_message ? (
+                <span className="t-small" style={{ color: 'var(--danger-500)' }}>
+                  {fiscalQuery.data.receipts[0].error_message}
+                </span>
+              ) : null}
+              {canHandlePayment && order.fiscal_status !== 'MUVAFFAQIYATLI' ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  loading={retryFiscal.isPending}
+                  onClick={handleRetryFiscal}
+                >
+                  Qayta urinish
+                </Button>
+              ) : null}
+            </CardBody>
+          </Card>
+
+          {/*
+            D3 (ACCEPTANCE.md, D-bo'lim izohi) -- yetkazishga tayinlash.
+            ADMIN/MENEJER -- yetkazuvchi tanlab tayinlaydi. O'ziga
+            tayinlangan OMBORCHI -- "Yetkazildi" tugmasi va (yetkazish hali
+            yakunlanmagan bo'lsa) mijoz telefoni/manzili -- bular javobda
+            BOR BO'LSAGINA ko'rsatiladi (backendning kontekstli PII
+            istisnosi -- boshqa buyurtmada yoki ro'yxatda bu maydonlar
+            umuman kelmaydi).
+          */}
+          <Card>
+            <CardHeader title="Yetkazish" />
+            <CardBody className="col gap-3">
+              <DetailRow label="Holat" value={<Badge>{DELIVERY_STATUS_LABEL[deliveryStatus]}</Badge>} />
+              <DetailRow
+                label="Yetkazuvchi"
+                value={<span className="t-body-strong">{order.delivery_user?.full_name ?? '—'}</span>}
+              />
+
+              {hasDeliveryContact ? (
+                <>
+                  {order.customer?.phone ? (
+                    <DetailRow label="Mijoz telefoni" value={<span className="t-small">{order.customer.phone}</span>} />
+                  ) : null}
+                  {order.customer?.address ? (
+                    <DetailRow label="Yetkazish manzili" value={<span className="t-small">{order.customer.address}</span>} />
+                  ) : null}
+                </>
+              ) : null}
+
+              {canAssignDelivery && !isCancelled ? (
+                <div className="col gap-2">
+                  <Select
+                    value={deliveryUserId}
+                    onChange={(e) => setDeliveryUserId(e.target.value ? Number(e.target.value) : '')}
+                    disabled={candidatesQuery.isLoading}
+                    aria-label="Yetkazuvchi tanlash"
+                  >
+                    <option value="">Yetkazuvchi tanlang...</option>
+                    {candidates.map((c) => (
+                      <option key={c.id} value={c.id}>{c.full_name} ({c.role})</option>
+                    ))}
+                  </Select>
+                  <Button
+                    variant="secondary"
+                    block
+                    loading={assignDelivery.isPending}
+                    onClick={handleAssignDelivery}
+                  >
+                    Tayinlash
+                  </Button>
+                </div>
+              ) : null}
+
+              {canCompleteDelivery ? (
+                <Button variant="primary" block loading={completeDelivery.isPending} onClick={handleCompleteDelivery}>
+                  Yetkazildi
+                </Button>
+              ) : null}
             </CardBody>
           </Card>
 
@@ -257,7 +512,8 @@ export default function OrderDetailPage() {
               <DetailRow label="Jami summa" value={<Num>{formatMoney(order.total_amount)}</Num>} />
               <DetailRow label="To'langan" value={<Num tone="success">{formatMoney(order.paid_amount)}</Num>} />
               <DetailRow label="Qolgan" value={<span className="t-h3" style={{ color: 'var(--danger-500)' }}>{formatMoney(remaining)}</span>} />
-              {remaining > 0 ? (
+              {/* SEC-05 — "To'lov qo'shish" ADMIN/MENEJER/SOTUVCHI (OMBORCHI yo'q) */}
+              {remaining > 0 && canHandlePayment ? (
                 <Button variant="primary" block onClick={openPaymentModal}>To'lov qo'shish</Button>
               ) : null}
             </CardBody>
@@ -309,6 +565,9 @@ export default function OrderDetailPage() {
           </Field>
         </div>
       </Modal>
+
+      {/* POS-02 — ekranda ko'rinmaydi (`.receipt-print`), faqat chop etishda. */}
+      <ReceiptPrint order={order} fiscalReceipt={fiscalQuery.data?.receipts[0] ?? null} />
     </>
   );
 }

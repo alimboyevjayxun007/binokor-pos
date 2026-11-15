@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { Download, HandCoins, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
+import { canSell, isManager, useAuth } from '@/features/auth/auth.store';
 import {
   Avatar, Badge, Breadcrumb, Button, CellMain, Chip, ConfirmModal, EmptyState,
   ErrorBlock, Field, Input, Modal, Num, PageHeader, Pagination, RowActions, Select,
@@ -14,7 +15,10 @@ import type { ListParams } from '@/shared/lib/api';
 import { formatDate, formatMoney, formatPhone } from '@/shared/lib/format';
 import { csvFileName, downloadCsv, type CsvColumn } from '@/shared/lib/csv';
 import { qk } from '@/shared/lib/queryKeys';
-import { CUSTOMER_TYPES, CUSTOMER_TYPE_LABEL, type Customer, type CustomerType } from '@/shared/types/domain';
+import {
+  CUSTOMER_TYPES, CUSTOMER_TYPE_LABEL, PAYMENT_METHODS, PAYMENT_METHOD_LABEL, PRICE_TYPES,
+  PRICE_TYPE_LABEL, type Customer, type CustomerType, type PaymentMethod,
+} from '@/shared/types/domain';
 
 const PHONE_REGEX = /^\+998\d{9}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -31,6 +35,11 @@ const customerSchema = z
     }),
     inn: z.string(),
     address: z.string(),
+    // RET-02 — mijoz narx toifasi.
+    price_type: z.enum(PRICE_TYPES),
+    // RET-03 — kredit limiti (0 = limitsiz) va nasiya to'lov muddati (kun).
+    debt_limit: z.number().min(0, "Qarz limiti manfiy bo'lishi mumkin emas"),
+    default_payment_days: z.number().int().positive("To'lov muddati noldan katta bo'lishi kerak"),
   })
   .superRefine((data, ctx) => {
     if (data.type === 'YURIDIK' && !/^\d{9}$/.test(data.inn)) {
@@ -40,7 +49,10 @@ const customerSchema = z
 
 type CustomerFormValues = z.infer<typeof customerSchema>;
 
-const EMPTY_FORM: CustomerFormValues = { full_name: '', type: 'JISMONIY', phone: '', email: '', inn: '', address: '' };
+const EMPTY_FORM: CustomerFormValues = {
+  full_name: '', type: 'JISMONIY', phone: '', email: '', inn: '', address: '',
+  price_type: 'CHAKANA', debt_limit: 0, default_payment_days: 15,
+};
 
 type SortOption = 'debt' | 'total_purchase' | 'created_at';
 
@@ -48,6 +60,7 @@ type SortOption = 'debt' | 'total_purchase' | 'created_at';
 const CUSTOMER_CSV: CsvColumn<Customer>[] = [
   { header: 'Mijoz', value: (c) => c.full_name },
   { header: 'Turi', value: (c) => CUSTOMER_TYPE_LABEL[c.type] },
+  { header: 'Narx turi', value: (c) => PRICE_TYPE_LABEL[c.price_type ?? 'CHAKANA'] },
   { header: 'Telefon', value: (c) => c.phone },
   { header: 'Email', value: (c) => c.email },
   { header: 'INN', value: (c) => c.inn },
@@ -59,6 +72,24 @@ const CUSTOMER_CSV: CsvColumn<Customer>[] = [
 
 export default function CustomersPage() {
   const queryClient = useQueryClient();
+
+  // SEC-05 — rol har doim `useAuth()` dan RENDER VAQTIDA o'qiladi, xuddi
+  // `OrderDetailPage.tsx`dagi "To'lov qo'shish" tugmasi kabi. RET-04 backend
+  // `@Roles(ADMIN,MENEJER,SOTUVCHI)` bilan himoyalangan (OMBORCHI -> 403),
+  // lekin bu tugma ilgari rolga qaramasdan har doim ko'rsatilardi — OMBORCHI
+  // bosganda faqat 403 xatosi ko'rinardi, tugmaning o'zi yashirilmasdi
+  // (boshqa sahifalardagi SEC-05 naqshiga zid edi).
+  const user = useAuth((s) => s.user);
+  const canAcceptPayment = canSell(user);
+  // SEC-05 (UX-FIX 2026-11-14) — backend ruxsat matritsasi bilan bir xil:
+  // `POST/PATCH /customers` -> ADMIN/MENEJER/SOTUVCHI (OMBORCHI ❌),
+  // `DELETE /customers/:id` -> faqat ADMIN/MENEJER. Ilgari "Yangi mijoz"
+  // va qatordagi "Tahrirlash"/"O'chirish" hech qanday rol tekshiruvisiz
+  // (shartsiz) render qilinardi — OMBORCHI forma to'ldirib "Saqlash"dan
+  // keyin GINA 403 ko'rardi (Phantom-UI, "To'lov qabul qilish" tugmasi
+  // yonida mavjud bo'lgan naqshning o'zi qolganlariga qo'llanmagan edi).
+  const canEditCustomer = canSell(user);
+  const canDeleteCustomer = isManager(user);
 
   const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState('');
@@ -124,6 +155,9 @@ export default function CustomersPage() {
       email: customer.email ?? '',
       inn: customer.inn ?? '',
       address: customer.address ?? '',
+      price_type: customer.price_type ?? 'CHAKANA',
+      debt_limit: customer.debt_limit ?? 0,
+      default_payment_days: customer.default_payment_days ?? 15,
     });
     setModalOpen(true);
   }
@@ -144,6 +178,9 @@ export default function CustomersPage() {
         email: payload.email || null,
         inn: payload.inn || null,
         address: payload.address || null,
+        price_type: payload.price_type,
+        debt_limit: payload.debt_limit,
+        default_payment_days: payload.default_payment_days,
       }),
     onSuccess: () => {
       invalidate();
@@ -162,6 +199,9 @@ export default function CustomersPage() {
         email: payload.email || null,
         inn: payload.inn || null,
         address: payload.address || null,
+        price_type: payload.price_type,
+        debt_limit: payload.debt_limit,
+        default_payment_days: payload.default_payment_days,
       }),
     onSuccess: () => {
       invalidate();
@@ -170,6 +210,38 @@ export default function CustomersPage() {
     },
     onError: (err) => toast.error(apiErrorMessage(err)),
   });
+
+  // RET-04 — umumiy qarzni FIFO yopish.
+  const [payingCustomer, setPayingCustomer] = useState<Customer | null>(null);
+  const [payAmount, setPayAmount] = useState(0);
+  const [payMethod, setPayMethod] = useState<PaymentMethod>('NAQD');
+
+  const payDebtMutation = useMutation({
+    mutationFn: ({ id, amount, method }: { id: number; amount: number; method: PaymentMethod }) =>
+      postItem<Customer>(`/customers/${id}/payments`, { amount, method }),
+    onSuccess: () => {
+      invalidate();
+      void queryClient.invalidateQueries({ queryKey: qk.orders.all() });
+      toast.success("To'lov qabul qilindi");
+      setPayingCustomer(null);
+      setPayAmount(0);
+    },
+    onError: (err) => toast.error(apiErrorMessage(err)),
+  });
+
+  function openPayModal(customer: Customer) {
+    setPayingCustomer(customer);
+    setPayAmount(customer.debt);
+    setPayMethod('NAQD');
+  }
+
+  function handlePayDebt() {
+    if (!payingCustomer || payAmount <= 0) {
+      toast.error("To'lov summasi noldan katta bo'lishi kerak");
+      return;
+    }
+    payDebtMutation.mutate({ id: payingCustomer.id, amount: payAmount, method: payMethod });
+  }
 
   const deleteMutation = useMutation({
     mutationFn: (id: number) => deleteItem(`/customers/${id}`),
@@ -209,7 +281,9 @@ export default function CustomersPage() {
             >
               Eksport
             </Button>
-            <Button variant="primary" icon={<Plus size={18} />} onClick={openCreate}>Yangi mijoz</Button>
+            {canEditCustomer ? (
+              <Button variant="primary" icon={<Plus size={18} />} onClick={openCreate}>Yangi mijoz</Button>
+            ) : null}
           </>
         }
       />
@@ -278,6 +352,7 @@ export default function CustomersPage() {
                   <tr>
                     <th>Mijoz</th>
                     <th>Turi</th>
+                    <th>Narx turi</th>
                     <th>Telefon</th>
                     <th>INN</th>
                     <th className="table__num">Sotuvlar</th>
@@ -287,13 +362,15 @@ export default function CustomersPage() {
                     <th></th>
                   </tr>
                 </thead>
-                <TableSkeleton rows={10} cols={9} />
+                <TableSkeleton rows={10} cols={10} />
               </Table>
             ) : rows.length === 0 ? (
               <EmptyState
                 title="Mijozlar topilmadi"
                 description="Filtr shartlarini o'zgartirib ko'ring yoki yangi mijoz qo'shing."
-                action={<Button variant="primary" icon={<Plus size={18} />} onClick={openCreate}>Yangi mijoz</Button>}
+                action={canEditCustomer ? (
+                  <Button variant="primary" icon={<Plus size={18} />} onClick={openCreate}>Yangi mijoz</Button>
+                ) : undefined}
               />
             ) : (
               <>
@@ -302,6 +379,7 @@ export default function CustomersPage() {
                     <tr>
                       <th>Mijoz</th>
                       <th>Turi</th>
+                      <th>Narx turi</th>
                       <th>Telefon</th>
                       <th>INN</th>
                       <th className="table__num">Sotuvlar</th>
@@ -336,6 +414,11 @@ export default function CustomersPage() {
                             </Badge>
                           )}
                         </td>
+                        <td>
+                          <Badge className="bg-[var(--neutral-100)] text-[var(--text-secondary)]">
+                            {PRICE_TYPE_LABEL[customer.price_type ?? 'CHAKANA']}
+                          </Badge>
+                        </td>
                         <td>{formatPhone(customer.phone)}</td>
                         <td>{customer.inn ? customer.inn : <span className="muted">—</span>}</td>
                         <td className="table__num"><Num value={customer.order_count ?? 0} /></td>
@@ -350,12 +433,24 @@ export default function CustomersPage() {
                         <td>{formatDate(customer.last_order_at)}</td>
                         <td>
                           <RowActions>
-                            <button type="button" className="icon-btn" aria-label="Tahrirlash" onClick={() => openEdit(customer)}>
-                              <Pencil size={16} />
-                            </button>
-                            <button type="button" className="icon-btn" aria-label="O'chirish" onClick={() => setDeleting(customer)}>
-                              <Trash2 size={16} />
-                            </button>
+                            {/* RET-04/SEC-05 — umumiy qarzni FIFO yopish: faqat qarzi bor
+                                mijozda VA faqat ADMIN/MENEJER/SOTUVCHI uchun (OMBORCHI yo'q,
+                                backend `@Roles` bilan bir xil). */}
+                            {customer.debt > 0 && canAcceptPayment ? (
+                              <button type="button" className="icon-btn" aria-label="To'lov qabul qilish" onClick={() => openPayModal(customer)}>
+                                <HandCoins size={16} />
+                              </button>
+                            ) : null}
+                            {canEditCustomer ? (
+                              <button type="button" className="icon-btn" aria-label="Tahrirlash" onClick={() => openEdit(customer)}>
+                                <Pencil size={16} />
+                              </button>
+                            ) : null}
+                            {canDeleteCustomer ? (
+                              <button type="button" className="icon-btn" aria-label="O'chirish" onClick={() => setDeleting(customer)}>
+                                <Trash2 size={16} />
+                              </button>
+                            ) : null}
                           </RowActions>
                         </td>
                       </tr>
@@ -420,6 +515,19 @@ export default function CustomersPage() {
           <Field label="Manzil" optional>
             <Textarea rows={3} {...form.register('address')} />
           </Field>
+          <div className="grid grid-cols-3 gap-4">
+            <Field label="Narx turi" hint="RET-02: sotuvda narx avtomatik shunga moslanadi">
+              <Select {...form.register('price_type')}>
+                {PRICE_TYPES.map((t) => <option key={t} value={t}>{PRICE_TYPE_LABEL[t]}</option>)}
+              </Select>
+            </Field>
+            <Field label="Qarz limiti" hint="0 = limitsiz" error={form.formState.errors.debt_limit?.message}>
+              <Input type="number" min={0} {...form.register('debt_limit', { valueAsNumber: true })} invalid={!!form.formState.errors.debt_limit} />
+            </Field>
+            <Field label="To'lov muddati (kun)" error={form.formState.errors.default_payment_days?.message}>
+              <Input type="number" min={1} {...form.register('default_payment_days', { valueAsNumber: true })} invalid={!!form.formState.errors.default_payment_days} />
+            </Field>
+          </div>
         </form>
       </Modal>
 
@@ -431,6 +539,43 @@ export default function CustomersPage() {
         description={`"${deleting?.full_name}" mijozini o'chirishni tasdiqlaysizmi? Agar bu mijozning sotuvlari mavjud bo'lsa, o'chirish amalga oshmaydi.`}
         loading={deleteMutation.isPending}
       />
+
+      {/* RET-04 — umumiy qarzni FIFO yopish */}
+      <Modal
+        open={!!payingCustomer}
+        onClose={() => setPayingCustomer(null)}
+        title={`To'lov qabul qilish — ${payingCustomer?.full_name ?? ''}`}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setPayingCustomer(null)}>Bekor qilish</Button>
+            <Button variant="primary" loading={payDebtMutation.isPending} onClick={handlePayDebt}>Qabul qilish</Button>
+          </>
+        }
+      >
+        <div className="col gap-4">
+          <span className="t-small muted">
+            Umumiy qarz: <strong>{formatMoney(payingCustomer?.debt ?? 0)}</strong> — summa eng eski
+            to'lanmagan buyurtmalarni ketma-ket (FIFO) yopadi.
+          </span>
+          <Field label="Summa">
+            <Input
+              type="number"
+              min={0}
+              max={payingCustomer?.debt ?? 0}
+              value={payAmount}
+              onChange={(e) => setPayAmount(Math.max(0, Number(e.target.value) || 0))}
+              suffix="so'm"
+            />
+          </Field>
+          <Field label="To'lov usuli">
+            <Select value={payMethod} onChange={(e) => setPayMethod(e.target.value as PaymentMethod)}>
+              {PAYMENT_METHODS.map((m) => (
+                <option key={m} value={m}>{PAYMENT_METHOD_LABEL[m]}</option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+      </Modal>
     </>
   );
 }

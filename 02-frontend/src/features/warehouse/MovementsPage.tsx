@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Minus, Plus } from 'lucide-react';
+import { ClipboardList, Minus, Plus } from 'lucide-react';
 import {
   Breadcrumb, PageHeader, Button, Card, CardHeader, Tabs,
   Table, Num, Pagination, EmptyState, TableSkeleton,
@@ -13,6 +13,7 @@ import { formatDate, formatNumber, formatTime, toInputDate } from '@/shared/lib/
 import { qk } from '@/shared/lib/queryKeys';
 import type { MovementType, StockMovement, Warehouse } from '@/shared/types/domain';
 import { useDebouncedValue } from '@/shared/hooks';
+import { canManageStock, useAuth } from '@/features/auth/auth.store';
 import { NewMovementForm } from './NewMovementForm';
 
 const LIMIT = 12;
@@ -29,6 +30,10 @@ const TABS: { value: MovementTab; label: string }[] = [
 const THIRTY_DAYS_AGO = toInputDate(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000));
 
 export default function MovementsPage() {
+  // SEC-05 — rol har doim `useAuth()` dan RENDER VAQTIDA o'qiladi.
+  const user = useAuth((s) => s.user);
+  const canCreateMovement = canManageStock(user);
+
   const [formType, setFormType] = useState<MovementType>('KIRIM');
 
   const [tab, setTab] = useState<MovementTab>('ALL');
@@ -112,18 +117,23 @@ export default function MovementsPage() {
         title="Kirim / Chiqim"
         subtitle={`Ombor harakatlari jurnali · oxirgi 30 kunda ${recordCount30} ta yozuv`}
         actions={
-          <>
-            <Button variant="secondary" icon={<Minus size={16} />} onClick={() => setFormType('CHIQIM')}>
-              Chiqim
-            </Button>
-            <Button variant="primary" icon={<Plus size={16} />} onClick={() => setFormType('KIRIM')}>
-              Kirim
-            </Button>
-          </>
+          canCreateMovement ? (
+            <>
+              <Button variant="secondary" icon={<ClipboardList size={16} />} onClick={() => setFormType('KORREKSIYA')}>
+                Korreksiya
+              </Button>
+              <Button variant="secondary" icon={<Minus size={16} />} onClick={() => setFormType('CHIQIM')}>
+                Chiqim
+              </Button>
+              <Button variant="primary" icon={<Plus size={16} />} onClick={() => setFormType('KIRIM')}>
+                Kirim
+              </Button>
+            </>
+          ) : undefined
         }
       />
 
-      <div className="grid grid-cols-1 xl:grid-cols-[1fr_352px] gap-5">
+      <div className={canCreateMovement ? 'grid grid-cols-1 xl:grid-cols-[1fr_352px] gap-5' : 'grid grid-cols-1 gap-5'}>
         {/* CHAP USTUN */}
         <div className="flex flex-col gap-3">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -205,7 +215,8 @@ export default function MovementsPage() {
                             </td>
                           </tr>
                         ) : rows.map((m) => {
-                          const isIncoming = m.type === 'KIRIM';
+                          // RET-07 — musbat KORREKSIYA (`is_increase=true`) ham "+" bilan ko'rsatiladi.
+                          const isIncoming = m.type === 'KIRIM' || (m.type === 'KORREKSIYA' && m.is_increase === true);
                           return (
                             <tr key={m.id}>
                               <td>
@@ -255,8 +266,8 @@ export default function MovementsPage() {
           </Card>
         </div>
 
-        {/* O'NG PANEL */}
-        <NewMovementForm type={formType} onTypeChange={setFormType} />
+        {/* O'NG PANEL — SEC-05: "Yangi harakat" formasi SOTUVCHI uchun yo'q */}
+        {canCreateMovement ? <NewMovementForm type={formType} onTypeChange={setFormType} /> : null}
       </div>
     </>
   );

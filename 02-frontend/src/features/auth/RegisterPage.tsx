@@ -10,9 +10,8 @@ import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import axios from 'axios';
-import { Button, Checkbox, Field, Input, Select, toast } from '@/shared/ui';
+import { Button, Checkbox, Field, Input, toast } from '@/shared/ui';
 import { apiErrorMessage } from '@/shared/lib/api';
-import { USER_ROLES, USER_ROLE_LABEL } from '@/shared/types/domain';
 import { useAuth } from './auth.store';
 
 const PHONE_REGEX = /^\+998\d{9}$/;
@@ -30,7 +29,6 @@ const registerSchema = z
       .regex(/[0-9]/, "Parol kamida bitta raqam o'z ichiga olishi kerak")
       .regex(/[A-Za-z]/, "Parol kamida bitta harf o'z ichiga olishi kerak"),
     confirm: z.string(),
-    role: z.enum(USER_ROLES),
     terms: z.boolean().refine((v) => v === true, {
       message: 'Foydalanish shartlari va Maxfiylik siyosatiga rozilik bildirishingiz kerak',
     }),
@@ -77,7 +75,6 @@ export default function RegisterPage() {
       phone: '',
       password: '',
       confirm: '',
-      role: 'SOTUVCHI',
       terms: false,
     },
   });
@@ -85,16 +82,28 @@ export default function RegisterPage() {
   const password = useWatch({ control, name: 'password' });
   const strengthScore = useMemo(() => passwordStrengthScore(password ?? ''), [password]);
 
+  // Maxfiylik siyosatiga rozilik bildirilmaguncha hisob yaratish tugmasi
+  // bosilsa ham amal qilmaydi (zod validatsiyasi) — qo'shimcha ravishda
+  // tugmani vizual/semantik jihatdan ham o'chirib qo'yamiz.
+  const termsAccepted = useWatch({ control, name: 'terms' });
+
   async function onSubmit(values: RegisterForm) {
     setSubmitError(null);
     try {
-      await register_({
+      const result = await register_({
         full_name: values.full_name,
         email: values.email,
         phone: values.phone ? values.phone : undefined,
         password: values.password,
-        role: values.role,
       });
+      if (result.pending) {
+        // SEC-01 — production: token yo'q, hisob ADMIN tasdiqlashini kutadi.
+        // Foydalanuvchi jim qolmasligi uchun aniq xabar bilan kirish
+        // sahifasiga yo'naltiramiz.
+        toast.info(result.message);
+        navigate('/login', { replace: true });
+        return;
+      }
       toast.success('Hisob yaratildi. Xush kelibsiz!');
       navigate('/');
     } catch (err) {
@@ -184,26 +193,24 @@ export default function RegisterPage() {
           <span className="auth-strength__text">Parol kuchi: {strengthLabel(strengthScore)}</span>
         </div>
 
-        <Field label="Rol" htmlFor="reg-role">
-          <Select id="reg-role" {...register('role')}>
-            {USER_ROLES.map((role) => (
-              <option key={role} value={role}>
-                {USER_ROLE_LABEL[role]}
-              </option>
-            ))}
-          </Select>
-        </Field>
-
         <Checkbox
           className="auth-terms"
-          label={<span>Foydalanish shartlari va Maxfiylik siyosatiga roziman</span>}
+          label={
+            <span>
+              Foydalanish shartlari va{' '}
+              <Link className="auth-link" to="/privacy" target="_blank" rel="noopener noreferrer">
+                Maxfiylik siyosati
+              </Link>
+              ga roziman
+            </span>
+          }
           {...register('terms')}
         />
         {errors.terms ? <span className="field__error" role="alert">{errors.terms.message}</span> : null}
 
         {submitError ? <p className="field__error" role="alert">{submitError}</p> : null}
 
-        <Button type="submit" variant="primary" size="lg" block loading={isSubmitting}>
+        <Button type="submit" variant="primary" size="lg" block loading={isSubmitting} disabled={!termsAccepted}>
           Hisob yaratish
         </Button>
       </form>

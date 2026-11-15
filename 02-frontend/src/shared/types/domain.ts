@@ -14,6 +14,19 @@ export type UserRole = (typeof USER_ROLES)[number];
 export const MOVEMENT_TYPES = ['KIRIM', 'CHIQIM', 'KORREKSIYA'] as const;
 export type MovementType = (typeof MOVEMENT_TYPES)[number];
 
+/** RET-05 — ta'minotchi fakturasi holati. */
+export const SUPPLY_STATUSES = ['OCHIQ', 'YOPILGAN'] as const;
+export type SupplyStatus = (typeof SUPPLY_STATUSES)[number];
+
+/**
+ * RET-06 — filiallararo ko'chirish holati. `YUBORILDI` — yuborilgandan
+ * qabul/bekor qilingunga qadar bo'lgan yagona "yo'lda" bosqich (backend
+ * `WarehouseTransfersService` izohiga qarang — `YOLDA` qiymati sxemada bor,
+ * lekin kod darajasida alohida o'tish yo'q).
+ */
+export const TRANSFER_STATUSES = ['YUBORILDI', 'YOLDA', 'QABUL_QILINDI', 'BEKOR_QILINGAN'] as const;
+export type TransferStatus = (typeof TRANSFER_STATUSES)[number];
+
 export const CUSTOMER_TYPES = ['JISMONIY', 'YURIDIK'] as const;
 export type CustomerType = (typeof CUSTOMER_TYPES)[number];
 
@@ -25,6 +38,35 @@ export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
 export const PAYMENT_METHODS = ['NAQD', 'PLASTIK', 'OTKAZMA'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
+/** RET-02 — mijoz narx toifasi (ACCEPTANCE.md, D-bo'lim). */
+export const PRICE_TYPES = ['CHAKANA', 'USTA', 'ULGURJI'] as const;
+export type PriceType = (typeof PRICE_TYPES)[number];
+
+/** RET-08 — to'lov yozuvi turi (`TOLOV` — standart, `QAYTARISH` — bekor qilingan sotuvdan qaytarilgan pul). */
+export const PAYMENT_TYPES = ['TOLOV', 'QAYTARISH'] as const;
+export type PaymentType = (typeof PAYMENT_TYPES)[number];
+
+/**
+ * D3 (ACCEPTANCE.md, D-bo'lim izohi) — yetkazishga tayinlash holati.
+ * `OrderStatus` (YANGI/TASDIQLANGAN/...) bilan ARALASHTIRILMAYDI — mustaqil
+ * maydon, faqat yetkazuvchi xodimning ish jarayoni uchun.
+ */
+export const DELIVERY_STATUSES = ['TAYINLANMAGAN', 'TAYINLANDI', 'YETKAZILDI'] as const;
+export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
+
+/**
+ * POS-05 (ACCEPTANCE.md, E-bo'lim) — sotuvning fiskal (onlayn-NKM) holati.
+ * `SOZLANMAGAN` — fiskal operator ulanmagan (standart, `NullFiscalAdapter`
+ * — hech qachon soxta `MUVAFFAQIYATLI` bo'lmaydi). `KUTILMOQDA` — javob
+ * kutilmoqda/qayta urinish mumkin. `XATOLIK` — operator rad etdi.
+ */
+export const FISCAL_STATUSES = ['SOZLANMAGAN', 'KUTILMOQDA', 'MUVAFFAQIYATLI', 'XATOLIK', 'URINISH_TUGADI'] as const;
+export type FiscalStatus = (typeof FISCAL_STATUSES)[number];
+
+/** POS-03 (ACCEPTANCE.md, E-bo'lim) — kassa smenasi holati. */
+export const CASH_SHIFT_STATUSES = ['OCHIQ', 'YOPIQ'] as const;
+export type CashShiftStatus = (typeof CASH_SHIFT_STATUSES)[number];
 
 /** Ombor qoldig'ining holati — hisoblanadigan qiymat, bazada ustun emas. */
 export type StockLevel = 'KRITIK' | 'KAM' | 'YETARLI';
@@ -42,6 +84,18 @@ export const MOVEMENT_TYPE_LABEL: Record<MovementType, string> = {
   KIRIM: 'Kirim',
   CHIQIM: 'Chiqim',
   KORREKSIYA: 'Korreksiya',
+};
+
+export const SUPPLY_STATUS_LABEL: Record<SupplyStatus, string> = {
+  OCHIQ: 'Ochiq',
+  YOPILGAN: 'Yopilgan',
+};
+
+export const TRANSFER_STATUS_LABEL: Record<TransferStatus, string> = {
+  YUBORILDI: 'Yuborildi',
+  YOLDA: "Yo'lda",
+  QABUL_QILINDI: 'Qabul qilindi',
+  BEKOR_QILINGAN: 'Bekor qilingan',
 };
 
 export const CUSTOMER_TYPE_LABEL: Record<CustomerType, string> = {
@@ -66,6 +120,41 @@ export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
   NAQD: 'Naqd',
   PLASTIK: 'Plastik',
   OTKAZMA: "O'tkazma",
+};
+
+export const PRICE_TYPE_LABEL: Record<PriceType, string> = {
+  CHAKANA: 'Chakana',
+  USTA: 'Usta',
+  ULGURJI: 'Ulgurji',
+};
+
+export const PAYMENT_TYPE_LABEL: Record<PaymentType, string> = {
+  TOLOV: "To'lov",
+  QAYTARISH: 'Qaytarish',
+};
+
+export const DELIVERY_STATUS_LABEL: Record<DeliveryStatus, string> = {
+  TAYINLANMAGAN: 'Tayinlanmagan',
+  TAYINLANDI: 'Tayinlandi',
+  YETKAZILDI: 'Yetkazildi',
+};
+
+export const FISCAL_STATUS_LABEL: Record<FiscalStatus, string> = {
+  SOZLANMAGAN: 'Fiskal: sozlanmagan',
+  KUTILMOQDA: 'Fiskal: kutilmoqda',
+  MUVAFFAQIYATLI: 'Fiskal: tasdiqlangan',
+  XATOLIK: 'Fiskal: xatolik',
+  // E1 (ACCEPTANCE.md POS-05, 48 soatlik offlayn-urinish oynasi) — fon-job
+  // (`fiscal:retry`) qayta urinish chegarasidan oshgan, qo'lda tekshirish kerak.
+  URINISH_TUGADI: "Fiskal: urinish to'xtatildi",
+};
+
+export const FISCAL_STATUS_BADGE: Record<FiscalStatus, string> = {
+  SOZLANMAGAN: 'badge--qisman',
+  KUTILMOQDA: 'badge--yangi',
+  MUVAFFAQIYATLI: 'badge--tolangan',
+  XATOLIK: 'badge--bekor',
+  URINISH_TUGADI: 'badge--bekor',
 };
 
 export const STOCK_LEVEL_LABEL: Record<StockLevel, string> = {
@@ -97,10 +186,32 @@ export const MOVEMENT_TYPE_BADGE: Record<MovementType, string> = {
   KORREKSIYA: 'badge--korreksiya',
 };
 
+export const SUPPLY_STATUS_BADGE: Record<SupplyStatus, string> = {
+  OCHIQ: 'badge--qisman',
+  YOPILGAN: 'badge--tolangan',
+};
+
+export const TRANSFER_STATUS_BADGE: Record<TransferStatus, string> = {
+  YUBORILDI: 'badge--yangi',
+  YOLDA: 'badge--qisman',
+  QABUL_QILINDI: 'badge--tolangan',
+  BEKOR_QILINGAN: 'badge--bekor',
+};
+
 export const STOCK_LEVEL_BADGE: Record<StockLevel, string> = {
   KRITIK: 'badge--bekor',
   KAM: 'badge--qisman',
   YETARLI: 'badge--yetkazilgan',
+};
+
+export const CASH_SHIFT_STATUS_LABEL: Record<CashShiftStatus, string> = {
+  OCHIQ: 'Ochiq',
+  YOPIQ: 'Yopiq',
+};
+
+export const CASH_SHIFT_STATUS_BADGE: Record<CashShiftStatus, string> = {
+  OCHIQ: 'badge--yangi',
+  YOPIQ: 'badge--tolangan',
 };
 
 /* ===== Jadval yozuvlari (brief 4.1 – 4.12) ===== */
@@ -145,6 +256,8 @@ export interface Supplier {
   is_active: boolean;
   created_at: string;
   product_count?: number;
+  /** RET-05 — `Σsupplies.total_amount − Σsupplier_payments.amount`, `GET /suppliers`/`:id` da keladi. */
+  debt?: number;
 }
 
 export interface Warehouse {
@@ -178,6 +291,46 @@ export interface Product {
   /** Barcha omborlar bo'yicha yig'indi qoldiq — server hisoblab beradi */
   total_stock?: number;
   stock_level?: StockLevel;
+  /**
+   * DAT-04 — `GET /products?warehouseId=<id>` so'ralganda bor: SHU OMBORDAGI
+   * qoldiq (`NewOrderPage.tsx` shundan foydalanadi, alohida `/stock?limit=200`
+   * so'rovi o'rniga). `warehouseId` berilmagan so'rovda `undefined`.
+   */
+  warehouse_stock?: number;
+  /**
+   * RET-01 — qoldiq saqlanadigan bazaviy birlik. Eski/mock javoblarda
+   * bo'lmasligi mumkin — shuning uchun ixtiyoriy; frontend bo'lmasa
+   * `unit_id`ga tushadi (regress yo'q, `NewOrderPage.tsx`ga qarang).
+   */
+  base_unit_id?: number;
+  /**
+   * RET-01 — sotuvda tanlash mumkin bo'lgan birliklar (bazaviy + qo'shimcha
+   * konvertatsiyalar). Bo'lmasa (eski/mock javob) — mahsulot bitta birlik
+   * bilan ishlaydi (regress yo'q).
+   */
+  units?: { id: number; name: string; short_name: string; factor_to_base: number }[];
+  /**
+   * RET-02 — narx toifasi bo'yicha narx. Yozuvi yo'q toifa xaritada YO'Q —
+   * frontend `sale_price`ga fallback qiladi (`resolveUnitPrice`).
+   */
+  prices?: Partial<Record<PriceType, number>>;
+  /**
+   * POS-04 (ACCEPTANCE.md, E-bo'lim) — 17 raqamli MXIK/IKPU kodi. `null` —
+   * "to'ldirilmagan" (UI shunday belgi ko'rsatadi). Eski/mock javoblarda
+   * bo'lmasligi mumkin — ixtiyoriy, regress yo'q.
+   */
+  mxik_code?: string | null;
+  package_code?: string | null;
+  /** POS-04 — QQS stavkasi (%). `0` — QQSsiz ("ozod") tovar. */
+  vat_percent?: number;
+  /** POS-04 — `true` (standart): narx QQS bilan ko'rsatilgan (ichidan). */
+  price_includes_vat?: boolean;
+  /**
+   * POS-01 (ACCEPTANCE.md, E-bo'lim) — skanerdan o'qiladigan tashqi
+   * shtrix-kod (EAN-8/13, UPC). `null`/`undefined` — hali kiritilmagan.
+   * `sku` (ichki BINOKOR kodi) bilan ARALASHTIRILMAYDI.
+   */
+  barcode?: string | null;
 }
 
 export interface Stock {
@@ -197,14 +350,101 @@ export interface StockMovement {
   type: MovementType;
   quantity: number;
   unit_price: number;
-  reference_type: 'ORDER' | 'SUPPLY' | 'MANUAL' | null;
+  reference_type: 'ORDER' | 'SUPPLY' | 'MANUAL' | 'TRANSFER' | null;
   reference_id: number | null;
   note: string | null;
   user_id: number;
   created_at: string;
+  /** RET-07 — faqat `type==='KORREKSIYA'` da ma'noga ega: `true`=qoldiqqa qo'shildi. */
+  is_increase?: boolean | null;
   product?: Pick<Product, 'id' | 'name' | 'sku'> & { unit?: Unit };
   warehouse?: Pick<Warehouse, 'id' | 'name'>;
   user?: Pick<User, 'id' | 'full_name'>;
+}
+
+/* ===== RET-05: ta'minotchi fakturalari va to'lovlari ===== */
+
+export interface SupplyItem {
+  id: number;
+  supply_id: number;
+  product_id: number;
+  quantity: number;
+  purchase_price: number;
+  total_price: number;
+  product?: Pick<Product, 'id' | 'name' | 'sku'> & { unit?: Unit };
+}
+
+export interface Supply {
+  id: number;
+  supplier_id: number;
+  warehouse_id: number;
+  invoice_number: string;
+  total_amount: number;
+  paid_amount: number;
+  status: SupplyStatus;
+  note: string | null;
+  created_by: number;
+  created_at: string;
+  supplier?: Pick<Supplier, 'id' | 'name'>;
+  warehouse?: Pick<Warehouse, 'id' | 'name'>;
+  created_by_user?: Pick<User, 'id' | 'full_name'>;
+  items?: SupplyItem[];
+  item_count?: number;
+}
+
+export interface SupplierPayment {
+  id: number;
+  supplier_id: number;
+  amount: number;
+  user_id: number;
+  paid_at: string;
+  note: string | null;
+}
+
+export interface SupplierStatementLine {
+  date: string;
+  type: 'FAKTURA' | 'TOLOV';
+  reference: string;
+  amount: number;
+  balance: number;
+}
+
+export interface SupplierStatement {
+  supplier: Pick<Supplier, 'id' | 'name'>;
+  from: string | null;
+  to: string | null;
+  opening_balance: number;
+  lines: SupplierStatementLine[];
+  closing_balance: number;
+}
+
+/* ===== RET-06: filiallararo tovar ko'chirish ===== */
+
+export interface WarehouseTransferItem {
+  id: number;
+  transfer_id: number;
+  product_id: number;
+  quantity: number;
+  received_quantity: number | null;
+  product?: Pick<Product, 'id' | 'name' | 'sku'> & { unit?: Unit };
+}
+
+export interface WarehouseTransfer {
+  id: number;
+  from_warehouse_id: number;
+  to_warehouse_id: number;
+  status: TransferStatus;
+  sent_by: number;
+  received_by: number | null;
+  sent_at: string;
+  received_at: string | null;
+  note: string | null;
+  from_warehouse?: Pick<Warehouse, 'id' | 'name'>;
+  to_warehouse?: Pick<Warehouse, 'id' | 'name'>;
+  sender?: Pick<User, 'id' | 'full_name'>;
+  receiver?: Pick<User, 'id' | 'full_name'> | null;
+  items?: WarehouseTransferItem[];
+  item_count?: number;
 }
 
 export interface Customer {
@@ -216,6 +456,11 @@ export interface Customer {
   address: string | null;
   inn: string | null;
   debt: number;
+  /** RET-02 — mijoz narx toifasi. Mock/eski javoblarda yo'q bo'lsa CHAKANA deb qabul qilinadi. */
+  price_type?: PriceType;
+  /** RET-03 — kredit limiti (`0`/berilmagan = limitsiz) va nasiya to'lov muddati (kun). */
+  debt_limit?: number;
+  default_payment_days?: number;
   created_at: string;
   updated_at: string;
   order_count?: number;
@@ -228,9 +473,28 @@ export interface OrderItem {
   order_id: number;
   product_id: number;
   quantity: number;
+  /** RET-01 — sotuv paytida tanlangan birlik. Eski yozuvlar/mockda bo'lmasligi mumkin. */
+  unit_id?: number;
+  unit?: Unit;
   unit_price: number;
+  /**
+   * DE-FIX band 3 (D/E-bo'lim soha mutaxassisi qabul auditi) — mijoz narx
+   * toifasi bo'yicha avtomatik hisoblangan "standart" narx. `unit_price !==
+   * list_price` — kassir qo'lda o'zgartirgan (faqat ADMIN/MENEJER uchun
+   * `OrderDetailPage.tsx`da chizilgan narx bilan ko'rsatiladi). Eski
+   * yozuvlar/mockda yo'q bo'lsa `undefined` — farq ko'rsatilmaydi (regress yo'q).
+   */
+  list_price?: number;
   total_price: number;
-  product?: Pick<Product, 'id' | 'name' | 'sku'> & { unit?: Unit };
+  /** POS-04 — sotuv paytidagi QQS stavkasi (snapshot). Eski yozuvlar/mockda yo'q bo'lsa 0. */
+  vat_percent?: number;
+  /** POS-04 — `total_price` ichidagi/ustidagi QQS summasi (snapshot). */
+  vat_amount?: number;
+  /**
+   * DE-FIX band 1 (POS-02) — chek qatorida kichik shriftda ko'rsatish uchun
+   * `mxik_code`/`barcode` ham qo'shildi (`Product`dagi bilan BIR XIL ma'no).
+   */
+  product?: Pick<Product, 'id' | 'name' | 'sku' | 'mxik_code' | 'barcode'> & { unit?: Unit };
 }
 
 export interface Payment {
@@ -238,6 +502,8 @@ export interface Payment {
   order_id: number;
   amount: number;
   method: PaymentMethod;
+  /** RET-08 — `TOLOV` (standart) yoki `QAYTARISH`. Eski yozuvlar/mockda yo'q bo'lsa TOLOV deb qabul qilinadi. */
+  type?: PaymentType;
   user_id: number;
   paid_at: string;
   note: string | null;
@@ -257,27 +523,80 @@ export interface Order {
   total_amount: number;
   paid_amount: number;
   note: string | null;
+  /** RET-03 — nasiya to'lov muddati; to'liq to'langan sotuvda `null`. Eski yozuvlarda yo'q bo'lishi mumkin. */
+  due_date?: string | null;
+  /**
+   * D3 — yetkazishga tayinlash. Eski yozuvlarda (mock/eski javob) yo'q
+   * bo'lishi mumkin, shuning uchun hammasi ixtiyoriy — `delivery_status`
+   * yo'q bo'lsa `'TAYINLANMAGAN'` deb qabul qilinadi (`OrderDetailPage.tsx`).
+   */
+  delivery_user_id?: number | null;
+  delivery_status?: DeliveryStatus;
+  delivery_assigned_at?: string | null;
+  delivery_completed_at?: string | null;
+  /** POS-04 — SUM(order_items.vat_amount) snapshot. Eski yozuvlar/mockda yo'q bo'lsa 0. */
+  vat_total?: number;
+  /** POS-05 — fiskal (onlayn-NKM) holati. Eski yozuvlar/mockda yo'q bo'lsa "SOZLANMAGAN" deb talqin qilinadi. */
+  fiscal_status?: FiscalStatus;
   created_at: string;
   updated_at: string;
-  customer?: Pick<Customer, 'id' | 'full_name' | 'type' | 'phone'>;
+  /**
+   * `address` FAQAT bitta buyurtma tafsilotida (`GET /orders/:id`), va
+   * FAQAT tayinlangan OMBORCHI uchun ochiladi (kontekstli PII istisnosi) —
+   * ro'yxatda (`GET /orders`) hech qachon kelmaydi.
+   */
+  customer?: Pick<Customer, 'id' | 'full_name' | 'type' | 'phone'> & { address?: string | null };
   warehouse?: Pick<Warehouse, 'id' | 'name'>;
   user?: Pick<User, 'id' | 'full_name'>;
+  delivery_user?: Pick<User, 'id' | 'full_name'>;
   items?: OrderItem[];
   payments?: Payment[];
   item_count?: number;
 }
 
+/* ===== POS-03: kassa smenasi (X/Z hisobot) ===== */
+
+export interface CashShift {
+  id: number;
+  warehouse_id: number;
+  opened_by: number;
+  opened_at: string;
+  starting_cash: number;
+  closed_by: number | null;
+  closed_at: string | null;
+  /** Ochiq smenada JONLI hisoblanadi (X-hisobot) — yopilganda muhrlanadi (Z-hisobot). */
+  expected_cash: number | null;
+  /** `is_forced=true` bo'lsa `null` ("tasdiqlanmagan"). */
+  actual_cash: number | null;
+  difference: number | null;
+  status: CashShiftStatus;
+  /** ADMIN majburan yopgan — `actual_cash`/`difference` yo'q. */
+  is_forced: boolean;
+  warehouse?: Pick<Warehouse, 'id' | 'name'>;
+  opened_by_user?: Pick<User, 'id' | 'full_name'>;
+  closed_by_user?: Pick<User, 'id' | 'full_name'> | null;
+}
+
 /* ===== Hisobot javoblari (brief 6-bo'lim) ===== */
 
+/**
+ * `monthly_sales`/`monthly_sales_delta`/`unpaid_amount`/`unpaid_delta` —
+ * moliyaviy KPI. Backend (`ReportsService.dashboard`, `canSeeFinancialKpi`)
+ * OMBORCHI uchun bu maydonlarni javobdan BUTUNLAY olib tashlaydi (SEC-02/
+ * SEC-05 bilan bir xil niqoblash uslubi — UI'da yashirish yetarli emas),
+ * shuning uchun ixtiyoriy (`?`). `DashboardPage.tsx` ularni rol bo'yicha
+ * (`canSeeRevenueKpi`/`canSeeDebtKpi`) shartli render qiladi, shunday qilib
+ * maydon yo'qligida ham yiqilmaydi.
+ */
 export interface DashboardReport {
-  monthly_sales: number;
-  monthly_sales_delta: number;
+  monthly_sales?: number;
+  monthly_sales_delta?: number;
   active_customers: number;
   active_customers_delta: number;
   low_stock_count: number;
   low_stock_delta: number;
-  unpaid_amount: number;
-  unpaid_delta: number;
+  unpaid_amount?: number;
+  unpaid_delta?: number;
   sales_chart: { month: string; amount: number }[];
   category_share: { name: string; amount: number; percent: number }[];
   recent_orders: Order[];
@@ -297,6 +616,10 @@ export interface SalesReport {
   average_check: number;
   net_profit: number;
   net_profit_delta: number;
+  /** RET-08 — naqd oqimi (`payments`dan TOLOV/QAYTARISH ayirmasi), `total_revenue`dan farqli. */
+  net_cash_flow?: number;
+  /** POS-04 — tanlangan davrdagi QQS yig'indisi (`order_items.vat_amount`, MUHRLANGAN qiymat). */
+  vat_total?: number;
   monthly: { month: string; revenue: number; profit: number }[];
   top_products: {
     product_id: number;
@@ -311,6 +634,30 @@ export interface SalesReport {
     order_count: number;
     total: number;
   }[];
+}
+
+/* ===== SYS-02: Audit jurnali ===== */
+
+/** `GET /audit-logs` (faqat ADMIN) qaytaradigan bitta yozuv. */
+export interface AuditLog {
+  id: number;
+  user_id: number | null;
+  user_role: string | null;
+  action: string;
+  entity: string;
+  entity_id: string | null;
+  method: string;
+  path: string;
+  status_code: number;
+  ip_address: string | null;
+  user_agent: string | null;
+  summary: string | null;
+  /** O'zgarishdan OLDINGI holat — faqat o'zgargan maydonlar. `CREATE` uchun `null`. */
+  old_value: Record<string, unknown> | null;
+  /** O'zgarishdan KEYINGI holat — faqat o'zgargan maydonlar. `DELETE` uchun `null`. */
+  new_value: Record<string, unknown> | null;
+  created_at: string;
+  user?: Pick<User, 'id' | 'full_name' | 'email'> | null;
 }
 
 /* ===== Autentifikatsiya ===== */

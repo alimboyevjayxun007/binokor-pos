@@ -11,7 +11,22 @@
  */
 import axios, { AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
 
-export const API_BASE_URL = '/api/v1';
+/**
+ * Backend manzili — standart holatda Vite dev-proksi (`vite.config.ts`)
+ * orqali nisbiy `/api/v1` yo'li ishlatiladi. `VITE_API_URL` orqali to'liq
+ * URL (masalan `https://api.binokor.uz/api/v1`) berish mumkin — bu
+ * production buildda backend boshqa domenda/portda bo'lganda kerak bo'ladi.
+ */
+export const API_BASE_URL = import.meta.env.VITE_API_URL?.trim() || '/api/v1';
+
+/**
+ * Haqiqiy "real rejim" belgisi: mock (MSW) FAQAT dev serverida VA
+ * `VITE_USE_MOCK=true` bo'lganda yoqiladi. Production build (`vite build`)
+ * paytida `import.meta.env.DEV` statik ravishda `false`ga almashtiriladi —
+ * shuning uchun quyidagi shart va unga bog'liq `import('./mocks/browser')`
+ * (`main.tsx`) prod bundlega umuman TUSHMAYDI (dead-code elimination).
+ */
+export const IS_MOCK_MODE = import.meta.env.DEV && import.meta.env.VITE_USE_MOCK === 'true';
 
 export interface ListMeta {
   page: number;

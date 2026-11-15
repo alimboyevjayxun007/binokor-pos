@@ -203,7 +203,7 @@ export default function ReportsPage() {
         ) : (
           <>
             {/* XULOSA QATORI */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-5">
+            <div className="grid grid-cols-2 lg:grid-cols-6 gap-5">
               <StatBox label="Jami tushum" value={data.total_revenue} kind="money" />
               <StatBox label="Sotuvlar soni" value={data.order_count} kind="number" unit="ta" />
               <StatBox label="O'rtacha chek" value={data.average_check} kind="money" />
@@ -214,6 +214,19 @@ export default function ReportsPage() {
                 tone="success"
                 hint={`+${data.net_profit_delta}%`}
               />
+              {/* RET-08 — naqd oqimi (payments TOLOV/QAYTARISH), hisob-faktura tushumidan farqli. */}
+              {data.net_cash_flow !== undefined ? (
+                <StatBox
+                  label="Naqd oqimi"
+                  value={data.net_cash_flow}
+                  kind="money"
+                  tone={data.net_cash_flow < 0 ? 'danger' : undefined}
+                />
+              ) : null}
+              {/* POS-04 (ACCEPTANCE.md, E-bo'lim) — soliq hisoboti uchun QQS yig'indisi. */}
+              {data.vat_total !== undefined ? (
+                <StatBox label="QQS yig'indisi" value={data.vat_total} kind="money" />
+              ) : null}
             </div>
 
             {/* ASOSIY GRAFIK */}

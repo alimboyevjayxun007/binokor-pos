@@ -1,8 +1,9 @@
+import { useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Minus, Plus } from 'lucide-react';
+import { ClipboardList, Minus, Plus } from 'lucide-react';
 import {
   Card, CardHeader, Field, Input, Select, Textarea, Button, toast,
 } from '@/shared/ui';
@@ -25,6 +26,12 @@ const movementSchema = z.object({
   note: z.string().optional(),
 });
 
+/** RET-07 — KORREKSIYA yo'nalishi: `true`=qoldiqqa qo'shish, `false`=ayirish. */
+const CORRECTION_DIRECTIONS = [
+  { value: false, label: 'Ayirish (kam chiqdi)' },
+  { value: true, label: "Qo'shish (ortiqcha chiqdi)" },
+] as const;
+
 type MovementFormValues = z.infer<typeof movementSchema>;
 
 const EMPTY_VALUES: MovementFormValues = {
@@ -38,6 +45,9 @@ export function NewMovementForm({
   onTypeChange: (type: MovementType) => void;
 }) {
   const queryClient = useQueryClient();
+
+  // RET-07 — faqat `type==='KORREKSIYA'` da ko'rsatiladi/yuboriladi.
+  const [isIncrease, setIsIncrease] = useState(false);
 
   const {
     register, handleSubmit, control, reset, formState: { errors },
@@ -72,11 +82,15 @@ export function NewMovementForm({
     enabled: Boolean(selectedProduct),
   });
 
+  // RET-07 — KORREKSIYA uchun yo'nalish `isIncrease` orqali aniqlanadi;
+  // KIRIM doim qo'shadi, CHIQIM va kamaytiruvchi KORREKSIYA ayiradi.
+  const isAdding = type === 'KIRIM' || (type === 'KORREKSIYA' && isIncrease);
+
   const currentQty = stockLookup.data?.data[0]?.per_warehouse
     .find((p) => p.warehouse_id === warehouseId)?.quantity ?? 0;
-  const nextQty = type === 'KIRIM' ? currentQty + (quantity || 0) : currentQty - (quantity || 0);
+  const nextQty = isAdding ? currentQty + (quantity || 0) : currentQty - (quantity || 0);
   const showStockHint = Boolean(selectedProduct) && Boolean(warehouseId);
-  const insufficient = showStockHint && type === 'CHIQIM' && nextQty < 0;
+  const insufficient = showStockHint && !isAdding && nextQty < 0;
 
   const mutation = useMutation({
     mutationFn: (values: MovementFormValues) => postItem<StockMovement>('/stock-movements', {
@@ -87,10 +101,12 @@ export function NewMovementForm({
       unit_price: values.unit_price,
       reference_type: 'MANUAL',
       note: values.note?.trim() || null,
+      ...(type === 'KORREKSIYA' ? { is_increase: isIncrease } : {}),
     }),
     onSuccess: () => {
       toast.success('Harakat saqlandi');
       reset(EMPTY_VALUES);
+      setIsIncrease(false);
       void queryClient.invalidateQueries({ queryKey: qk.movements.all() });
       void queryClient.invalidateQueries({ queryKey: qk.stock.all() });
       void queryClient.invalidateQueries({ queryKey: qk.products.all() });
@@ -105,7 +121,7 @@ export function NewMovementForm({
     mutation.mutate(values);
   };
 
-  const actionLabel = type === 'KIRIM' ? 'Kirimni' : 'Chiqimni';
+  const actionLabel = type === 'KIRIM' ? 'Kirimni' : type === 'CHIQIM' ? 'Chiqimni' : 'Korreksiyani';
 
   return (
     <Card className="xl:sticky xl:top-0 self-start">
@@ -143,7 +159,48 @@ export function NewMovementForm({
             <Minus size={16} />
             Chiqim
           </button>
+          <button
+            type="button"
+            className="flex-1 flex items-center justify-center gap-2"
+            style={{
+              height: 40,
+              fontWeight: 600,
+              fontSize: 'var(--fs-body)',
+              borderLeft: '1px solid var(--border)',
+              background: type === 'KORREKSIYA' ? 'var(--warning-500)' : 'var(--bg-surface)',
+              color: type === 'KORREKSIYA' ? 'var(--neutral-0)' : 'var(--text-primary)',
+            }}
+            onClick={() => onTypeChange('KORREKSIYA')}
+          >
+            <ClipboardList size={16} />
+            Korreksiya
+          </button>
         </div>
+
+        {/* RET-07 — inventarizatsiya natijasida musbat (ortiqcha chiqqan)
+            yoki manfiy (kam chiqqan) korreksiya tanlanadi. */}
+        {type === 'KORREKSIYA' ? (
+          <div className="flex" style={{ border: '1px solid var(--border)', borderRadius: 'var(--r-md)', overflow: 'hidden' }}>
+            {CORRECTION_DIRECTIONS.map((direction) => (
+              <button
+                key={String(direction.value)}
+                type="button"
+                className="flex-1 flex items-center justify-center"
+                style={{
+                  height: 36,
+                  fontSize: 'var(--fs-small)',
+                  fontWeight: 600,
+                  borderLeft: direction.value ? '1px solid var(--border)' : undefined,
+                  background: isIncrease === direction.value ? 'var(--brand-600)' : 'var(--bg-surface)',
+                  color: isIncrease === direction.value ? 'var(--neutral-0)' : 'var(--text-primary)',
+                }}
+                onClick={() => setIsIncrease(direction.value)}
+              >
+                {direction.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
 
         <Field label="Ombor" error={errors.warehouse_id?.message}>
           <Select invalid={Boolean(errors.warehouse_id)} {...register('warehouse_id', { valueAsNumber: true })}>

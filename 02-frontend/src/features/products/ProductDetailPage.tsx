@@ -10,6 +10,7 @@ import {
 import { apiErrorMessage } from '@/shared/lib/api';
 import { formatDate, formatMoney, formatQuantity } from '@/shared/lib/format';
 import { useNow } from '@/shared/hooks';
+import { canManageStock, isManager, useAuth } from '@/features/auth/auth.store';
 import {
   computeStockLevel, useDeleteProduct, useProduct, useProductMovements, useProductStockRow,
 } from './products.api';
@@ -18,6 +19,10 @@ export default function ProductDetailPage() {
   const now = useNow();
   const routeParams = useParams<{ id: string }>();
   const navigate = useNavigate();
+  // SEC-05 — rol har doim `useAuth()` dan RENDER VAQTIDA o'qiladi.
+  const user = useAuth((s) => s.user);
+  const canManage = isManager(user);
+  const canStock = canManageStock(user);
   const productId = Number(routeParams.id);
   const validId = Number.isFinite(productId) && productId > 0;
 
@@ -77,8 +82,12 @@ export default function ProductDetailPage() {
   }
 
   const stockRow = stockRowQuery.data;
-  const profit = product.sale_price - product.purchase_price;
-  const margin = product.sale_price > 0 ? (profit / product.sale_price) * 100 : 0;
+  // SEC-02 — OMBORCHI/SOTUVCHI uchun backend `purchase_price`ni butunlay
+  // olib tashlaydi (undefined), shu sababli "Narxlar" blokini ko'rsatishdan
+  // oldin aniq tekshiramiz — `NaN` chiqib ketmasligi uchun.
+  const hasPurchasePrice = canManage && product.purchase_price != null;
+  const profit = hasPurchasePrice ? product.sale_price - product.purchase_price : 0;
+  const margin = hasPurchasePrice && product.sale_price > 0 ? (profit / product.sale_price) * 100 : 0;
 
   const criticalWarehouse = stockRow?.per_warehouse.find(
     (w) => computeStockLevel(w.quantity, product.min_stock) === 'KRITIK',
@@ -98,15 +107,22 @@ export default function ProductDetailPage() {
         subtitle={`SKU: ${product.sku} · ${product.category?.name ?? '—'} · ${product.supplier?.name ?? "Yetkazib beruvchisiz"}`}
         actions={
           <>
-            <Button variant="secondary" icon={<Pencil size={16} />} onClick={() => navigate('/products')}>
-              Tahrirlash
-            </Button>
-            <Button variant="secondary" icon={<Download size={16} />} onClick={() => navigate('/warehouse/movements')}>
-              Kirim qilish
-            </Button>
-            <Button variant="danger" icon={<Trash2 size={16} />} onClick={() => setDeleteOpen(true)}>
-              O'chirish
-            </Button>
+            {/* SEC-05 — "Tahrirlash"/"O'chirish" faqat ADMIN/MENEJER */}
+            {canManage ? (
+              <Button variant="secondary" icon={<Pencil size={16} />} onClick={() => navigate('/products')}>
+                Tahrirlash
+              </Button>
+            ) : null}
+            {canStock ? (
+              <Button variant="secondary" icon={<Download size={16} />} onClick={() => navigate('/warehouse/movements')}>
+                Kirim qilish
+              </Button>
+            ) : null}
+            {canManage ? (
+              <Button variant="danger" icon={<Trash2 size={16} />} onClick={() => setDeleteOpen(true)}>
+                O'chirish
+              </Button>
+            ) : null}
           </>
         }
       />
@@ -157,6 +173,25 @@ export default function ProductDetailPage() {
                   <div className="row flex-between">
                     <span className="t-small muted">Qo'shilgan</span>
                     <span className="t-small strong">{formatDate(product.created_at)}</span>
+                  </div>
+                  {/* E1 — POS-04 (ACCEPTANCE.md, E-bo'lim): MXIK/IKPU va QQS
+                      hozirgacha faqat forma modalida ko'rinardi — soliq
+                      hisoboti uchun mahsulot tafsilotida ham ko'rsatiladi. */}
+                  <div className="row flex-between">
+                    <span className="t-small muted">MXIK/IKPU kodi</span>
+                    {product.mxik_code ? (
+                      <span className="t-small strong">{product.mxik_code}</span>
+                    ) : (
+                      <span className="badge" style={{ background: 'var(--warning-50)', color: 'var(--warning-600)' }}>
+                        To'ldirilmagan
+                      </span>
+                    )}
+                  </div>
+                  <div className="row flex-between">
+                    <span className="t-small muted">QQS stavkasi</span>
+                    <span className="t-small strong">
+                      {(product.vat_percent ?? 12)}%{product.price_includes_vat === false ? " (ustidan)" : " (ichidan)"}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -238,29 +273,36 @@ export default function ProductDetailPage() {
 
         <div className="col gap-5">
 
-          <Card>
-            <CardHeader title="Narxlar" />
-            <CardBody>
-              <div className="row flex-between">
-                <span className="t-small muted">Kelish narxi</span>
-                <span className="t-small strong">{formatMoney(product.purchase_price)}</span>
-              </div>
-              <div className="row flex-between">
-                <span className="t-small muted">Sotuv narxi</span>
-                <span className="strong" style={{ fontSize: 'var(--fs-h2)', fontWeight: 700 }}>
-                  {formatMoney(product.sale_price)}
-                </span>
-              </div>
-              <div className="row flex-between">
-                <span className="t-small muted">Foyda</span>
-                <span className="t-small strong">{formatMoney(profit)}</span>
-              </div>
-              <div className="row flex-between">
-                <span className="t-small muted">Marja</span>
-                <span className="t-small strong" style={{ color: 'var(--success-500)' }}>{margin.toFixed(1)}%</span>
-              </div>
-            </CardBody>
-          </Card>
+          {/* SEC-05/SEC-02 — "Narxlar" bloki (tannarx/foyda/marja) faqat ADMIN/MENEJER */}
+          {canManage ? (
+            <Card>
+              <CardHeader title="Narxlar" />
+              <CardBody>
+                <div className="row flex-between">
+                  <span className="t-small muted">Kelish narxi</span>
+                  <span className="t-small strong">
+                    {hasPurchasePrice ? formatMoney(product.purchase_price) : '—'}
+                  </span>
+                </div>
+                <div className="row flex-between">
+                  <span className="t-small muted">Sotuv narxi</span>
+                  <span className="strong" style={{ fontSize: 'var(--fs-h2)', fontWeight: 700 }}>
+                    {formatMoney(product.sale_price)}
+                  </span>
+                </div>
+                <div className="row flex-between">
+                  <span className="t-small muted">Foyda</span>
+                  <span className="t-small strong">{hasPurchasePrice ? formatMoney(profit) : '—'}</span>
+                </div>
+                <div className="row flex-between">
+                  <span className="t-small muted">Marja</span>
+                  <span className="t-small strong" style={{ color: 'var(--success-500)' }}>
+                    {hasPurchasePrice ? `${margin.toFixed(1)}%` : '—'}
+                  </span>
+                </div>
+              </CardBody>
+            </Card>
+          ) : null}
 
           <Card>
             <CardHeader title="Statistika (30 kun)" />

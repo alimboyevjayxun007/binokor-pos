@@ -12,6 +12,7 @@ export const qk = {
     list: (params: ListParams) => ['products', 'list', params] as const,
     one: (id: number) => ['products', 'one', id] as const,
     lowStock: () => ['products', 'low-stock'] as const,
+    lowStockList: (limit: number) => ['products', 'low-stock', 'list', limit] as const,
   },
   categories: {
     all: () => ['categories'] as const,
@@ -21,10 +22,22 @@ export const qk = {
   suppliers: {
     all: () => ['suppliers'] as const,
     list: (params?: ListParams) => ['suppliers', 'list', params ?? {}] as const,
+    one: (id: number) => ['suppliers', 'one', id] as const,
+    statement: (id: number, params?: ListParams) => ['suppliers', 'statement', id, params ?? {}] as const,
   },
   warehouses: {
     all: () => ['warehouses'] as const,
     list: (params?: ListParams) => ['warehouses', 'list', params ?? {}] as const,
+  },
+  supplies: {
+    all: () => ['supplies'] as const,
+    list: (params?: ListParams) => ['supplies', 'list', params ?? {}] as const,
+    one: (id: number) => ['supplies', 'one', id] as const,
+  },
+  warehouseTransfers: {
+    all: () => ['warehouse-transfers'] as const,
+    list: (params?: ListParams) => ['warehouse-transfers', 'list', params ?? {}] as const,
+    one: (id: number) => ['warehouse-transfers', 'one', id] as const,
   },
   stock: {
     all: () => ['stock'] as const,
@@ -43,6 +56,8 @@ export const qk = {
     all: () => ['orders'] as const,
     list: (params: ListParams) => ['orders', 'list', params] as const,
     one: (id: number) => ['orders', 'one', id] as const,
+    // D3 — yetkazishga tayinlash dropdown'i uchun nomzodlar ro'yxati.
+    deliveryCandidates: () => ['orders', 'delivery-candidates'] as const,
   },
   users: {
     all: () => ['users'] as const,
@@ -51,5 +66,26 @@ export const qk = {
   reports: {
     dashboard: () => ['reports', 'dashboard'] as const,
     sales: (params?: ListParams) => ['reports', 'sales', params ?? {}] as const,
+  },
+  auditLogs: {
+    all: () => ['audit-logs'] as const,
+    list: (params?: ListParams) => ['audit-logs', 'list', params ?? {}] as const,
+  },
+  // POS-05 (ACCEPTANCE.md, E-bo'lim) — fiskal holat (alohida modul, `orders`
+  // kalitidan ATAYLAB mustaqil — D3 `orders` kesimini kengaytirmoqda).
+  fiscal: {
+    status: (orderId: number) => ['fiscal', 'status', orderId] as const,
+    // E1 (ACCEPTANCE.md POS-05, 48 soatlik offlayn-urinish oynasi).
+    offlineWarnings: () => ['fiscal', 'offline-warnings'] as const,
+  },
+  // POS-03 — kassa smenasi.
+  cashShifts: {
+    all: () => ['cash-shifts'] as const,
+    list: (params?: ListParams) => ['cash-shifts', 'list', params ?? {}] as const,
+    current: (warehouseId: number) => ['cash-shifts', 'current', warehouseId] as const,
+  },
+  // DE-FIX band 1 (POS-02) — chek rekvizitlari (`GET /config/receipt`).
+  config: {
+    receipt: () => ['config', 'receipt'] as const,
   },
 } as const;

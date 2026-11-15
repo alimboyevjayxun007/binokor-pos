@@ -1,0 +1,223 @@
+/**
+ * RET-04 (ACCEPTANCE.md, D-bo'lim) — `CustomersPage` dagi "To'lov qabul
+ * qilish" (FIFO) modali uchun frontend testi.
+ *
+ * NACHALNIK KO'RIGI — D1 ishchi agenti bu testni yozmagan edi (backend
+ * `customers.e2e-spec.ts`da RET-04 FIFO stsenariysi bor, lekin frontend
+ * tarafda yo'q edi). Shu bilan birga, tugmaning o'zi `OrderDetailPage.tsx`
+ * dagi "To'lov qo'shish" (SEC-05 — `canSell`) bilan BIR XIL rol matritsasiga
+ * ega bo'lishi kerak edi (backend `@Roles(ADMIN,MENEJER,SOTUVCHI)`), lekin
+ * ilgari rolga qaramasdan har doim ko'rsatilardi — shu nuqson ham shu
+ * ko'rikda tuzatildi (`CustomersPage.tsx`ga `canSell` tekshiruvi qo'shildi).
+ */
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Customer, UserRole } from '@/shared/types/domain';
+import type { ListResponse } from '@/shared/lib/api';
+
+const DEBTOR: Customer = {
+  id: 1,
+  full_name: 'Qarzdor Aziz',
+  type: 'JISMONIY',
+  phone: '+998901234567',
+  email: null,
+  address: null,
+  inn: null,
+  debt: 36_000,
+  price_type: 'CHAKANA',
+  debt_limit: 0,
+  default_payment_days: 15,
+  created_at: '2026-01-01T00:00:00.000Z',
+  updated_at: '2026-01-01T00:00:00.000Z',
+  order_count: 3,
+  total_purchase: 36_000,
+  last_order_at: '2026-01-05T00:00:00.000Z',
+};
+
+const PAID_UP: Customer = {
+  ...DEBTOR,
+  id: 2,
+  full_name: "To'liq to'lagan Vali",
+  debt: 0,
+};
+
+const ALL_CUSTOMERS = [DEBTOR, PAID_UP];
+
+function response(rows: Customer[]): ListResponse<Customer> {
+  return { data: rows, meta: { page: 1, limit: 10, total: rows.length, totalPages: 1 } };
+}
+
+const { getListMock, postItemMock, defaultGetListImpl } = vi.hoisted(() => {
+  const defaultGetListImpl = async () => response(ALL_CUSTOMERS);
+  return {
+    defaultGetListImpl,
+    getListMock: vi.fn(defaultGetListImpl),
+    postItemMock: vi.fn(async () => ({ ...DEBTOR, debt: 0 })),
+  };
+});
+
+vi.mock('@/shared/lib/api', async () => {
+  const actual = await vi.importActual<typeof import('@/shared/lib/api')>('@/shared/lib/api');
+  return {
+    ...actual,
+    getList: getListMock,
+    postItem: postItemMock,
+    patchItem: vi.fn(),
+    deleteItem: vi.fn(),
+  };
+});
+
+import CustomersPage from './CustomersPage';
+import { useAuth } from '@/features/auth/auth.store';
+
+function setRole(role: UserRole) {
+  useAuth.setState({
+    user: { id: 99, full_name: 'Test', email: 't@binokor.uz', role, phone: null, is_active: true, created_at: '', updated_at: '' },
+    initialized: true,
+  });
+}
+
+function renderPage(role: UserRole) {
+  setRole(role);
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <CustomersPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  getListMock.mockReset();
+  getListMock.mockImplementation(defaultGetListImpl);
+  postItemMock.mockReset();
+  postItemMock.mockImplementation(async () => ({ ...DEBTOR, debt: 0 }));
+});
+
+describe("CustomersPage — RET-04 to'lov qabul qilish tugmasi (rol matritsasi)", () => {
+  for (const role of ['ADMIN', 'MENEJER', 'SOTUVCHI'] as const) {
+    it(`${role} uchun qarzdor mijozda "To'lov qabul qilish" tugmasi ko'rinadi`, async () => {
+      renderPage(role);
+      await screen.findByText('Qarzdor Aziz');
+
+      const row = screen.getByText('Qarzdor Aziz').closest('tr');
+      expect(within(row!).getByLabelText("To'lov qabul qilish")).toBeInTheDocument();
+    });
+  }
+
+  it("OMBORCHI uchun qarzdor mijozda ham \"To'lov qabul qilish\" tugmasi YO'Q (backend @Roles bilan bir xil)", async () => {
+    renderPage('OMBORCHI');
+    await screen.findByText('Qarzdor Aziz');
+
+    const row = screen.getByText('Qarzdor Aziz').closest('tr');
+    expect(within(row!).queryByLabelText("To'lov qabul qilish")).not.toBeInTheDocument();
+  });
+
+  it("qarzi yo'q mijozda hech qaysi rol uchun tugma ko'rinmaydi", async () => {
+    renderPage('ADMIN');
+    await screen.findByText("To'liq to'lagan Vali");
+
+    const row = screen.getByText("To'liq to'lagan Vali").closest('tr');
+    expect(within(row!).queryByLabelText("To'lov qabul qilish")).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * SEC-05 (UX-FIX 2026-11-14) — "+ Yangi mijoz" va qatordagi
+ * "Tahrirlash"/"O'chirish" ilgari HECH QANDAY rol tekshiruvisiz (shartsiz)
+ * render qilinardi — OMBORCHI formani to'ldirib "Saqlash" bosgandan keyin
+ * gina 403 ko'rardi (Phantom-UI). Backend ruxsat matritsasiga mos:
+ * `POST/PATCH /customers` -> ADMIN/MENEJER/SOTUVCHI, `DELETE` -> faqat
+ * ADMIN/MENEJER.
+ */
+describe('CustomersPage — SEC-05 CRUD tugmalari (rol matritsasi)', () => {
+  for (const role of ['ADMIN', 'MENEJER', 'SOTUVCHI'] as const) {
+    it(`${role} uchun "Yangi mijoz" va "Tahrirlash" ko'rinadi`, async () => {
+      renderPage(role);
+      await screen.findByText('Qarzdor Aziz');
+
+      expect(screen.getByRole('button', { name: 'Yangi mijoz' })).toBeInTheDocument();
+      const row = screen.getByText('Qarzdor Aziz').closest('tr');
+      expect(within(row!).getByLabelText('Tahrirlash')).toBeInTheDocument();
+    });
+  }
+
+  for (const role of ['ADMIN', 'MENEJER'] as const) {
+    it(`${role} uchun "O'chirish" ham ko'rinadi`, async () => {
+      renderPage(role);
+      await screen.findByText('Qarzdor Aziz');
+
+      const row = screen.getByText('Qarzdor Aziz').closest('tr');
+      expect(within(row!).getByLabelText("O'chirish")).toBeInTheDocument();
+    });
+  }
+
+  it('SOTUVCHI uchun "O\'chirish" YO\'Q (backend @Roles bilan bir xil — faqat ADMIN/MENEJER)', async () => {
+    renderPage('SOTUVCHI');
+    await screen.findByText('Qarzdor Aziz');
+
+    const row = screen.getByText('Qarzdor Aziz').closest('tr');
+    expect(within(row!).queryByLabelText("O'chirish")).not.toBeInTheDocument();
+  });
+
+  it('OMBORCHI uchun "Yangi mijoz"/"Tahrirlash"/"O\'chirish" UCHALASI HAM YO\'Q', async () => {
+    renderPage('OMBORCHI');
+    await screen.findByText('Qarzdor Aziz');
+
+    expect(screen.queryByRole('button', { name: 'Yangi mijoz' })).not.toBeInTheDocument();
+    const row = screen.getByText('Qarzdor Aziz').closest('tr');
+    expect(within(row!).queryByLabelText('Tahrirlash')).not.toBeInTheDocument();
+    expect(within(row!).queryByLabelText("O'chirish")).not.toBeInTheDocument();
+  });
+});
+
+describe("CustomersPage — RET-04 FIFO to'lov modali", () => {
+  it('modal umumiy qarzni ko\'rsatadi va summa unga teng bo\'lib oldindan to\'ldiriladi', async () => {
+    renderPage('SOTUVCHI');
+    await screen.findByText('Qarzdor Aziz');
+
+    const user = userEvent.setup();
+    const row = screen.getByText('Qarzdor Aziz').closest('tr');
+    await user.click(within(row!).getByLabelText("To'lov qabul qilish"));
+
+    expect(await screen.findByText(/Umumiy qarz/)).toBeInTheDocument();
+    expect(screen.getByDisplayValue('36000')).toBeInTheDocument();
+  });
+
+  it("\"Qabul qilish\" bosilsa POST /customers/:id/payments {amount, method} yuboradi", async () => {
+    renderPage('SOTUVCHI');
+    await screen.findByText('Qarzdor Aziz');
+
+    const user = userEvent.setup();
+    const row = screen.getByText('Qarzdor Aziz').closest('tr');
+    await user.click(within(row!).getByLabelText("To'lov qabul qilish"));
+    await screen.findByText(/Umumiy qarz/);
+
+    await user.click(screen.getByRole('button', { name: 'Qabul qilish' }));
+
+    await waitFor(() => {
+      expect(postItemMock).toHaveBeenCalledWith('/customers/1/payments', { amount: 36_000, method: 'NAQD' });
+    });
+  });
+
+  it('muvaffaqiyatli to\'lovdan keyin modal yopiladi', async () => {
+    renderPage('SOTUVCHI');
+    await screen.findByText('Qarzdor Aziz');
+
+    const user = userEvent.setup();
+    const row = screen.getByText('Qarzdor Aziz').closest('tr');
+    await user.click(within(row!).getByLabelText("To'lov qabul qilish"));
+    await screen.findByText(/Umumiy qarz/);
+
+    await user.click(screen.getByRole('button', { name: 'Qabul qilish' }));
+
+    await waitFor(() => {
+      expect(screen.queryByText(/Umumiy qarz/)).not.toBeInTheDocument();
+    });
+  });
+});

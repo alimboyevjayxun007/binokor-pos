@@ -17,6 +17,7 @@ import { formatDate, formatMonth, formatMoney, formatMoneyShort } from '@/shared
 import { qk } from '@/shared/lib/queryKeys';
 import { useNow } from '@/shared/hooks';
 import type { DashboardReport } from '@/shared/types/domain';
+import { canSell, isManager, useAuth } from '@/features/auth/auth.store';
 
 type ChartRange = 'month' | 'quarter' | 'year';
 
@@ -32,6 +33,15 @@ const CATEGORY_COLORS = [
 ];
 
 export default function DashboardPage() {
+  // SEC-05 — rol har doim `useAuth()` dan RENDER VAQTIDA o'qiladi.
+  const user = useAuth((s) => s.user);
+  const canCreateOrder = canSell(user);
+  // Moliyaviy KPI (aylanma/oylik sotuv, to'lanmagan qarz) — ADMIN/MENEJER
+  // uchun to'liq, SOTUVCHI uchun faqat sotuv hajmi (minimallashtirilgan),
+  // OMBORCHI uchun umuman yo'q.
+  const canSeeRevenueKpi = isManager(user) || canSell(user);
+  const canSeeDebtKpi = isManager(user);
+
   const [range, setRange] = useState<ChartRange>('month');
   const today = useNow();
 
@@ -52,9 +62,11 @@ export default function DashboardPage() {
         actions={
           <>
             <Button variant="secondary" icon={<Calendar />}>Oxirgi 30 kun</Button>
-            <Link to="/orders/new">
-              <Button variant="primary" icon={<Plus />}>Yangi sotuv</Button>
-            </Link>
+            {canCreateOrder ? (
+              <Link to="/orders/new">
+                <Button variant="primary" icon={<Plus />}>Yangi sotuv</Button>
+              </Link>
+            ) : null}
           </>
         }
       />
@@ -63,20 +75,35 @@ export default function DashboardPage() {
         <ErrorBlock message="Boshqaruv paneli ma'lumotlarini yuklab bo'lmadi." onRetry={() => refetch()} />
       ) : (
         <div className="flex flex-col gap-5">
-          {/* KPI qatori */}
+          {/*
+            KPI qatori — SEC-05: moliyaviy KPI (aylanma/qarz) ADMIN/MENEJER
+            uchun to'liq, SOTUVCHI uchun faqat "Oylik sotuv" (minimallashtirilgan,
+            🔶 o'z sotuvi ma'nosida), OMBORCHI uchun moliyaviy KPI umuman yo'q.
+            "Faol mijozlar"/"Kritik qoldiq" moliyaviy emas — hammaga ko'rinadi.
+          */}
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
             {isLoading || !data ? (
               Array.from({ length: 4 }, (_, i) => <Skeleton key={i} height={128} />)
             ) : (
               <>
-                <KpiCard
-                  icon={<ShoppingCart />}
-                  tone="brand"
-                  label="Oylik sotuv"
-                  value={data.monthly_sales}
-                  kind="money"
-                  delta={data.monthly_sales_delta}
-                />
+                {/*
+                  `monthly_sales` — moliyaviy KPI (`canSeeFinancialKpi`,
+                  backend OMBORCHI uchun maydonni butunlay olib tashlaydi).
+                  `canSeeRevenueKpi` false bo'lganda bu blok render
+                  qilinmaydi, lekin TypeScript buni roldan kelib chiqib
+                  bilolmaydi — `?? 0` shunchaki tur xavfsizligi uchun,
+                  amalda OMBORCHIga hech qachon ko'rsatilmaydi.
+                */}
+                {canSeeRevenueKpi ? (
+                  <KpiCard
+                    icon={<ShoppingCart />}
+                    tone="brand"
+                    label="Oylik sotuv"
+                    value={data.monthly_sales ?? 0}
+                    kind="money"
+                    delta={data.monthly_sales_delta}
+                  />
+                ) : null}
                 <KpiCard
                   icon={<Users />}
                   tone="success"
@@ -95,14 +122,16 @@ export default function DashboardPage() {
                   delta={data.low_stock_delta}
                   deltaAsCount
                 />
-                <KpiCard
-                  icon={<Package />}
-                  tone="danger"
-                  label="To'lanmagan"
-                  value={data.unpaid_amount}
-                  kind="money"
-                  delta={data.unpaid_delta}
-                />
+                {canSeeDebtKpi ? (
+                  <KpiCard
+                    icon={<Package />}
+                    tone="danger"
+                    label="To'lanmagan"
+                    value={data.unpaid_amount ?? 0}
+                    kind="money"
+                    delta={data.unpaid_delta}
+                  />
+                ) : null}
               </>
             )}
           </div>

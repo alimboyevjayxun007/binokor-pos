@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { Building2, Eye, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { useForm } from 'react-hook-form';
+import { Link, useNavigate } from 'react-router-dom';
 import { z } from 'zod';
 import {
   Badge, Breadcrumb, Button, CellMain, Checkbox, ConfirmModal, EmptyState, ErrorBlock,
@@ -11,7 +12,7 @@ import {
 } from '@/shared/ui';
 import { apiErrorMessage, deleteItem, getList, patchItem, postItem } from '@/shared/lib/api';
 import type { ListParams } from '@/shared/lib/api';
-import { formatPhone } from '@/shared/lib/format';
+import { formatMoney, formatPhone } from '@/shared/lib/format';
 import { qk } from '@/shared/lib/queryKeys';
 import type { Supplier } from '@/shared/types/domain';
 
@@ -40,6 +41,7 @@ const EMPTY_FORM: SupplierFormValues = {
 
 export default function SuppliersPage() {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
 
   const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState('');
@@ -199,11 +201,12 @@ export default function SuppliersPage() {
                     <th>Email</th>
                     <th>INN</th>
                     <th className="table__num">Mahsulotlar</th>
+                    <th className="table__num">Qarz</th>
                     <th>Holat</th>
                     <th></th>
                   </tr>
                 </thead>
-                <TableSkeleton rows={10} cols={8} />
+                <TableSkeleton rows={10} cols={9} />
               </Table>
             ) : rows.length === 0 ? (
               <EmptyState
@@ -226,6 +229,7 @@ export default function SuppliersPage() {
                       <th>Email</th>
                       <th>INN</th>
                       <th className="table__num">Mahsulotlar</th>
+                      <th className="table__num">Qarz</th>
                       <th>Holat</th>
                       <th></th>
                     </tr>
@@ -244,7 +248,11 @@ export default function SuppliersPage() {
                                 <Building2 size={18} />
                               </span>
                             }
-                            title={supplier.name}
+                            // UX-FIX (2026-11-14) — `ProductsPage.tsx` dagi kabi
+                            // (mahsulot nomi `<Link>`) izchillik: ta'minotchi
+                            // nomi endi ham havola, ilgari faqat kichik "Batafsil"
+                            // ko'z ikonkasi orqali tafsilotga o'tish mumkin edi.
+                            title={<Link to={`/suppliers/${supplier.id}`}>{supplier.name}</Link>}
                             subtitle={supplier.address ?? '—'}
                           />
                         </td>
@@ -253,6 +261,9 @@ export default function SuppliersPage() {
                         <td>{supplier.email ?? <span className="muted">—</span>}</td>
                         <td>{supplier.inn ? supplier.inn : <span className="muted">—</span>}</td>
                         <td className="table__num"><Num value={supplier.product_count ?? 0} suffix="ta" /></td>
+                        <td className="table__num">
+                          <Num tone={(supplier.debt ?? 0) > 0 ? 'danger' : undefined}>{formatMoney(supplier.debt ?? 0)}</Num>
+                        </td>
                         <td>
                           {supplier.is_active ? (
                             <Badge className="badge--yetkazilgan">Faol</Badge>
@@ -262,6 +273,9 @@ export default function SuppliersPage() {
                         </td>
                         <td>
                           <RowActions>
+                            <button type="button" className="icon-btn" aria-label="Batafsil" onClick={() => navigate(`/suppliers/${supplier.id}`)}>
+                              <Eye size={16} />
+                            </button>
                             <button type="button" className="icon-btn" aria-label="Tahrirlash" onClick={() => openEdit(supplier)}>
                               <Pencil size={16} />
                             </button>
