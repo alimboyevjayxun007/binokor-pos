@@ -58,6 +58,19 @@ CREATE INDEX IF NOT EXISTS idx_order_items_product ON order_items (product_id);
 CREATE INDEX IF NOT EXISTS idx_payments_order ON payments (order_id);
 CREATE INDEX IF NOT EXISTS idx_payments_user  ON payments (user_id);
 
+-- Yakuniy jonli sinov (2026-11-14/15), 4-band: D/E-bo'lim jadvallarida
+-- (RET-05/06, POS-03) qoldirilgan 7 ta indekssiz tashqi kalit — batafsil
+-- izoh `25-missing-fk-indexes.sql`da. Shu yerda ham qo'shilgan — toza
+-- o'rnatishda (`01-schema.sql` -> `02-indexes.sql` -> `03-views.sql`
+-- ketma-ketligida) alohida migratsiya kerak bo'lmasligi uchun.
+CREATE INDEX IF NOT EXISTS idx_unit_conversions_unit ON unit_conversions (unit_id);
+CREATE INDEX IF NOT EXISTS idx_supplies_created_by   ON supplies (created_by);
+CREATE INDEX IF NOT EXISTS idx_supplier_payments_user ON supplier_payments (user_id);
+CREATE INDEX IF NOT EXISTS idx_transfers_sent_by     ON warehouse_transfers (sent_by);
+CREATE INDEX IF NOT EXISTS idx_transfers_received_by ON warehouse_transfers (received_by);
+CREATE INDEX IF NOT EXISTS idx_cash_shifts_opened_by ON cash_shifts (opened_by);
+CREATE INDEX IF NOT EXISTS idx_cash_shifts_closed_by ON cash_shifts (closed_by);
+
 -- -----------------------------------------------------------------------------
 -- 2. Qo'shma (composite) indekslar — tez-tez birga ishlatiladigan ustunlar
 -- -----------------------------------------------------------------------------

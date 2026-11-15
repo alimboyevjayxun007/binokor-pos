@@ -161,7 +161,9 @@ COMMENT ON VIEW v_top_products IS
 --
 -- Loyihaning eng muhim invarianti: `stock.quantity` qiymati shu mahsulot-ombor
 -- juftligi uchun barcha harakatlar yig'indisiga teng bo'lishi kerak
--- (KIRIM qo'shiladi, CHIQIM va KORREKSIYA ayiriladi).
+-- (KIRIM qo'shiladi, CHIQIM ayiriladi, KORREKSIYA esa `is_increase` bayrog'iga
+-- qarab qo'shiladi (`true` — RET-07 musbat korreksiya) yoki ayiriladi
+-- (`false`/`NULL` — eski xatti-harakat)).
 --
 -- Agar bu ko'rinish BIRORTA qator qaytarsa — demak qayerdadir qoldiq
 -- harakatsiz o'zgartirilgan va bu jiddiy xato.
@@ -181,7 +183,13 @@ LEFT JOIN (
   SELECT
     product_id,
     warehouse_id,
-    sum(CASE WHEN type = 'KIRIM' THEN quantity ELSE -quantity END) AS hisoblangan
+    sum(
+      CASE
+        WHEN type = 'KIRIM' THEN quantity
+        WHEN type = 'KORREKSIYA' AND is_increase = true THEN quantity
+        ELSE -quantity
+      END
+    ) AS hisoblangan
   FROM stock_movements
   GROUP BY product_id, warehouse_id
 ) m ON m.product_id = s.product_id AND m.warehouse_id = s.warehouse_id
