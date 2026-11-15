@@ -47,6 +47,10 @@ export class HttpExceptionFilter implements ExceptionFilter {
         error = parsed.error ?? error;
       }
       if (error === 'Internal Server Error') error = exception.name.replace('Exception', '');
+      // SYS-01 — `@nestjs/throttler` statusni to'g'ri (429) qo'yadi, lekin
+      // `error` nomini "Throttler" deb yozadi — bu yerda semantik to'g'ri
+      // standart HTTP nomiga almashtiramiz.
+      if (status === HttpStatus.TOO_MANY_REQUESTS) error = 'Too Many Requests';
     } else if (exception instanceof QueryFailedError) {
       const pg = exception.driverError as PgError;
       switch (pg.code) {
@@ -93,5 +97,9 @@ function uniqueMessage(constraint?: string): string {
   if (constraint.includes('slug')) return 'Bunday nomli kategoriya allaqachon bor';
   if (constraint.includes('order_number')) return 'Bu sotuv raqami allaqachon mavjud';
   if (constraint.includes('stock_product_warehouse')) return 'Bu mahsulot uchun shu omborda qoldiq yozuvi allaqachon bor';
+  // POS-01 — shtrix-kod boshqa mahsulotda allaqachon ishlatilgan.
+  if (constraint.includes('barcode')) return 'Bu shtrix-kod boshqa mahsulotda allaqachon mavjud';
+  // POS-03 — bir ombor uchun bir vaqtda faqat bitta OCHIQ kassa smenasi bo'lishi mumkin.
+  if (constraint.includes('cash_shifts_one_open')) return 'Bu ombor uchun allaqachon ochiq kassa smenasi mavjud';
   return 'Bunday yozuv allaqachon mavjud';
 }

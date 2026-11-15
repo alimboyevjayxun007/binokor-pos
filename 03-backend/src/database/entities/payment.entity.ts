@@ -1,7 +1,7 @@
 import {
   Check, Column, CreateDateColumn, Entity, JoinColumn, ManyToOne, PrimaryGeneratedColumn,
 } from 'typeorm';
-import { PaymentMethod } from './enums.js';
+import { PaymentMethod, PaymentType } from './enums.js';
 import { Order } from './order.entity.js';
 import { User } from './user.entity.js';
 import { numericTransformer } from './numeric.transformer.js';
@@ -38,4 +38,13 @@ export class Payment {
 
   @Column({ type: 'text', nullable: true })
   note: string | null;
+
+  /**
+   * RET-08 — `TOLOV` (standart) yoki `QAYTARISH` (sotuv bekor qilinganda
+   * kassadan qaytarilgan pul). `amount` ikkisida ham MUSBAT — mavjud
+   * `CHECK(amount>0)` buzilmaydi; `ReportsService` naqd oqimini
+   * `SUM(CASE type='TOLOV' THEN amount ELSE -amount END)` bilan hisoblaydi.
+   */
+  @Column({ type: 'varchar', length: 12, default: PaymentType.TOLOV })
+  type: PaymentType;
 }

@@ -2,19 +2,11 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { ThrottlerModule } from '@nestjs/throttler';
 
 import configuration from './config/configuration.js';
 import { envValidationSchema } from './config/validation.js';
-import {
-  Category, Customer, Order, OrderItem, Payment, Product, Stock, StockMovement,
-  Supplier, Unit, User, Warehouse,
-} from './database/entities/index.js';
-
-/** Barcha 12 jadval — yangi entity qo'shilsa shu ro'yxatga ham qo'shiladi. */
-const ENTITIES = [
-  User, Category, Unit, Supplier, Warehouse, Product,
-  Stock, StockMovement, Customer, Order, OrderItem, Payment,
-];
+import { ALL_ENTITIES } from './database/entities/index.js';
 
 import { HttpExceptionFilter, ResponseInterceptor, RolesGuard } from './common/index.js';
 import { JwtAuthGuard } from './modules/auth/jwt-auth.guard.js';
@@ -30,6 +22,14 @@ import { StockModule } from './modules/stock/stock.module.js';
 import { CustomersModule } from './modules/customers/customers.module.js';
 import { OrdersModule } from './modules/orders/orders.module.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
+import { AuditLogsModule } from './modules/audit-logs/audit-logs.module.js';
+import { AuditInterceptor } from './modules/audit-logs/audit.interceptor.js';
+import { AuditedThrottlerGuard } from './modules/audit-logs/audited-throttler.guard.js';
+import { SuppliesModule } from './modules/supplies/supplies.module.js';
+import { WarehouseTransfersModule } from './modules/warehouse-transfers/warehouse-transfers.module.js';
+import { FiscalModule } from './modules/fiscal/fiscal.module.js';
+import { CashShiftsModule } from './modules/cash-shifts/cash-shifts.module.js';
+import { ShopConfigModule } from './modules/shop-config/shop-config.module.js';
 
 @Module({
   imports: [
@@ -49,9 +49,26 @@ import { ReportsModule } from './modules/reports/reports.module.js';
         username: config.get<string>('database.username')!,
         password: config.get<string>('database.password')!,
         database: config.get<string>('database.database')!,
-        entities: ENTITIES,
+        entities: ALL_ENTITIES,
         synchronize: config.get<boolean>('database.synchronize') ?? false,
         logging: config.get<boolean>('database.logging') ?? false,
+      }),
+    }),
+
+    // SYS-01 — global so'rov cheklovi. Standart (generic) nomli cheklov
+    // `AuthController`dagi `/login`, `/register`, `/refresh` da
+    // `@Throttle({ default: {...} })` orqali qattiqroq qiymatga almashtiriladi.
+    ThrottlerModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        throttlers: [
+          {
+            name: 'default',
+            ttl: (config.get<number>('throttle.ttl') ?? 60) * 1000,
+            limit: config.get<number>('throttle.limit') ?? 100,
+          },
+        ],
+        errorMessage: "Juda ko'p so'rov yuborildi. Birozdan keyin qaytadan urinib ko'ring.",
       }),
     }),
 
@@ -66,12 +83,32 @@ import { ReportsModule } from './modules/reports/reports.module.js';
     CustomersModule,
     OrdersModule,
     ReportsModule,
+    AuditLogsModule,
+    SuppliesModule,
+    WarehouseTransfersModule,
+    // POS-05 — `@Global()`: `OrdersService` (D3 agenti `src/modules/orders/**`ni
+    // kengaytirmoqda) `orders.module.ts`ni tahrirlamasdan `FiscalService`ni
+    // inject qila oladi (`fiscal.module.ts` izohiga qarang).
+    FiscalModule,
+    // POS-03 — `@Global()` (`cash-shifts.module.ts` izohiga qarang): FiscalModule
+    // bilan BIR XIL sabab — `OrdersService` (D3/E2 ayni paytda kengaytirgan
+    // `src/modules/orders/**`) `orders.module.ts`ga tegmasdan
+    // `CashShiftsService`ni inject qila oladi.
+    CashShiftsModule,
+    // DE-FIX band 1 — `GET /config/receipt` (POS-02 chek rekvizitlari).
+    ShopConfigModule,
   ],
   providers: [
-    // Tartib muhim: avval autentifikatsiya, keyin rol tekshiruvi
+    // Tartib muhim: avval so'rov tezligi, keyin autentifikatsiya, keyin rol tekshiruvi.
+    // `AuditedThrottlerGuard` — oddiy `ThrottlerGuard`, lekin 429 bo'lganda buni
+    // SYS-02 audit jurnaliga ham yozadi (ACCEPTANCE.md SYS-01 talabi).
+    { provide: APP_GUARD, useClass: AuditedThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
     { provide: APP_INTERCEPTOR, useClass: ResponseInterceptor },
+    // AuditInterceptor ResponseInterceptor dan KEYIN — shuning uchun u hali
+    // o'ralmagan (xom) javob tanasini ko'radi (`audit.interceptor.ts` izohi).
+    { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },
     { provide: APP_FILTER, useClass: HttpExceptionFilter },
   ],
 })

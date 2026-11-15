@@ -4,11 +4,88 @@ import { DataSource, Repository } from 'typeorm';
 import type { AuthUser } from '../../common/index.js';
 import { paginated, type ListMeta } from '../../common/index.js';
 import {
-  Product, Stock, StockMovement, Warehouse,
+  Product, Stock, StockMovement, Unit, User, Warehouse,
 } from '../../database/entities/index.js';
 import { MovementType } from '../../database/entities/enums.js';
 import type { CreateStockMovementDto } from './dto/create-stock-movement.dto.js';
 import type { StockMovementQueryDto } from './dto/stock-movement-query.dto.js';
+
+/* ===== Javobda ko'rsatiladigan qisqartirilgan bog'lanishlar ===== */
+
+type MovementProductBrief = Pick<Product, 'id' | 'name' | 'sku'> & {
+  unit?: Pick<Unit, 'id' | 'name' | 'short_name'>;
+};
+type MovementWarehouseBrief = Pick<Warehouse, 'id' | 'name'>;
+type MovementUserBrief = Pick<User, 'id' | 'full_name'>;
+
+/**
+ * `GET`/`POST /stock-movements` javobi.
+ *
+ * SEC-02 (ACCEPTANCE.md, B-bo'lim) — `movement.product`ni to'liq entity
+ * sifatida qaytarish `purchase_price`ni BARCHA rollarga (shu jumladan
+ * OMBORCHI/SOTUVCHI, chunki ular ham shu endpointdan foydalanadi) oshkor
+ * qilib yuborardi. `orders.service.ts` dagi `ProductBrief` bilan BIR XIL
+ * g'oyada mahsulot faqat `{id,name,sku,unit}` gacha qisqartiriladi — rolga
+ * qarab emas, chunki tannarx bu yerda umuman kerak emas.
+ */
+export interface StockMovementListItem {
+  id: number;
+  product_id: number;
+  warehouse_id: number;
+  type: StockMovement['type'];
+  quantity: number;
+  unit_price: number;
+  reference_type: StockMovement['reference_type'];
+  reference_id: number | null;
+  note: string | null;
+  user_id: number;
+  created_at: Date;
+  /** RET-07 — faqat `KORREKSIYA` uchun ma'noga ega (qarang: `create()`). */
+  is_increase: boolean | null;
+  product?: MovementProductBrief;
+  warehouse?: MovementWarehouseBrief;
+  user?: MovementUserBrief;
+}
+
+/** Mahsulotni qisqartirib qoladi — `purchase_price` HECH QACHON chiqarilmaydi. */
+function pickMovementProduct(product: Product): MovementProductBrief {
+  return {
+    id: product.id,
+    name: product.name,
+    sku: product.sku,
+    unit: product.unit
+      ? { id: product.unit.id, name: product.unit.name, short_name: product.unit.short_name }
+      : undefined,
+  };
+}
+
+function pickMovementWarehouse(warehouse: Warehouse): MovementWarehouseBrief {
+  return { id: warehouse.id, name: warehouse.name };
+}
+
+function pickMovementUser(user: User): MovementUserBrief {
+  return { id: user.id, full_name: user.full_name };
+}
+
+function toMovementListItem(movement: StockMovement): StockMovementListItem {
+  return {
+    id: movement.id,
+    product_id: movement.product_id,
+    warehouse_id: movement.warehouse_id,
+    type: movement.type,
+    quantity: movement.quantity,
+    unit_price: movement.unit_price,
+    reference_type: movement.reference_type,
+    reference_id: movement.reference_id,
+    note: movement.note,
+    user_id: movement.user_id,
+    created_at: movement.created_at,
+    is_increase: movement.is_increase,
+    product: movement.product ? pickMovementProduct(movement.product) : undefined,
+    warehouse: movement.warehouse ? pickMovementWarehouse(movement.warehouse) : undefined,
+    user: movement.user ? pickMovementUser(movement.user) : undefined,
+  };
+}
 
 @Injectable()
 export class StockMovementsService {
@@ -17,7 +94,7 @@ export class StockMovementsService {
     private readonly dataSource: DataSource,
   ) {}
 
-  async findAll(query: StockMovementQueryDto): Promise<{ data: StockMovement[]; meta: ListMeta }> {
+  async findAll(query: StockMovementQueryDto): Promise<{ data: StockMovementListItem[]; meta: ListMeta }> {
     const qb = this.movements
       .createQueryBuilder('movement')
       .leftJoinAndSelect('movement.product', 'product')
@@ -38,7 +115,7 @@ export class StockMovementsService {
     qb.skip(query.skip).take(query.limit ?? 20);
 
     const [rows, total] = await qb.getManyAndCount();
-    return paginated(rows, total, query);
+    return paginated(rows.map(toMovementListItem), total, query);
   }
 
   /**
@@ -52,7 +129,7 @@ export class StockMovementsService {
    *  4) natija manfiy bo'lsa — `ConflictException`, tranzaksiya bekor qilinadi;
    *  5) `stock` yangilanadi va `stock_movements`ga yozuv qo'shiladi.
    */
-  async create(dto: CreateStockMovementDto, actor: AuthUser): Promise<StockMovement> {
+  async create(dto: CreateStockMovementDto, actor: AuthUser): Promise<StockMovementListItem> {
     const savedId = await this.dataSource.transaction(async (manager) => {
       const product = await manager.findOne(Product, { where: { id: dto.product_id } });
       if (!product) throw new NotFoundException('Mahsulot topilmadi');
@@ -75,7 +152,14 @@ export class StockMovementsService {
         );
       }
 
-      const sign = dto.type === MovementType.KIRIM ? 1 : -1;
+      // RET-07 (ACCEPTANCE.md, D-bo'lim): ilgari `KORREKSIYA` doim `sign=-1`
+      // edi — inventarizatsiyada chiqqan ORTIQCHA tovarni musbat korreksiya
+      // bilan kiritib bo'lmasdi. Endi `KORREKSIYA` uchun yo'nalishni
+      // `dto.is_increase` aniqlaydi (`true` -> qo'shish), berilmasa `false`
+      // bilan bir xil — eski xatti-harakat (faqat ayirish) o'ZGARMAYDI.
+      // `KIRIM`/`CHIQIM` uchun bu maydon e'tiborga olinmaydi.
+      const isIncreasingCorrection = dto.type === MovementType.KORREKSIYA && dto.is_increase === true;
+      const sign = dto.type === MovementType.KIRIM || isIncreasingCorrection ? 1 : -1;
       const nextQuantity = Number(stock.quantity) + sign * dto.quantity;
 
       if (nextQuantity < 0) {
@@ -95,14 +179,19 @@ export class StockMovementsService {
         reference_id: null,
         note: dto.note ?? null,
         user_id: actor.id,
+        is_increase: dto.type === MovementType.KORREKSIYA ? (dto.is_increase ?? false) : null,
       });
       const saved = await manager.save(movement);
       return saved.id;
     });
 
-    return (await this.movements.findOne({
+    const saved = await this.movements.findOne({
       where: { id: savedId },
       relations: { product: { unit: true }, warehouse: true, user: true },
-    }))!;
+    });
+    // Yangi saqlangan yozuv — topilmasligi mumkin emas, lekin `NotFoundException`
+    // bilan (shovqinli `!` o'rniga) aniqroq xato berish uchun tekshiriladi.
+    if (!saved) throw new NotFoundException('Ombor harakati topilmadi');
+    return toMovementListItem(saved);
   }
 }

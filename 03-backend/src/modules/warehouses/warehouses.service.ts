@@ -2,7 +2,7 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, MoreThan, Repository } from 'typeorm';
 import {
-  Order, Product, Stock, User, Warehouse,
+  Order, Product, Stock, StockMovement, User, Warehouse,
 } from '../../database/entities/index.js';
 import { paginated, type ListMeta } from '../../common/index.js';
 import type { CreateWarehouseDto, UpdateWarehouseDto, WarehouseQueryDto } from './dto/warehouse.dto.js';
@@ -25,6 +25,7 @@ export class WarehousesService {
     @InjectRepository(Stock) private readonly stockRepo: Repository<Stock>,
     @InjectRepository(Order) private readonly orderRepo: Repository<Order>,
     @InjectRepository(User) private readonly userRepo: Repository<User>,
+    @InjectRepository(StockMovement) private readonly movementRepo: Repository<StockMovement>,
     private readonly dataSource: DataSource,
   ) {}
 
@@ -110,13 +111,18 @@ export class WarehousesService {
     const warehouse = await this.warehouses.findOne({ where: { id } });
     if (!warehouse) throw new NotFoundException('Ombor topilmadi');
 
-    const [hasStock, hasOrders] = await Promise.all([
+    // DAT-05 — `stock_movements.warehouse_id` FK `ON DELETE RESTRICT`: qoldiq
+    // hozir 0 bo'lsa ham (`hasStock`), ombor avval biror KIRIM/CHIQIM
+    // harakatida ishtirok etgan bo'lishi mumkin. Oldindan tekshirilmasa,
+    // bazadagi FK cheklovi 500 bilan qulardi — o'rniga aniq 409.
+    const [hasStock, hasOrders, hasMovements] = await Promise.all([
       this.stockRepo.exists({ where: { warehouse_id: id, quantity: MoreThan(0) } }),
       this.orderRepo.exists({ where: { warehouse_id: id } }),
+      this.movementRepo.exists({ where: { warehouse_id: id } }),
     ]);
 
-    if (hasStock || hasOrders) {
-      throw new ConflictException("Bu omborda qoldiq yoki sotuvlar bor — o'chirib bo'lmaydi");
+    if (hasStock || hasOrders || hasMovements) {
+      throw new ConflictException("Bu omborda qoldiq, sotuvlar yoki harakatlar tarixi bor — o'chirib bo'lmaydi");
     }
 
     await this.warehouses.delete(id);

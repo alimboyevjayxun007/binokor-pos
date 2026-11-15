@@ -1,10 +1,35 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service.js';
 import {
   ChangePasswordDto, LoginDto, RefreshDto, RegisterDto, UpdateProfileDto,
 } from './dto/auth.dto.js';
 import { CurrentUser, Public, type AuthUser } from '../../common/index.js';
+
+/**
+ * SYS-01 — `/auth/register`, `/auth/login`, `/auth/refresh` ochiq (public)
+ * endpointlar bo'lgani uchun global cheklovdan QATTIQROQ limit kerak
+ * (brute-force / ro'yxatdan o'tish spami himoyasi).
+ *
+ * `limit`/`ttl` FUNKSIYA sifatida berilgan — shu bilan qiymat har bir
+ * so'rovda `process.env` dan o'qiladi (dekorator esa modul YUKLANISH
+ * vaqtida bir marta baholanadi, bu paytda `.env` hali o'qilmagan bo'ladi).
+ * Shu tufayli test muhitida `AUTH_THROTTLE_LIMIT`/`AUTH_THROTTLE_TTL`
+ * orqali qiymatni o'zgartirish mumkin — serverni qayta ishga tushirmasdan.
+ *
+ * Standart limit `30` (soha mutaxassisi auditi, A++ 3-band) — bu IP
+ * bo'yicha hisoblanadi, shuning uchun qasddan bo'shroq: bitta Wi-Fi ortida
+ * bir necha kassir bir vaqtda kirishi 429ga olib kelmasligi kerak. Haqiqiy
+ * brute-force himoyasi `LoginAttemptsService` (email bo'yicha, 5 xato → 15
+ * daqiqa blok) orqali, IP'dan mustaqil ravishda ta'minlanadi.
+ */
+const AUTH_THROTTLE = {
+  default: {
+    limit: () => Number(process.env.AUTH_THROTTLE_LIMIT ?? 30),
+    ttl: () => Number(process.env.AUTH_THROTTLE_TTL ?? 60) * 1000,
+  },
+};
 
 @ApiTags('Autentifikatsiya')
 @Controller('auth')
@@ -12,25 +37,35 @@ export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
   @Public()
+  @Throttle(AUTH_THROTTLE)
   @Post('register')
   @ApiOperation({ summary: "Ro'yxatdan o'tish" })
-  @ApiResponse({ status: 201, description: 'Hisob yaratildi, tokenlar qaytarildi' })
+  @ApiResponse({
+    status: 201,
+    description:
+      "development/test: hisob yaratildi, tokenlar qaytarildi. production: hisob " +
+      "is_active=false bilan yaratiladi, token QAYTARILMAYDI — faqat ADMIN tasdiqlashini " +
+      'kutish xabari (SEC-01).',
+  })
   @ApiResponse({ status: 409, description: 'Email allaqachon band' })
   register(@Body() dto: RegisterDto) {
     return this.auth.register(dto);
   }
 
   @Public()
+  @Throttle(AUTH_THROTTLE)
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Tizimga kirish' })
   @ApiResponse({ status: 200, description: 'Tokenlar va foydalanuvchi ma\'lumoti' })
   @ApiResponse({ status: 401, description: "Email yoki parol noto'g'ri" })
+  @ApiResponse({ status: 429, description: "Juda ko'p urinish — vaqtincha bloklandi" })
   login(@Body() dto: LoginDto) {
     return this.auth.login(dto);
   }
 
   @Public()
+  @Throttle(AUTH_THROTTLE)
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Tokenni yangilash' })
@@ -54,6 +89,14 @@ export class AuthController {
   @ApiOperation({ summary: 'Joriy foydalanuvchi' })
   me(@CurrentUser() user: AuthUser) {
     return this.auth.findById(user.id);
+  }
+
+  @Get('me/export')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "O'RQ-547: xodim o'z shaxsiy ma'lumotlarini eksport qiladi" })
+  @ApiResponse({ status: 200, description: "full_name, email, phone, role, created_at — password_hash hech qachon" })
+  exportMyData(@CurrentUser() user: AuthUser) {
+    return this.auth.exportMyData(user.id);
   }
 
   @Patch('me')

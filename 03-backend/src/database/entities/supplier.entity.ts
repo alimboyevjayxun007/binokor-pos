@@ -1,5 +1,7 @@
 import { Column, CreateDateColumn, Entity, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
 import type { Product } from './product.entity.js';
+import type { Supply } from './supply.entity.js';
+import type { SupplierPayment } from './supplier-payment.entity.js';
 
 /** Brief 4.4 — yetkazib beruvchilar */
 @Entity('suppliers')
@@ -33,4 +35,11 @@ export class Supplier {
 
   @OneToMany('Product', 'supplier')
   products: Product[];
+
+  /** RET-05 — qarz daftari: `SuppliersService.findOne` shu ikkisidan `debt`ni so'rov vaqtida hisoblaydi. */
+  @OneToMany('Supply', 'supplier')
+  supplies: Supply[];
+
+  @OneToMany('SupplierPayment', 'supplier')
+  payments: SupplierPayment[];
 }

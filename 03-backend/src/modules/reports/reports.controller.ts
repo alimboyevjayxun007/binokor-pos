@@ -2,7 +2,8 @@ import { Controller, Get, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ReportsService } from './reports.service.js';
 import { SalesQueryDto } from './dto/sales-query.dto.js';
-import { Roles } from '../../common/index.js';
+import { TopProductsQueryDto } from './dto/top-products-query.dto.js';
+import { CurrentUser, Roles, type AuthUser } from '../../common/index.js';
 import { UserRole } from '../../database/entities/enums.js';
 
 @ApiTags('Hisobotlar')
@@ -18,8 +19,8 @@ export class ReportsController {
    */
   @Get('dashboard')
   @ApiOperation({ summary: 'Boshqaruv paneli statistikasi' })
-  dashboard() {
-    return this.reports.dashboard();
+  dashboard(@CurrentUser() user: AuthUser) {
+    return this.reports.dashboard(user.role, user.id);
   }
 
   /**
@@ -42,5 +43,17 @@ export class ReportsController {
   @ApiOperation({ summary: 'Ombor hisoboti' })
   stock() {
     return this.reports.stock();
+  }
+
+  /**
+   * Eng ko'p sotilgan mahsulotlar — ACCEPTANCE.md B-bo'limida "brief talab
+   * qiladi, kodda yo'q" deb belgilangan edi. Moliyaviy tushum ma'lumoti
+   * bo'lgani uchun faqat ADMIN/MENEJER.
+   */
+  @Get('top-products')
+  @Roles(UserRole.ADMIN, UserRole.MENEJER)
+  @ApiOperation({ summary: "Eng ko'p sotilgan mahsulotlar (davr bo'yicha)" })
+  topProducts(@Query() dto: TopProductsQueryDto) {
+    return this.reports.topProducts(dto);
   }
 }

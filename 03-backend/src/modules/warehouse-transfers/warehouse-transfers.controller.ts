@@ -1,0 +1,65 @@
+import {
+  Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Query,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { CurrentUser, Roles, type AuthUser } from '../../common/index.js';
+import { UserRole } from '../../database/entities/enums.js';
+import { WarehouseTransfersService } from './warehouse-transfers.service.js';
+import { CreateTransferDto } from './dto/create-transfer.dto.js';
+import { ReceiveTransferDto } from './dto/receive-transfer.dto.js';
+import { QueryTransferDto } from './dto/query-transfer.dto.js';
+
+/**
+ * RET-06 — filiallararo tovar ko'chirish. Omborchi jarayoni (brief
+ * LOYIHA-BRIEF.md 3-bo'lim: OMBORCHI = "ombor kirim/chiqim") — SOTUVCHI
+ * uchun bu modul UMUMAN ko'rinmaydi.
+ */
+@ApiTags("Filiallararo ko'chirish")
+@ApiBearerAuth()
+@Roles(UserRole.ADMIN, UserRole.MENEJER, UserRole.OMBORCHI)
+@Controller('warehouse-transfers')
+export class WarehouseTransfersController {
+  constructor(private readonly transfers: WarehouseTransfersService) {}
+
+  @Get()
+  @ApiOperation({ summary: "Ko'chirish hujjatlari ro'yxati" })
+  findAll(@Query() query: QueryTransferDto) {
+    return this.transfers.findAll(query);
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Bitta ko\'chirish hujjati (qatorlari bilan)' })
+  @ApiResponse({ status: 404, description: "Ko'chirish hujjati topilmadi" })
+  findOne(@Param('id', ParseIntPipe) id: number) {
+    return this.transfers.findOne(id);
+  }
+
+  @Post()
+  @ApiOperation({ summary: "Yangi ko'chirish — darhol jo'natuvchi ombordan CHIQIM qiladi" })
+  @ApiResponse({ status: 400, description: "Bir xil ombordan o'ziga ko'chirish mumkin emas" })
+  @ApiResponse({ status: 404, description: 'Ombor yoki mahsulot topilmadi' })
+  @ApiResponse({ status: 409, description: "Omborda yetarli qoldiq yo'q" })
+  create(@Body() dto: CreateTransferDto, @CurrentUser() user: AuthUser) {
+    return this.transfers.create(dto, user);
+  }
+
+  @Patch(':id/receive')
+  @ApiOperation({ summary: "Qabul qilish — qabul qiluvchi omborga KIRIM yozadi" })
+  @ApiResponse({ status: 404, description: "Ko'chirish hujjati topilmadi" })
+  @ApiResponse({ status: 409, description: 'Hujjat allaqachon qabul qilingan yoki bekor qilingan' })
+  receive(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: ReceiveTransferDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.transfers.receive(id, dto, user);
+  }
+
+  @Patch(':id/cancel')
+  @ApiOperation({ summary: "Bekor qilish — faqat yo'ldagi hujjat uchun, jo'natuvchi omborga ortga KIRIM" })
+  @ApiResponse({ status: 404, description: "Ko'chirish hujjati topilmadi" })
+  @ApiResponse({ status: 409, description: "Faqat yo'ldagi hujjatni bekor qilish mumkin" })
+  cancel(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
+    return this.transfers.cancel(id, user);
+  }
+}

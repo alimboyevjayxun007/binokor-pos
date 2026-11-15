@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import bcrypt from 'bcrypt';
-import { Order, User } from '../../database/entities/index.js';
+import { Order, Payment, StockMovement, User } from '../../database/entities/index.js';
 import { paginated, type AuthUser, type ListMeta } from '../../common/index.js';
 import type { CreateUserDto } from './dto/create-user.dto.js';
 import type { UpdateUserDto } from './dto/update-user.dto.js';
@@ -19,6 +19,8 @@ export class UsersService {
   constructor(
     @InjectRepository(User) private readonly users: Repository<User>,
     @InjectRepository(Order) private readonly orders: Repository<Order>,
+    @InjectRepository(StockMovement) private readonly movements: Repository<StockMovement>,
+    @InjectRepository(Payment) private readonly payments: Repository<Payment>,
   ) {}
 
   async findAll(dto: QueryUserDto): Promise<{ data: User[]; meta: ListMeta }> {
@@ -88,6 +90,21 @@ export class UsersService {
     const hasOrders = await this.orders.existsBy({ user_id: id });
     if (hasOrders) {
       throw new ConflictException("Bu foydalanuvchining sotuvlari bor — o'chirish o'rniga bloklang");
+    }
+
+    // DAT-05 — `stock_movements.user_id`/`payments.user_id` FK `ON DELETE
+    // RESTRICT`: foydalanuvchi sotuv yaratmagan bo'lsa ham, ombor harakati
+    // (KIRIM/CHIQIM/KORREKSIYA) yoki to'lov qabul qilgan bo'lishi mumkin.
+    // Oldindan tekshirilmasa, bazadagi FK cheklovi 500 bilan qulardi —
+    // o'rniga aniq 409.
+    const hasMovements = await this.movements.existsBy({ user_id: id });
+    if (hasMovements) {
+      throw new ConflictException("Bu foydalanuvchi ombor harakatlari tarixida ishtirok etgan — o'chirish o'rniga bloklang");
+    }
+
+    const hasPayments = await this.payments.existsBy({ user_id: id });
+    if (hasPayments) {
+      throw new ConflictException("Bu foydalanuvchi to'lovlar tarixida ishtirok etgan — o'chirish o'rniga bloklang");
     }
 
     await this.users.remove(user);

@@ -10,6 +10,7 @@ import bcrypt from 'bcrypt';
 import { User, UserRole } from '../../database/entities/index.js';
 import type { ChangePasswordDto, LoginDto, RegisterDto, UpdateProfileDto } from './dto/auth.dto.js';
 import type { JwtPayload } from './jwt.strategy.js';
+import { LoginAttemptsService } from './login-attempts.service.js';
 
 /** bcrypt murakkablik darajasi — brief 4.1 ga ko'ra 10 round. */
 const BCRYPT_ROUNDS = 10;
@@ -23,31 +24,83 @@ export interface AuthResult extends AuthTokens {
   user: User;
 }
 
+/**
+ * SEC-01 — production rejimida ochiq ro'yxatdan o'tish darhol token
+ * qaytarmaydi, faqat ADMIN tasdiqlashini kutish xabarini.
+ */
+export interface PendingRegistrationResult {
+  pending: true;
+  message: string;
+  user: User;
+}
+
+/** Xodimning o'z ma'lumotlarini eksport qilishi (O'RQ-547) — `password_hash` HECH QACHON. */
+export interface MyDataExport {
+  full_name: string;
+  email: string;
+  phone: string | null;
+  role: UserRole;
+  created_at: Date;
+}
+
 @Injectable()
 export class AuthService {
   constructor(
     @InjectRepository(User) private readonly users: Repository<User>,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
+    private readonly loginAttempts: LoginAttemptsService,
   ) {}
 
-  async register(dto: RegisterDto): Promise<AuthResult> {
+  async register(dto: RegisterDto): Promise<AuthResult | PendingRegistrationResult> {
     const exists = await this.users.findOne({ where: { email: dto.email } });
     if (exists) throw new ConflictException("Bu email allaqachon ro'yxatdan o'tgan");
+
+    // SEC-01 — `AUTH_PUBLIC_REGISTER_AUTO_ACTIVATE` production'da Joi
+    // (`config/validation.ts`) tomonidan majburan `false`ga o'rnatiladi:
+    // ochiq ro'yxatdan o'tish orqali yaratilgan hisob DARHOL faol bo'lmaydi,
+    // ADMIN `PATCH /users/:id {is_active:true}` orqali tasdiqlaydi.
+    // `development`/`test`da hozirgidek darhol faol (brief 7-bo'lim talabi).
+    const autoActivate = this.config.get<boolean>('auth.publicRegisterAutoActivate');
 
     const user = this.users.create({
       full_name: dto.full_name,
       email: dto.email,
       password_hash: await bcrypt.hash(dto.password, BCRYPT_ROUNDS),
       phone: dto.phone ?? null,
-      role: dto.role ?? UserRole.SOTUVCHI,
-      is_active: true,
+      role: UserRole.SOTUVCHI,
+      is_active: autoActivate,
     });
     const saved = await this.users.save(user);
+
+    if (!autoActivate) {
+      return {
+        pending: true,
+        message: "Hisobingiz yaratildi, administrator tasdiqlashini kuting.",
+        user: await this.findById(saved.id),
+      };
+    }
+
     return { ...(await this.issueTokens(saved)), user: await this.findById(saved.id) };
   }
 
+  /** O'RQ-547 — xodim o'z shaxsiy ma'lumotlarini eksport qiladi. `password_hash` hech qachon. */
+  async exportMyData(userId: number): Promise<MyDataExport> {
+    const user = await this.findById(userId);
+    return {
+      full_name: user.full_name,
+      email: user.email,
+      phone: user.phone,
+      role: user.role,
+      created_at: user.created_at,
+    };
+  }
+
   async login(dto: LoginDto): Promise<AuthResult> {
+    // SYS-01 — avval shu email ketma-ket xato urinishlar tufayli vaqtincha
+    // bloklanmaganini tekshiramiz (brute-force himoyasi).
+    this.loginAttempts.assertNotLocked(dto.email);
+
     // `password_hash` entity'da `select: false` — shuning uchun aniq so'raymiz
     const user = await this.users.findOne({
       where: { email: dto.email },
@@ -57,12 +110,14 @@ export class AuthService {
     // Foydalanuvchi topilmasa ham bir xil xabar — email bazada bor-yo'qligini
     // tashqaridan bilib bo'lmasligi uchun (foydalanuvchi sanash hujumi)
     if (!user || !(await bcrypt.compare(dto.password, user.password_hash))) {
+      this.loginAttempts.recordFailure(dto.email);
       throw new UnauthorizedException("Email yoki parol noto'g'ri");
     }
     if (!user.is_active) {
       throw new UnauthorizedException('Hisobingiz bloklangan. Administratorga murojaat qiling.');
     }
 
+    this.loginAttempts.recordSuccess(dto.email);
     return { ...(await this.issueTokens(user)), user: await this.findById(user.id) };
   }
 

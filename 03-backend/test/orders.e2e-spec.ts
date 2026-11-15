@@ -1,0 +1,672 @@
+/**
+ * SEC-04 (ACCEPTANCE.md, B-bo'lim) — OMBORCHI kassa/sotuv amalini bajara
+ * olmasligi kerak: `POST /orders` va `POST /orders/:id/payments` -> 403.
+ * ADMIN/MENEJER/SOTUVCHI uchun esa ishlashda davom etadi. `GET /orders`,
+ * `/:id` barcha rol uchun 200 bo'lib qoladi (ko'rish/yetkazish uchun kerak).
+ */
+import { Test, type TestingModule } from '@nestjs/testing';
+import { ClassSerializerInterceptor, ValidationPipe, type INestApplication } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { DataSource, In } from 'typeorm';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { AppModule } from '../src/app.module.js';
+import {
+  AuditLog, Category, Customer, Order, OrderItem, Payment, Product, StockMovement, Unit, User,
+  UserRole, Warehouse,
+} from '../src/database/entities/index.js';
+import { createAllRoleSessions, createRoleSession, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
+import {
+  addStock, createCategory, createCustomer, createOrder as createOrderFixture, createProduct, createUnit,
+  createWarehouse,
+} from './helpers/fixtures.js';
+
+const SUFFIX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+const ALLOWED_ROLES = [UserRole.ADMIN, UserRole.MENEJER, UserRole.SOTUVCHI];
+
+describe("SEC-04 — OMBORCHI kassa/sotuv qila olmaydi (e2e)", () => {
+  let app: INestApplication;
+  let dataSource: DataSource;
+  let sessions: Record<UserRole, RoleSession>;
+
+  let categoryId: number;
+  let unitId: number;
+  let warehouseId: number;
+  let productId: number;
+  let customerId: number;
+  const createdOrderIds: number[] = [];
+
+  beforeAll(async () => {
+    const moduleRef: TestingModule = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication();
+    app.setGlobalPrefix('api/v1', { exclude: ['api/docs'] });
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    app.useGlobalInterceptors(new ClassSerializerInterceptor(app.get(Reflector)));
+    await app.init();
+    dataSource = app.get(DataSource);
+
+    sessions = await createAllRoleSessions(app, dataSource, SUFFIX);
+    const adminToken = sessions[UserRole.ADMIN].token;
+
+    categoryId = await createCategory(app, adminToken, SUFFIX);
+    unitId = await createUnit(dataSource, SUFFIX);
+    warehouseId = await createWarehouse(dataSource, SUFFIX);
+    customerId = await createCustomer(app, adminToken, SUFFIX);
+
+    const productRes = await request(app.getHttpServer())
+      .post('/api/v1/products')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        sku: `E2E-SEC04-${SUFFIX}`,
+        name: `E2E SEC-04 mahsulot ${SUFFIX}`,
+        category_id: categoryId,
+        unit_id: unitId,
+        purchase_price: 5000,
+        sale_price: 10000,
+        min_stock: 1,
+      })
+      .expect(201);
+    productId = productRes.body.data.id;
+
+    // 4 rol uchun yetarli (har biriga 10 dona sotiladigan buyurtma rejasi)
+    await addStock(app, adminToken, { productId, warehouseId, quantity: 1000 });
+  }, 60_000);
+
+  afterAll(async () => {
+    // `createdOrderIds` dan tashqari — shu mahsulot ishtirok etgan BARCHA
+    // buyurtmalarni (shu jumladan testda xato tutilib qolgan bo'lsa ham)
+    // topib tozalaymiz, aks holda `products` RESTRICT FK bilan o'chmaydi.
+    const orderItemRepo = dataSource.getRepository(OrderItem);
+    const relatedItems = await orderItemRepo.find({ where: { product_id: productId } });
+    const orderIds = Array.from(
+      new Set([...createdOrderIds, ...relatedItems.map((item) => item.order_id)]),
+    );
+
+    if (orderIds.length > 0) {
+      await dataSource.getRepository(Payment).delete({ order_id: In(orderIds) });
+      await orderItemRepo.delete({ order_id: In(orderIds) });
+      await dataSource.getRepository(Order).delete(orderIds);
+    }
+    await dataSource.getRepository(StockMovement).delete({ product_id: productId });
+    await dataSource.getRepository(Product).delete(productId);
+    await dataSource.getRepository(Customer).delete(customerId);
+    await dataSource.getRepository(Warehouse).delete(warehouseId);
+    await dataSource.getRepository(Category).delete(categoryId);
+    await dataSource.getRepository(Unit).delete(unitId);
+    await deleteRoleSessions(dataSource, sessions);
+    await app.close();
+  });
+
+  function tokenFor(role: UserRole) {
+    return sessions[role].token;
+  }
+
+  function createOrder(role: UserRole, quantity = 2) {
+    return request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${tokenFor(role)}`)
+      .send({
+        customer_id: customerId,
+        warehouse_id: warehouseId,
+        items: [{ product_id: productId, quantity }],
+      });
+  }
+
+  describe('POST /orders', () => {
+    it('OMBORCHI -> 403', async () => {
+      const res = await createOrder(UserRole.OMBORCHI).expect(403);
+      expect(res.body.message).toContain('huquqingiz');
+    });
+
+    for (const role of ALLOWED_ROLES) {
+      it(`${role} -> 201`, async () => {
+        const data = await createOrderFixture(app, tokenFor(role), {
+          customer_id: customerId,
+          warehouse_id: warehouseId,
+          items: [{ product_id: productId, quantity: 2 }],
+        });
+        expect(data).toHaveProperty('id');
+        createdOrderIds.push(data.id);
+      });
+    }
+  });
+
+  describe('POST /orders/:id/payments', () => {
+    it('OMBORCHI -> 403', async () => {
+      const orderId = createdOrderIds[0]!;
+      const res = await request(app.getHttpServer())
+        .post(`/api/v1/orders/${orderId}/payments`)
+        .set('Authorization', `Bearer ${tokenFor(UserRole.OMBORCHI)}`)
+        .send({ amount: 1000, method: 'NAQD' })
+        .expect(403);
+      expect(res.body.message).toContain('huquqingiz');
+    });
+
+    for (const role of ALLOWED_ROLES) {
+      it(`${role} -> 201`, async () => {
+        const order = await createOrderFixture(app, tokenFor(role), {
+          customer_id: customerId,
+          warehouse_id: warehouseId,
+          items: [{ product_id: productId, quantity: 2 }],
+        });
+        createdOrderIds.push(order.id);
+
+        await request(app.getHttpServer())
+          .post(`/api/v1/orders/${order.id}/payments`)
+          .set('Authorization', `Bearer ${tokenFor(role)}`)
+          .send({ amount: 5000, method: 'NAQD' })
+          .expect(201);
+      });
+    }
+  });
+
+  describe("GET /orders, /:id — ko'rish hamma rol uchun ochiq", () => {
+    for (const role of [...ALLOWED_ROLES, UserRole.OMBORCHI]) {
+      it(`${role} -> GET /orders 200`, async () => {
+        await request(app.getHttpServer())
+          .get('/api/v1/orders')
+          .set('Authorization', `Bearer ${tokenFor(role)}`)
+          .expect(200);
+      });
+
+      it(`${role} -> GET /orders/:id 200`, async () => {
+        await request(app.getHttpServer())
+          .get(`/api/v1/orders/${createdOrderIds[0]}`)
+          .set('Authorization', `Bearer ${tokenFor(role)}`)
+          .expect(200);
+      });
+    }
+  });
+
+  /**
+   * PII niqoblash qoidalari (ACCEPTANCE.md, B-bo'lim) — `CustomersService`da
+   * OMBORCHI uchun `phone` niqoblangan, lekin sotuv ichidagi `customer`
+   * obyekti (`OrdersService.pickCustomer`) avval HAR DOIM `phone`ni
+   * qaytarardi — bu nuqson tuzatildi, shu yerda regress sifatida tekshiriladi.
+   */
+  describe('PII niqoblash — sotuv ichidagi customer.phone', () => {
+    it("GET /orders/:id — OMBORCHI uchun customer.phone yo'q", async () => {
+      const res = await request(app.getHttpServer())
+        .get(`/api/v1/orders/${createdOrderIds[0]}`)
+        .set('Authorization', `Bearer ${tokenFor(UserRole.OMBORCHI)}`)
+        .expect(200);
+      expect(res.body.data.customer).toBeDefined();
+      expect(res.body.data.customer).not.toHaveProperty('phone');
+      expect(res.body.data.customer).toHaveProperty('full_name');
+    });
+
+    it("GET /orders — ro'yxatda ham OMBORCHI uchun customer.phone yo'q", async () => {
+      const res = await request(app.getHttpServer())
+        .get(`/api/v1/orders?customerId=${customerId}`)
+        .set('Authorization', `Bearer ${tokenFor(UserRole.OMBORCHI)}`)
+        .expect(200);
+      const row = res.body.data.find((o: { id: number }) => o.id === createdOrderIds[0]);
+      expect(row).toBeDefined();
+      expect(row.customer).not.toHaveProperty('phone');
+    });
+
+    for (const role of [UserRole.ADMIN, UserRole.MENEJER, UserRole.SOTUVCHI]) {
+      it(`GET /orders/:id — ${role} uchun customer.phone to'liq`, async () => {
+        const res = await request(app.getHttpServer())
+          .get(`/api/v1/orders/${createdOrderIds[0]}`)
+          .set('Authorization', `Bearer ${tokenFor(role)}`)
+          .expect(200);
+        expect(res.body.data.customer).toHaveProperty('phone');
+      });
+    }
+  });
+
+  /**
+   * RET-08 (ACCEPTANCE.md, D-bo'lim) — sotuv bekor qilinganda pul
+   * qaytarilishi: naqd to'langan sotuv `BEKOR_QILINGAN`ga o'tganda yangi
+   * `payments` yozuvi (`type='QAYTARISH'`, `amount=paid_amount`, MUSBAT)
+   * qo'shiladi va `order.paid_amount -> 0`. `paid_amount=0` bo'lgan sotuvda
+   * esa `QAYTARISH` yozuvi UMUMAN yaratilmaydi.
+   */
+  describe("RET-08 — sotuv bekor qilinganda pul qaytarish", () => {
+    it("to'liq to'langan sotuv bekor qilinganda QAYTARISH yozuvi + paid_amount=0", async () => {
+      const adminToken = tokenFor(UserRole.ADMIN);
+      const order = await createOrderFixture(app, adminToken, {
+        customer_id: customerId,
+        warehouse_id: warehouseId,
+        items: [{ product_id: productId, quantity: 2 }],
+        payment: { amount: 20_000, method: 'NAQD' },
+      });
+      createdOrderIds.push(order.id as number);
+      expect(order.paid_amount).toBe(20_000);
+
+      await request(app.getHttpServer())
+        .patch(`/api/v1/orders/${order.id}/status`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ status: 'BEKOR_QILINGAN' })
+        .expect(200);
+
+      const after = await request(app.getHttpServer())
+        .get(`/api/v1/orders/${order.id}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(200);
+      expect(after.body.data.paid_amount).toBe(0);
+      expect(after.body.data.status).toBe('BEKOR_QILINGAN');
+
+      const refund = after.body.data.payments.find((p: { amount: number }) => p.amount === 20_000);
+      expect(refund).toBeDefined();
+
+      const refundRow = await dataSource.getRepository(Payment).findOne({
+        where: { order_id: order.id, type: 'QAYTARISH' as never },
+      });
+      expect(refundRow).not.toBeNull();
+      expect(Number(refundRow!.amount)).toBe(20_000); // MUSBAT, manfiy emas
+      expect(refundRow!.method).toBe('NAQD'); // to'lov usulini meros oladi
+
+      const tolovRow = await dataSource.getRepository(Payment).findOne({
+        where: { order_id: order.id, type: 'TOLOV' as never },
+      });
+      expect(tolovRow).not.toBeNull();
+    });
+
+    it("to'lanmagan (paid_amount=0) sotuv bekor qilinganda QAYTARISH yozuvi YARATILMAYDI", async () => {
+      const adminToken = tokenFor(UserRole.ADMIN);
+      const order = await createOrderFixture(app, adminToken, {
+        customer_id: customerId,
+        warehouse_id: warehouseId,
+        items: [{ product_id: productId, quantity: 1 }],
+      });
+      createdOrderIds.push(order.id as number);
+      expect(order.paid_amount).toBe(0);
+
+      await request(app.getHttpServer())
+        .patch(`/api/v1/orders/${order.id}/status`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ status: 'BEKOR_QILINGAN' })
+        .expect(200);
+
+      const refundCount = await dataSource.getRepository(Payment).count({
+        where: { order_id: order.id, type: 'QAYTARISH' as never },
+      });
+      expect(refundCount).toBe(0);
+    });
+  });
+
+  /**
+   * D3 (ACCEPTANCE.md, D-bo'lim izohi -- "B bo'limi soha mutaxassisi qabul
+   * auditi"dagi omborchi-yetkazish ziddiyati): OMBORCHI odatda mijoz
+   * `phone`/`address`ini ko'rmaydi (SEC-02/PII), LEKIN aynan shu sotuvni
+   * yetkazishga TAYINLANGAN bo'lsa va yetkazish hali YAKUNLANMAGAN bo'lsa --
+   * BITTA buyurtma tafsilotida (`GET /orders/:id`) vaqtincha ko'radi.
+   * Ro'yxatda (`GET /orders`) va boshqa holatlarda hamon yashirin.
+   */
+  describe('D3 -- yetkazishga tayinlash va kontekstli PII istisnosi', () => {
+    let omborchi2: RoleSession;
+
+    beforeAll(async () => {
+      omborchi2 = await createRoleSession(app, dataSource, UserRole.OMBORCHI, `${SUFFIX}-d3`);
+    }, 30_000);
+
+    afterAll(async () => {
+      await dataSource.getRepository(User).delete(omborchi2.id);
+    });
+
+    async function freshOrder() {
+      const order = await createOrderFixture(app, tokenFor(UserRole.ADMIN), {
+        customer_id: customerId,
+        warehouse_id: warehouseId,
+        items: [{ product_id: productId, quantity: 1 }],
+      });
+      createdOrderIds.push(order.id as number);
+      return order.id as number;
+    }
+
+    it("(a) tayinlanmagan buyurtmada OMBORCHI javobida phone/address YO'Q", async () => {
+      const orderId = await freshOrder();
+      const res = await request(app.getHttpServer())
+        .get(`/api/v1/orders/${orderId}`)
+        .set('Authorization', `Bearer ${tokenFor(UserRole.OMBORCHI)}`)
+        .expect(200);
+      expect(res.body.data.customer).not.toHaveProperty('phone');
+      expect(res.body.data.customer).not.toHaveProperty('address');
+      expect(res.body.data.delivery_status).toBe('TAYINLANMAGAN');
+    });
+
+    it("(b) MENEJER tayinlagandan keyin -- tayinlangan OMBORCHI javobida phone/address BOR", async () => {
+      const orderId = await freshOrder();
+
+      await request(app.getHttpServer())
+        .patch(`/api/v1/orders/${orderId}/delivery`)
+        .set('Authorization', `Bearer ${tokenFor(UserRole.MENEJER)}`)
+        .send({ delivery_user_id: sessions[UserRole.OMBORCHI].id })
+        .expect(200);
+
+      const res = await request(app.getHttpServer())
+        .get(`/api/v1/orders/${orderId}`)
+        .set('Authorization', `Bearer ${tokenFor(UserRole.OMBORCHI)}`)
+        .expect(200);
+      expect(res.body.data.delivery_status).toBe('TAYINLANDI');
+      expect(res.body.data.customer.phone).toBe('+998907776655');
+      expect(res.body.data.customer.address).toBe('Maxfiy mijoz manzili');
+    });
+
+    it('(c) yetkazish yakunlangandan keyin (OMBORCHI o\'zi "Yetkazildi" deb belgilaydi) -- yana YO\'Q', async () => {
+      const orderId = await freshOrder();
+      await request(app.getHttpServer())
+        .patch(`/api/v1/orders/${orderId}/delivery`)
+        .set('Authorization', `Bearer ${tokenFor(UserRole.ADMIN)}`)
+        .send({ delivery_user_id: sessions[UserRole.OMBORCHI].id })
+        .expect(200);
+
+      // Yakunlashdan OLDIN -- ko'rinadi.
+      const before = await request(app.getHttpServer())
+        .get(`/api/v1/orders/${orderId}`)
+        .set('Authorization', `Bearer ${tokenFor(UserRole.OMBORCHI)}`)
+        .expect(200);
+      expect(before.body.data.customer).toHaveProperty('phone');
+
+      await request(app.getHttpServer())
+        .patch(`/api/v1/orders/${orderId}/delivery/complete`)
+        .set('Authorization', `Bearer ${tokenFor(UserRole.OMBORCHI)}`)
+        .expect(200);
+
+      const after = await request(app.getHttpServer())
+        .get(`/api/v1/orders/${orderId}`)
+        .set('Authorization', `Bearer ${tokenFor(UserRole.OMBORCHI)}`)
+        .expect(200);
+      expect(after.body.data.delivery_status).toBe('YETKAZILDI');
+      expect(after.body.data.customer).not.toHaveProperty('phone');
+      expect(after.body.data.customer).not.toHaveProperty('address');
+    });
+
+    it("(d) boshqa OMBORCHIga tayinlangan buyurtmada -- YO'Q", async () => {
+      const orderId = await freshOrder();
+      await request(app.getHttpServer())
+        .patch(`/api/v1/orders/${orderId}/delivery`)
+        .set('Authorization', `Bearer ${tokenFor(UserRole.ADMIN)}`)
+        .send({ delivery_user_id: sessions[UserRole.OMBORCHI].id })
+        .expect(200);
+
+      // omborchi2ga tayinlanMAGAN -- tayinlangan `sessions[OMBORCHI]`dan
+      // FARQLI xodim so'raydi.
+      const res = await request(app.getHttpServer())
+        .get(`/api/v1/orders/${orderId}`)
+        .set('Authorization', `Bearer ${omborchi2.token}`)
+        .expect(200);
+      expect(res.body.data.customer).not.toHaveProperty('phone');
+      expect(res.body.data.customer).not.toHaveProperty('address');
+    });
+
+    it('(e) OMBORCHI boshqaning buyurtmasini "yetkazildi" deb belgilay olmaydi -> 403', async () => {
+      const orderId = await freshOrder();
+      await request(app.getHttpServer())
+        .patch(`/api/v1/orders/${orderId}/delivery`)
+        .set('Authorization', `Bearer ${tokenFor(UserRole.ADMIN)}`)
+        .send({ delivery_user_id: sessions[UserRole.OMBORCHI].id })
+        .expect(200);
+
+      const res = await request(app.getHttpServer())
+        .patch(`/api/v1/orders/${orderId}/delivery/complete`)
+        .set('Authorization', `Bearer ${omborchi2.token}`)
+        .expect(403);
+      expect(res.body.message).toContain('tayinlanmagan');
+    });
+
+    it("(f) ro'yxatda (GET /orders) tayinlangan OMBORCHI uchun ham phone/address YO'Q", async () => {
+      const orderId = await freshOrder();
+      await request(app.getHttpServer())
+        .patch(`/api/v1/orders/${orderId}/delivery`)
+        .set('Authorization', `Bearer ${tokenFor(UserRole.ADMIN)}`)
+        .send({ delivery_user_id: sessions[UserRole.OMBORCHI].id })
+        .expect(200);
+
+      const res = await request(app.getHttpServer())
+        .get(`/api/v1/orders?customerId=${customerId}`)
+        .set('Authorization', `Bearer ${tokenFor(UserRole.OMBORCHI)}`)
+        .expect(200);
+      const row = res.body.data.find((o: { id: number }) => o.id === orderId);
+      expect(row).toBeDefined();
+      expect(row.customer).not.toHaveProperty('phone');
+      expect(row.customer).not.toHaveProperty('address');
+    });
+
+    it('(g) tayinlash va yakunlash audit jurnaliga tushadi (DELIVERY_ASSIGNED/DELIVERY_COMPLETED)', async () => {
+      const orderId = await freshOrder();
+      await request(app.getHttpServer())
+        .patch(`/api/v1/orders/${orderId}/delivery`)
+        .set('Authorization', `Bearer ${tokenFor(UserRole.ADMIN)}`)
+        .send({ delivery_user_id: sessions[UserRole.OMBORCHI].id })
+        .expect(200);
+      await request(app.getHttpServer())
+        .patch(`/api/v1/orders/${orderId}/delivery/complete`)
+        .set('Authorization', `Bearer ${tokenFor(UserRole.OMBORCHI)}`)
+        .expect(200);
+
+      const assigned = await dataSource.getRepository(AuditLog).findOne({
+        where: { action: 'DELIVERY_ASSIGNED', entity: 'orders', entity_id: String(orderId) },
+      });
+      expect(assigned).not.toBeNull();
+      expect(assigned!.user_id).toBe(sessions[UserRole.ADMIN].id);
+
+      const completed = await dataSource.getRepository(AuditLog).findOne({
+        where: { action: 'DELIVERY_COMPLETED', entity: 'orders', entity_id: String(orderId) },
+      });
+      expect(completed).not.toBeNull();
+      expect(completed!.user_id).toBe(sessions[UserRole.OMBORCHI].id);
+    });
+
+    it("yaroqsiz rol (SOTUVCHI) yetkazuvchi sifatida tayinlanmaydi -> 400", async () => {
+      const orderId = await freshOrder();
+      const res = await request(app.getHttpServer())
+        .patch(`/api/v1/orders/${orderId}/delivery`)
+        .set('Authorization', `Bearer ${tokenFor(UserRole.ADMIN)}`)
+        .send({ delivery_user_id: sessions[UserRole.SOTUVCHI].id })
+        .expect(400);
+      expect(res.body.message).toContain('OMBORCHI');
+    });
+
+    it("OMBORCHI o'zi yetkazuvchi tayinlay olmaydi (faqat ADMIN/MENEJER) -> 403", async () => {
+      const orderId = await freshOrder();
+      await request(app.getHttpServer())
+        .patch(`/api/v1/orders/${orderId}/delivery`)
+        .set('Authorization', `Bearer ${tokenFor(UserRole.OMBORCHI)}`)
+        .send({ delivery_user_id: sessions[UserRole.OMBORCHI].id })
+        .expect(403);
+    });
+
+    it('tayinlanmagan buyurtmani yakunlashga urinish -> 409', async () => {
+      const orderId = await freshOrder();
+      await request(app.getHttpServer())
+        .patch(`/api/v1/orders/${orderId}/delivery/complete`)
+        .set('Authorization', `Bearer ${tokenFor(UserRole.OMBORCHI)}`)
+        .expect(409);
+    });
+
+    it('allaqachon YETKAZILDI buyurtmani qayta yakunlash -> 409 (idempotentlik)', async () => {
+      const orderId = await freshOrder();
+      await request(app.getHttpServer())
+        .patch(`/api/v1/orders/${orderId}/delivery`)
+        .set('Authorization', `Bearer ${tokenFor(UserRole.ADMIN)}`)
+        .send({ delivery_user_id: sessions[UserRole.OMBORCHI].id })
+        .expect(200);
+      await request(app.getHttpServer())
+        .patch(`/api/v1/orders/${orderId}/delivery/complete`)
+        .set('Authorization', `Bearer ${tokenFor(UserRole.OMBORCHI)}`)
+        .expect(200);
+      await request(app.getHttpServer())
+        .patch(`/api/v1/orders/${orderId}/delivery/complete`)
+        .set('Authorization', `Bearer ${tokenFor(UserRole.OMBORCHI)}`)
+        .expect(409);
+    });
+
+    it('GET /orders/delivery-candidates -- ADMIN/MENEJER uchun ishlaydi, OMBORCHI uchun 403', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/api/v1/orders/delivery-candidates')
+        .set('Authorization', `Bearer ${tokenFor(UserRole.MENEJER)}`)
+        .expect(200);
+      expect(Array.isArray(res.body.data)).toBe(true);
+      expect(res.body.data.some((u: { id: number }) => u.id === sessions[UserRole.OMBORCHI].id)).toBe(true);
+      expect(res.body.data.every((u: { role: string }) => u.role !== 'SOTUVCHI')).toBe(true);
+
+      await request(app.getHttpServer())
+        .get('/api/v1/orders/delivery-candidates')
+        .set('Authorization', `Bearer ${tokenFor(UserRole.OMBORCHI)}`)
+        .expect(403);
+    });
+  });
+});
+
+/**
+ * DE-FIX band 3/4 (D/E-bo'lim soha mutaxassisi qabul auditi) — kassir narx
+ * override'i audit izi (RET-02/SYS-02) va qarz limiti bir martalik
+ * override'i (RET-03), haqiqiy HTTP so'rovlari orqali (`POST /orders`).
+ */
+describe('DE-FIX band 3/4 — narx override audit va qarz limiti override (e2e)', () => {
+  let app: INestApplication;
+  let dataSource: DataSource;
+  let sessions: Record<UserRole, RoleSession>;
+
+  let categoryId: number;
+  let unitId: number;
+  let warehouseId: number;
+  const createdOrderIds: number[] = [];
+  const createdProductIds: number[] = [];
+  const createdCustomerIds: number[] = [];
+
+  beforeAll(async () => {
+    const moduleRef: TestingModule = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication();
+    app.setGlobalPrefix('api/v1', { exclude: ['api/docs'] });
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    app.useGlobalInterceptors(new ClassSerializerInterceptor(app.get(Reflector)));
+    await app.init();
+    dataSource = app.get(DataSource);
+
+    sessions = await createAllRoleSessions(app, dataSource, `${SUFFIX}-defix34`);
+    const adminToken = sessions[UserRole.ADMIN].token;
+
+    categoryId = await createCategory(app, adminToken, `${SUFFIX}-defix34`);
+    unitId = await createUnit(dataSource, `${SUFFIX}-defix34`);
+    warehouseId = await createWarehouse(dataSource, `${SUFFIX}-defix34`);
+  }, 60_000);
+
+  afterAll(async () => {
+    const orderItemRepo = dataSource.getRepository(OrderItem);
+    if (createdOrderIds.length > 0) {
+      await dataSource.getRepository(AuditLog).delete({ entity: 'orders', entity_id: In(createdOrderIds.map(String)) });
+      await dataSource.getRepository(Payment).delete({ order_id: In(createdOrderIds) });
+      await orderItemRepo.delete({ order_id: In(createdOrderIds) });
+      await dataSource.getRepository(Order).delete(createdOrderIds);
+    }
+    if (createdProductIds.length > 0) {
+      await dataSource.getRepository(StockMovement).delete({ product_id: In(createdProductIds) });
+      await dataSource.getRepository(Product).delete(createdProductIds);
+    }
+    if (createdCustomerIds.length > 0) await dataSource.getRepository(Customer).delete(createdCustomerIds);
+    await dataSource.getRepository(Warehouse).delete(warehouseId);
+    await dataSource.getRepository(Category).delete(categoryId);
+    await dataSource.getRepository(Unit).delete(unitId);
+    await deleteRoleSessions(dataSource, sessions);
+    await app.close();
+  });
+
+  it("POST /orders — kassir standart narxdan FARQLI narx kiritsa, javobda list_price saqlanadi va PRICE_OVERRIDE audit yozuvi yaratiladi", async () => {
+    const adminToken = sessions[UserRole.ADMIN].token;
+    const product = await createProduct(app, adminToken, {
+      suffix: `DEFIX3OV-${SUFFIX}`, categoryId, unitId, purchasePrice: 20_000, salePrice: 50_000,
+    });
+    createdProductIds.push(product.id);
+    const customerId = await createCustomer(app, adminToken, `${SUFFIX}-defix3ov`);
+    createdCustomerIds.push(customerId);
+    await addStock(app, adminToken, { productId: product.id, warehouseId, quantity: 10 });
+
+    const order = await createOrderFixture(app, sessions[UserRole.SOTUVCHI].token, {
+      customer_id: customerId,
+      warehouse_id: warehouseId,
+      items: [{ product_id: product.id, quantity: 1, unit_price: 40_000 }],
+    });
+    createdOrderIds.push(order.id as number);
+
+    const items = order.items as { unit_price: number; list_price: number }[];
+    expect(items[0]!.unit_price).toBe(40_000);
+    expect(items[0]!.list_price).toBe(50_000);
+
+    const audit = await dataSource.getRepository(AuditLog).findOne({
+      where: { action: 'PRICE_OVERRIDE', entity: 'orders', entity_id: String(order.id) },
+    });
+    expect(audit).not.toBeNull();
+  });
+
+  it("POST /orders — narx o'zgartirilmasa PRICE_OVERRIDE audit yozuvi YARATILMAYDI", async () => {
+    const adminToken = sessions[UserRole.ADMIN].token;
+    const product = await createProduct(app, adminToken, {
+      suffix: `DEFIX3NOOV-${SUFFIX}`, categoryId, unitId, purchasePrice: 10_000, salePrice: 25_000,
+    });
+    createdProductIds.push(product.id);
+    const customerId = await createCustomer(app, adminToken, `${SUFFIX}-defix3noov`);
+    createdCustomerIds.push(customerId);
+    await addStock(app, adminToken, { productId: product.id, warehouseId, quantity: 10 });
+
+    const order = await createOrderFixture(app, sessions[UserRole.SOTUVCHI].token, {
+      customer_id: customerId,
+      warehouse_id: warehouseId,
+      items: [{ product_id: product.id, quantity: 1 }],
+    });
+    createdOrderIds.push(order.id as number);
+
+    const audit = await dataSource.getRepository(AuditLog).findOne({
+      where: { action: 'PRICE_OVERRIDE', entity: 'orders', entity_id: String(order.id) },
+    });
+    expect(audit).toBeNull();
+  });
+
+  it('POST /orders — SOTUVCHI allow_over_limit yuborsa E\'TIBORSIZ qoldiriladi (409, 403 EMAS)', async () => {
+    const adminToken = sessions[UserRole.ADMIN].token;
+    const product = await createProduct(app, adminToken, {
+      suffix: `DEFIX4SOT-${SUFFIX}`, categoryId, unitId, purchasePrice: 50_000, salePrice: 80_000,
+    });
+    createdProductIds.push(product.id);
+    const customerId = await createCustomer(app, adminToken, `${SUFFIX}-defix4sot`, { debt_limit: 100_000 });
+    createdCustomerIds.push(customerId);
+    await addStock(app, adminToken, { productId: product.id, warehouseId, quantity: 10 });
+
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${sessions[UserRole.SOTUVCHI].token}`)
+      .send({
+        customer_id: customerId,
+        warehouse_id: warehouseId,
+        items: [{ product_id: product.id, quantity: 2 }], // 160_000 > 100_000
+        allow_over_limit: true,
+      })
+      .expect(409);
+    expect(res.body.message).toContain('qarz limiti');
+  });
+
+  it("POST /orders — ADMIN allow_over_limit bilan limitdan oshgan sotuvni o'tkazadi, debt_limit O'ZGARMAYDI, DEBT_LIMIT_OVERRIDE audit yozuvi", async () => {
+    const adminToken = sessions[UserRole.ADMIN].token;
+    const product = await createProduct(app, adminToken, {
+      suffix: `DEFIX4ADM-${SUFFIX}`, categoryId, unitId, purchasePrice: 50_000, salePrice: 80_000,
+    });
+    createdProductIds.push(product.id);
+    const customerId = await createCustomer(app, adminToken, `${SUFFIX}-defix4adm`, { debt_limit: 100_000 });
+    createdCustomerIds.push(customerId);
+    await addStock(app, adminToken, { productId: product.id, warehouseId, quantity: 10 });
+
+    const order = await createOrderFixture(app, adminToken, {
+      customer_id: customerId,
+      warehouse_id: warehouseId,
+      items: [{ product_id: product.id, quantity: 2 }], // 160_000 > 100_000
+      allow_over_limit: true,
+    });
+    createdOrderIds.push(order.id as number);
+
+    const customerRes = await request(app.getHttpServer())
+      .get(`/api/v1/customers/${customerId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(customerRes.body.data.debt_limit).toBe(100_000);
+    expect(customerRes.body.data.debt).toBe(160_000);
+
+    const audit = await dataSource.getRepository(AuditLog).findOne({
+      where: { action: 'DEBT_LIMIT_OVERRIDE', entity: 'orders', entity_id: String(order.id) },
+    });
+    expect(audit).not.toBeNull();
+    expect(audit!.user_id).toBe(sessions[UserRole.ADMIN].id);
+  });
+});

@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { CurrentUser, Roles, type AuthUser } from '../../common/index.js';
 import { UserRole } from '../../database/entities/index.js';
 import { StockMovementsService } from './stock-movements.service.js';
@@ -18,6 +19,8 @@ export class StockMovementsController {
     return this.movements.findAll(query);
   }
 
+  // SYS-01 (ACCEPTANCE.md): haqiqiy ombor sur'atini to'xtatmaydigan yumshoq limit.
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @Roles(UserRole.ADMIN, UserRole.MENEJER, UserRole.OMBORCHI)
   @Post()
   @ApiOperation({ summary: 'Yangi kirim/chiqim/korreksiya yaratish' })

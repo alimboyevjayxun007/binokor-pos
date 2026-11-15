@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
-  IsEnum, IsInt, IsNumber, IsOptional, IsPositive, IsString, Min,
+  IsBoolean, IsEnum, IsInt, IsNumber, IsOptional, IsPositive, IsString, Min,
 } from 'class-validator';
 import { MovementReference, MovementType } from '../../../database/entities/index.js';
 
@@ -38,4 +38,15 @@ export class CreateStockMovementDto {
   @IsOptional()
   @IsString()
   note?: string;
+
+  /**
+   * RET-07 — faqat `type=KORREKSIYA` uchun ma'noga ega: `true` bo'lsa
+   * inventarizatsiyada chiqqan ortiqcha tovar qoldiqqa QO'SHILADI. Berilmasa
+   * (yoki `false`) — hozirgidek AYIRILADI (orqaga moslik). `KIRIM`/`CHIQIM`
+   * uchun bu maydon e'tiborga olinmaydi.
+   */
+  @ApiPropertyOptional({ default: false, description: "Faqat KORREKSIYA: true=qoldiqqa qo'shish, false=ayirish" })
+  @IsOptional()
+  @IsBoolean({ message: "is_increase mantiqiy (true/false) qiymat bo'lishi kerak" })
+  is_increase?: boolean;
 }

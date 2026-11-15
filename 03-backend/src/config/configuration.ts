@@ -7,6 +7,8 @@ export interface AppConfig {
   port: number;
   nodeEnv: string;
   corsOrigin: string;
+  trustProxy: boolean;
+  swaggerEnabled: boolean;
   database: {
     host: string;
     port: number;
@@ -22,25 +24,180 @@ export interface AppConfig {
     refreshSecret: string;
     refreshExpiresIn: string;
   };
+  throttle: {
+    ttl: number;
+    limit: number;
+    authTtl: number;
+    authLimit: number;
+  };
+  auth: {
+    loginLockoutThreshold: number;
+    loginLockoutMinutes: number;
+    /**
+     * SEC-01 — `POST /auth/register` orqali yaratilgan hisob darhol
+     * (`is_active: true`) faollashsinmi? `development`/`test`da `true`
+     * (hozirgidek darhol kirish), `production`da Joi (`validation.ts`)
+     * tomonidan QAT'IY `false`ga majburlanadi — ochiq ro'yxatdan o'tish
+     * orqali darhol ishlaydigan hisob yaratish production uchun xavfli.
+     */
+    publicRegisterAutoActivate: boolean;
+  };
+  audit: {
+    /**
+     * SYS-02 — soha mutaxassisi auditi (A++ 5-band, O'RQ-547). `audit:prune`
+     * skripti (`src/database/audit-prune.ts`) shu muddatdan eski
+     * `audit_logs` yozuvlarini o'chiradi. Standart 1095 kun (3 yil).
+     */
+    retentionDays: number;
+  };
+  tax: {
+    /**
+     * POS-04 (ACCEPTANCE.md, E-bo'lim) — yangi mahsulot QQS stavkasi
+     * BERILMAGANDA ishlatiladigan standart qiymat. QATTIQ KODLANMAGAN —
+     * qonun bilan o'zgarishi mumkin (hozir 12%), shuning uchun `.env`
+     * orqali sozlanadi. Har bir mahsulot bu qiymatni override qilishi
+     * mumkin (`products.vat_percent`).
+     */
+    defaultVatPercent: number;
+  };
+  fiscal: {
+    /**
+     * POS-05 — onlayn-NKM/virtual kassa operatorining API kaliti/manzili.
+     * BRIEF.md 6-qoida: HAQIQIY shartnoma/kalit yo'q bo'lsa bu maydonlar
+     * bo'sh qoladi va `FiscalService` avtomatik `NullFiscalAdapter`ni
+     * tanlaydi — ilova YIQILMAYDI, lekin hech qachon soxta muvaffaqiyat
+     * ham qaytarmaydi.
+     */
+    operatorApiKey: string;
+    operatorBaseUrl: string;
+    /**
+     * `OFF` (standart, dev/demo) — erkin, bloklanmaydi.
+     * `WARN` — sotuv davom etadi, lekin fiskal ulanmagan holat saqlanadi.
+     * `BLOCK` — kalitsiz holatda `POST /orders` 503 bilan rad etiladi
+     * (operator shartnoma imzolangandan keyin yoqiladi).
+     */
+    enforcement: 'OFF' | 'WARN' | 'BLOCK';
+    /**
+     * E1 (ACCEPTANCE.md POS-05 "chekka holatlar" — 943-son Qaror, 48
+     * soatlik offlayn-urinish oynasi). Shu muddatdan ko'p vaqt o'tib hamon
+     * fiskallanmagan sotuvlar `GET /fiscal/offline-warnings` (ADMIN/MENEJER)
+     * ro'yxatida ALOHIDA ko'rinadi.
+     */
+    offlineWindowHours: number;
+    /**
+     * E1 — `fiscal:retry` fon-job skripti shu chegaradan ko'p marta
+     * urinib hamon `MUVAFFAQIYATLI`ga erisha olmagan sotuvni
+     * `URINISH_TUGADI` holatiga o'tkazadi (qo'lda tekshirish kerak degani).
+     */
+    maxBackgroundRetries: number;
+  };
+  /**
+   * POS-03 (ACCEPTANCE.md, E-bo'lim) — kassa smenasi. Standart `false`
+   * (regress yo'q — hozirgidek naqd sotuv ochiq smenasiz ham davom etadi).
+   * `true` qilinsa, naqd (`NAQD`) to'lovli YANGI sotuv uchun shu omborda
+   * OCHIQ kassa smenasi majburiy bo'ladi (`CashShiftsService.assertCashSaleAllowed`).
+   */
+  cashShiftRequired: boolean;
+  /**
+   * DE-FIX band 1 (D/E-bo'lim soha mutaxassisi qabul auditi, POS-02) —
+   * chekda qonun talab qiladigan do'kon rekvizitlari
+   * (`docs/tahlil/03-QONUNCHILIK-VA-INTEGRATSIYALAR.md`, 48-53 qatorlar:
+   * STIR/INN, rasmiy nomi, manzil, telefon, fiskal/kassa modul raqami).
+   * Ilgari `ReceiptPrint.tsx` ichida `SHOP_NAME='BINOKOR'` QATTIQ
+   * KODLANGAN edi — endi `.env` orqali sozlanadi va `GET /config/receipt`
+   * (`ShopConfigController`) orqali frontendga uzatiladi. Bo'sh qoldirilsa
+   * (sozlanmagan) frontend/chek "—"/"sozlanmagan" ko'rsatadi — SOXTA raqam
+   * HECH QACHON chiqarilmaydi (BRIEF.md 6-qoida, `NullFiscalAdapter` bilan
+   * BIR XIL falsafa).
+   */
+  shop: {
+    legalName: string;
+    inn: string;
+    address: string;
+    phone: string;
+    /** Kassa/fiskal modul raqami (943-son Qaror rekviziti). */
+    fiscalModuleNumber: string;
+  };
 }
 
-export default (): AppConfig => ({
-  port: Number(process.env.PORT ?? 3000),
-  nodeEnv: process.env.NODE_ENV ?? 'development',
-  corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:5173',
-  database: {
-    host: process.env.DB_HOST ?? '127.0.0.1',
-    port: Number(process.env.DB_PORT ?? 5432),
-    username: process.env.DB_USER ?? 'postgres',
-    password: process.env.DB_PASSWORD ?? '',
-    database: process.env.DB_NAME ?? 'binokor_db',
-    synchronize: process.env.DB_SYNCHRONIZE === 'true',
-    logging: process.env.DB_LOGGING === 'true',
-  },
-  jwt: {
-    secret: process.env.JWT_SECRET ?? 'binokor-dev-secret',
-    expiresIn: process.env.JWT_EXPIRES_IN ?? '15m',
-    refreshSecret: process.env.JWT_REFRESH_SECRET ?? 'binokor-dev-refresh-secret',
-    refreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN ?? '7d',
-  },
-});
+export default (): AppConfig => {
+  // MUHIM: `nodeEnv`/`isProd` FAKTORIYA ICHIDA hisoblanishi SHART, moduldagi
+  // tashqi (top-level) konstanta emas — faktoriya Nest tomonidan `ConfigModule`
+  // `.env` faylni (dotenv) yuklab bo'lgandan KEYIN chaqiriladi. Agar bu
+  // tashqarida hisoblansa, qiymat modul BIRINCHI marta import qilingan paytdagi
+  // (hali `.env` o'qilmagan) `process.env.NODE_ENV` bilan "muzlab" qoladi.
+  const nodeEnv = process.env.NODE_ENV ?? 'development';
+  const isProd = nodeEnv === 'production';
+
+  return {
+    port: Number(process.env.PORT ?? 3000),
+    nodeEnv,
+    corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:5173',
+    trustProxy: process.env.TRUST_PROXY === 'true',
+    // Production da sukut bo'yicha o'chiq — faqat `SWAGGER_ENABLED=true` bilan ataylab yoqiladi.
+    swaggerEnabled:
+      process.env.SWAGGER_ENABLED !== undefined
+        ? process.env.SWAGGER_ENABLED === 'true'
+        : !isProd,
+    database: {
+      host: process.env.DB_HOST ?? '127.0.0.1',
+      port: Number(process.env.DB_PORT ?? 5432),
+      username: process.env.DB_USER ?? 'postgres',
+      password: process.env.DB_PASSWORD ?? '',
+      database: process.env.DB_NAME ?? 'binokor_db',
+      synchronize: process.env.DB_SYNCHRONIZE === 'true',
+      logging: process.env.DB_LOGGING === 'true',
+    },
+    jwt: {
+      // HECH QANDAY standart (dev) qiymat fallback qilinmaydi — `config/validation.ts`
+      // (Joi) `JWT_SECRET`/`JWT_REFRESH_SECRET` ni `required()` qilgani uchun ilova
+      // shu nuqtaga yetguncha ular aniq mavjud va (production'da) kuchli bo'lishi
+      // tekshirilgan bo'ladi. `!` shu kafolatga tayanadi.
+      secret: process.env.JWT_SECRET!,
+      expiresIn: process.env.JWT_EXPIRES_IN ?? '15m',
+      refreshSecret: process.env.JWT_REFRESH_SECRET!,
+      refreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN ?? '7d',
+    },
+    throttle: {
+      ttl: Number(process.env.THROTTLE_TTL ?? 60),
+      limit: Number(process.env.THROTTLE_LIMIT ?? 100),
+      authTtl: Number(process.env.AUTH_THROTTLE_TTL ?? 60),
+      // Soha mutaxassisi auditi (A++ 3-band) — standart `10` dan `30`ga
+      // bo'shatildi, sabab `config/validation.ts`dagi AUTH_THROTTLE_LIMIT izohi.
+      authLimit: Number(process.env.AUTH_THROTTLE_LIMIT ?? 30),
+    },
+    auth: {
+      loginLockoutThreshold: Number(process.env.LOGIN_LOCKOUT_THRESHOLD ?? 5),
+      loginLockoutMinutes: Number(process.env.LOGIN_LOCKOUT_MINUTES ?? 15),
+      // Production'da har doim `false` — Joi (`validation.ts`) `true`
+      // qiymatini production uchun rad etadi, lekin bu yerda ham ikkinchi
+      // himoya qatlami sifatida aniq `isProd` bilan majburlaymiz (`.env`
+      // o'qilmagan/unutilgan holatda ham xavfsiz tomonga og'ishi uchun).
+      publicRegisterAutoActivate: isProd
+        ? false
+        : process.env.AUTH_PUBLIC_REGISTER_AUTO_ACTIVATE !== 'false',
+    },
+    audit: {
+      retentionDays: Number(process.env.AUDIT_RETENTION_DAYS ?? 1095),
+    },
+    tax: {
+      defaultVatPercent: Number(process.env.TAX_DEFAULT_VAT_PERCENT ?? 12),
+    },
+    fiscal: {
+      operatorApiKey: process.env.FISCAL_OPERATOR_API_KEY ?? '',
+      operatorBaseUrl: process.env.FISCAL_OPERATOR_BASE_URL ?? '',
+      enforcement: (process.env.FISCAL_ENFORCEMENT ?? 'OFF') as 'OFF' | 'WARN' | 'BLOCK',
+      // 943-son Qaror — 48 soatlik offlayn-urinish oynasi (standart).
+      offlineWindowHours: Number(process.env.FISCAL_OFFLINE_WINDOW_HOURS ?? 48),
+      maxBackgroundRetries: Number(process.env.FISCAL_MAX_BACKGROUND_RETRIES ?? 10),
+    },
+    cashShiftRequired: process.env.CASH_SHIFT_REQUIRED === 'true',
+    shop: {
+      legalName: process.env.SHOP_LEGAL_NAME ?? '',
+      inn: process.env.SHOP_INN ?? '',
+      address: process.env.SHOP_ADDRESS ?? '',
+      phone: process.env.SHOP_PHONE ?? '',
+      fiscalModuleNumber: process.env.FISCAL_MODULE_NUMBER ?? '',
+    },
+  };
+};

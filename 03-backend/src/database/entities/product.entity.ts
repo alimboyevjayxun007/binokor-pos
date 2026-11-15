@@ -9,6 +9,8 @@ import { numericTransformer } from './numeric.transformer.js';
 import type { OrderItem } from './order-item.entity.js';
 import type { Stock } from './stock.entity.js';
 import type { StockMovement } from './stock-movement.entity.js';
+import type { UnitConversion } from './unit-conversion.entity.js';
+import type { ProductPrice } from './product-price.entity.js';
 
 /** Brief 4.6 — mahsulotlar (qurilish materiallari) */
 @Entity('products')
@@ -20,6 +22,17 @@ export class Product {
   @Index({ unique: true })
   @Column({ type: 'varchar', length: 40, unique: true })
   sku: string;
+
+  /**
+   * POS-01 (ACCEPTANCE.md, E-bo'lim) — termal/lazer skanerdan o'qiladigan
+   * shtrix-kod (EAN-8/EAN-13/UPC va h.k.). `sku` dan FARQLI — `sku` ichki
+   * (BINOKOR) kodlash, `barcode` esa tashqi, ishlab chiqaruvchi bosgan kod
+   * (ba'zi mahsulotda umuman yo'q — shuning uchun `nullable`). Tez qidiruv
+   * uchun `21-barcode.sql` qisman UNIQUE indeks qo'yadi (faqat `NULL` EMAS
+   * qiymatlar uchun — bir nechta mahsulot shtrix-kodsiz qolishi mumkin).
+   */
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  barcode: string | null;
 
   @Index()
   @Column({ type: 'varchar', length: 180 })
@@ -39,6 +52,27 @@ export class Product {
   @ManyToOne(() => Unit, (unit) => unit.products, { onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'unit_id' })
   unit: Unit;
+
+  /**
+   * RET-01 — qoldiq (`stock.quantity`) saqlanadigan BAZAVIY birlik.
+   * Mavjud mahsulotlarda `unit_id`dan backfill qilingan (`10-unit-conversions.sql`),
+   * shuning uchun `unit_conversions`da qatori yo'q mahsulot (g'isht) uchun
+   * `base_unit_id === unit_id` va tizim HOZIRGIDEK bitta birlik bilan ishlaydi.
+   */
+  @Column({ type: 'int' })
+  base_unit_id: number;
+
+  @ManyToOne(() => Unit, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'base_unit_id' })
+  base_unit: Unit;
+
+  /** RET-01 — bazaviy birlikdan farqli qo'shimcha sotuv birliklari (masalan "qop"). */
+  @OneToMany('UnitConversion', 'product')
+  unit_conversions: UnitConversion[];
+
+  /** RET-02 — mijoz narx toifasi bo'yicha narx (yozuv yo'q bo'lsa `sale_price` fallback). */
+  @OneToMany('ProductPrice', 'product')
+  prices: ProductPrice[];
 
   @Column({ type: 'int', nullable: true })
   supplier_id: number | null;
@@ -65,6 +99,39 @@ export class Product {
 
   @Column({ type: 'boolean', default: true })
   is_active: boolean;
+
+  /**
+   * POS-04 (ACCEPTANCE.md, E-bo'lim) — O'zbekiston MXIK/IKPU kodi (17
+   * raqam). Majburiy EMAS — seed'da hali yo'q, qo'lda to'ldiriladi
+   * (`products.controller.ts` validatsiyasi: bo'sh bo'lsa muammo yo'q,
+   * berilsa aniq 17 raqam bo'lishi SHART). UI "to'ldirilmagan" belgi
+   * ko'rsatadi (`ProductDetailPage.tsx`).
+   */
+  @Column({ type: 'varchar', length: 17, nullable: true })
+  mxik_code: string | null;
+
+  /** POS-04 — o'ram birligi kodi (ixtiyoriy, MXIK bilan birga fiskal chekda kerak). */
+  @Column({ type: 'varchar', length: 10, nullable: true })
+  package_code: string | null;
+
+  /**
+   * POS-04 — sotuv paytidagi QQS stavkasi (foiz). QATTIQ KODLANMAGAN:
+   * standart qiymat `config/configuration.ts`dagi `tax.defaultVatPercent`
+   * dan keladi (`ProductsService.create`), lekin har bir mahsulot bu
+   * qiymatni OVERRIDE qilishi mumkin — stavka qonun bilan o'zgaradi
+   * (hozir 12%), QQSsiz ("ozod") tovar uchun `0`.
+   */
+  @Column({ type: 'numeric', precision: 5, scale: 2, default: 12, transformer: numericTransformer })
+  vat_percent: number;
+
+  /**
+   * POS-04 — `true` (standart, O'zbekiston chakana amaliyoti): `sale_price`
+   * QQSni O'Z ICHIGA OLADI, QQS summasi narx ICHIDAN ajratiladi — mijoz
+   * to'laydigan summa o'zgarmaydi. `false` — QQS narxga USTIDAN qo'shiladi
+   * (`common/vat.util.ts` — `computeLineVat`).
+   */
+  @Column({ type: 'boolean', default: true })
+  price_includes_vat: boolean;
 
   @CreateDateColumn({ type: 'timestamptz' })
   created_at: Date;

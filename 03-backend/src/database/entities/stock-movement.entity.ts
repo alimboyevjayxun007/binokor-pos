@@ -50,6 +50,16 @@ export class StockMovement {
   @Column({ type: 'int', nullable: true })
   reference_id: number | null;
 
+  /**
+   * RET-07 — faqat `KORREKSIYA` uchun ma'noga ega: `true` bo'lsa
+   * inventarizatsiyada chiqqan ORTIQCHA tovar qoldiqqa QO'SHILADI,
+   * `false`/`null` bo'lsa (orqaga moslik — eski yozuvlar) hozirgidek
+   * AYIRILADI. `KIRIM`/`CHIQIM` uchun har doim `null` — ularning yo'nalishi
+   * `type` ustunining o'zi orqali aniqlanadi.
+   */
+  @Column({ type: 'boolean', nullable: true })
+  is_increase: boolean | null;
+
   @Column({ type: 'text', nullable: true })
   note: string | null;
 

@@ -1,11 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { CRITICAL_STOCK_SQL } from '../../common/index.js';
+import { canSeeCustomerContact, canSeeFinancialKpi, CRITICAL_STOCK_SQL } from '../../common/index.js';
 import { Not, Repository } from 'typeorm';
-import { Category, Order, OrderItem, OrderStatus, Stock } from '../../database/entities/index.js';
+import {
+  Category, Order, OrderItem, OrderStatus, Payment, Stock, UserRole,
+} from '../../database/entities/index.js';
 import { averageCheck, netProfit, percentDelta, sharePercent } from './report-math.util.js';
 import type { SalesQueryDto } from './dto/sales-query.dto.js';
-import type { DashboardReport, SalesReport, StockReport } from './report.types.js';
+import type { TopProductsQueryDto } from './dto/top-products-query.dto.js';
+import type { DashboardRecentOrder, DashboardReport, SalesReport, StockReport, TopProductRow } from './report.types.js';
 
 /** `SUM`/`COUNT` kabi agregatsiyalar `pg` drayveridan satr sifatida keladi. */
 function num(value: string | number | null | undefined): number {
@@ -47,15 +50,33 @@ export class ReportsService {
     @InjectRepository(OrderItem) private readonly orderItems: Repository<OrderItem>,
     @InjectRepository(Stock) private readonly stockRepo: Repository<Stock>,
     @InjectRepository(Category) private readonly categories: Repository<Category>,
+    @InjectRepository(Payment) private readonly paymentsRepo: Repository<Payment>,
   ) {}
 
   /* ======================== GET /reports/dashboard ======================== */
 
-  async dashboard(): Promise<DashboardReport> {
+  /**
+   * Soha mutaxassisi auditi (2026-11-11): `monthly_sales` ilgari HECH QANDAY
+   * foydalanuvchi filtrisiz hisoblanardi — SOTUVCHI ADMIN bilan BIR XIL
+   * raqamni (butun do'kon aylanmasini) ko'rardi, garchi `DashboardPage.tsx`
+   * va ACCEPTANCE.md ruxsat matritsasi SOTUVCHI uchun "🔶 o'z sotuvi
+   * (minimallashtirilgan)" deb talab qilsa ham. Endi SOTUVCHI uchun bu KPI
+   * FAQAT shu xodim yaratgan sotuvlar (`o.user_id = userId`) bo'yicha SQL
+   * darajasida hisoblanadi; ADMIN/MENEJER/OMBORCHI uchun o'zgarishsiz
+   * (butun do'kon ko'rsatkichi).
+   *
+   * UX-FIX (2026-11-14): `unpaid_amount` xuddi shu `salesOwnerId` bilan
+   * SOTUVCHI uchun chegaralanadi (`sumUnpaid`) — ilgari faqat
+   * `monthly_sales` chegaralangan, `unpaid_amount` esa filtrsiz butun
+   * do'kon qarzini qaytarardi (bir funksiya ichida himoya darajasi
+   * nomuvofiq edi).
+   */
+  async dashboard(role: UserRole, userId: number): Promise<DashboardReport> {
     const now = new Date();
     const monthStart = startOfMonth(now);
     const nextMonthStart = addMonths(now, 1);
     const prevMonthStart = addMonths(now, -1);
+    const salesOwnerId = role === UserRole.SOTUVCHI ? userId : undefined;
 
     const [
       currentSales, previousSales,
@@ -65,14 +86,22 @@ export class ReportsService {
       salesChart, categoryShare,
       recentOrders,
     ] = await Promise.all([
-      this.sumOrderTotals(monthStart, nextMonthStart),
-      this.sumOrderTotals(prevMonthStart, monthStart),
+      this.sumOrderTotals(monthStart, nextMonthStart, salesOwnerId),
+      this.sumOrderTotals(prevMonthStart, monthStart, salesOwnerId),
       this.countDistinctCustomers(),
       this.countDistinctCustomers(monthStart, nextMonthStart),
       this.countDistinctCustomers(prevMonthStart, monthStart),
       this.countCriticalProducts(),
       this.listLowStockItems(5),
-      this.sumUnpaid(),
+      // UX-FIX (2026-11-14) — `unpaid_amount` ilgari `salesOwnerId`siz
+      // chaqirilardi: `monthly_sales` SOTUVCHI uchun to'g'ri `o.user_id`
+      // bo'yicha chegaralangan bo'lsa-da, `unpaid_amount` BUTUN do'konning
+      // umumiy qarzini qaytarardi (himoya darajasi bir xil funksiya ichida
+      // nomuvofiq edi — `canSeeFinancialKpi` OMBORCHIdan olib tashlaydi,
+      // lekin SOTUVCHI qolgan maydon orqali boshqalarning qarzini ko'rardi).
+      // Endi SOTUVCHI uchun ham FAQAT shu xodim yaratgan sotuvlar bo'yicha
+      // (`monthly_sales` bilan bir xil `ownerId` naqshi) hisoblanadi.
+      this.sumUnpaid(salesOwnerId),
       this.buildSalesChart(now),
       this.buildCategoryShare(),
       this.orders.find({
@@ -83,7 +112,7 @@ export class ReportsService {
       }),
     ]);
 
-    return {
+    const report: DashboardReport = {
       monthly_sales: currentSales,
       monthly_sales_delta: percentDelta(previousSales, currentSales),
       active_customers: activeCustomers,
@@ -100,19 +129,79 @@ export class ReportsService {
       unpaid_delta: 0,
       sales_chart: salesChart,
       category_share: categoryShare,
-      recent_orders: recentOrders,
+      recent_orders: recentOrders.map((order) => this.toRecentOrder(order, role)),
       low_stock_items: lowStockItems,
+    };
+
+    // B2/B3 nachalnigi auditi (2026-11-13) — moliyaviy KPI (oylik aylanma,
+    // umumiy to'lanmagan qarz) ilgari BARCHA rolga (shu jumladan OMBORCHI)
+    // qaytardi; `DashboardPage.tsx` ularni faqat UI darajasida (`canSeeRevenueKpi`/
+    // `canSeeDebtKpi`) yashirardi — Network panelini ochgan OMBORCHI bu
+    // raqamlarni bemalol o'qiy olardi. UI'da yashirish himoya emas (SEC-02/
+    // SEC-05 bilan bir xil tur xato), shuning uchun endi maydonlarning O'ZI
+    // javobdan olib tashlanadi (`delete`, `0`/`null` emas).
+    if (!canSeeFinancialKpi(role)) {
+      delete report.monthly_sales;
+      delete report.monthly_sales_delta;
+      delete report.unpaid_amount;
+      delete report.unpaid_delta;
+    }
+
+    return report;
+  }
+
+  /**
+   * SEC-02/PII (ACCEPTANCE.md, B-bo'lim) — `recent_orders` ichidagi
+   * `customer` xom entity sifatida qaytarilsa, `phone`/`email`/`address`/
+   * `inn` BARCHA rolga (dashboard — ADMIN/MENEJER/OMBORCHI/SOTUVCHI uchun
+   * ham ochiq) sizib chiqardi. `OrdersService.pickCustomer` bilan BIR XIL
+   * qoida — `canSeeCustomerContact` — qo'llanadi, qolgan bog'lanishlar esa
+   * `orders.service.ts` dagi kabi qisqartiriladi.
+   */
+  private toRecentOrder(order: Order, role: UserRole): DashboardRecentOrder {
+    return {
+      id: order.id,
+      order_number: order.order_number,
+      customer_id: order.customer_id,
+      warehouse_id: order.warehouse_id,
+      user_id: order.user_id,
+      status: order.status,
+      payment_status: order.payment_status,
+      subtotal: order.subtotal,
+      discount: order.discount,
+      total_amount: order.total_amount,
+      paid_amount: order.paid_amount,
+      note: order.note,
+      created_at: order.created_at,
+      updated_at: order.updated_at,
+      customer: order.customer ? this.pickRecentCustomer(order.customer, role) : undefined,
+      warehouse: order.warehouse ? { id: order.warehouse.id, name: order.warehouse.name } : undefined,
+      user: order.user ? { id: order.user.id, full_name: order.user.full_name } : undefined,
     };
   }
 
-  private async sumOrderTotals(start: Date, end: Date): Promise<number> {
-    const row = await this.orders
+  /** `OrdersService.pickCustomer` bilan bir xil — `phone` OMBORCHI uchun BUTUNLAY olib tashlanadi. */
+  private pickRecentCustomer(
+    customer: Order['customer'],
+    role: UserRole,
+  ): NonNullable<DashboardRecentOrder['customer']> {
+    const brief: NonNullable<DashboardRecentOrder['customer']> = {
+      id: customer.id, full_name: customer.full_name, type: customer.type, phone: customer.phone,
+    };
+    if (!canSeeCustomerContact(role)) delete brief.phone;
+    return brief;
+  }
+
+  /** `ownerId` berilsa — faqat shu foydalanuvchi yaratgan sotuvlar (SOTUVCHI dashboard scoping). */
+  private async sumOrderTotals(start: Date, end: Date, ownerId?: number): Promise<number> {
+    const qb = this.orders
       .createQueryBuilder('o')
       .select('COALESCE(SUM(o.total_amount), 0)', 'sum')
       .where('o.status != :cancelled', { cancelled: OrderStatus.BEKOR_QILINGAN })
       .andWhere('o.created_at >= :start', { start })
-      .andWhere('o.created_at < :end', { end })
-      .getRawOne<{ sum: string }>();
+      .andWhere('o.created_at < :end', { end });
+    if (ownerId !== undefined) qb.andWhere('o.user_id = :ownerId', { ownerId });
+    const row = await qb.getRawOne<{ sum: string }>();
     return num(row?.sum);
   }
 
@@ -176,12 +265,35 @@ export class ReportsService {
     }));
   }
 
-  private async sumUnpaid(): Promise<number> {
-    const row = await this.orders
+  /**
+   * RET-08 — naqd oqimi: `SUM(CASE type='TOLOV' THEN amount ELSE -amount
+   * END)`. `TOLOV` (odatiy to'lov) qo'shadi, `QAYTARISH` (bekor qilingan
+   * sotuvdan kassadan qaytarilgan pul) ayiradi — ikkisida ham `amount`
+   * bazada MUSBAT saqlanadi (`payments.CHECK(amount>0)`), ishora shu
+   * `CASE`da hal qilinadi.
+   */
+  private async sumCashFlow(dto: SalesQueryDto): Promise<number> {
+    const qb = this.paymentsRepo
+      .createQueryBuilder('pm')
+      .innerJoin('pm.order', 'o')
+      .select("COALESCE(SUM(CASE WHEN pm.type = 'TOLOV' THEN pm.amount ELSE -pm.amount END), 0)", 'flow');
+
+    if (dto.from) qb.andWhere('pm.paid_at >= :from', { from: `${dto.from}T00:00:00.000Z` });
+    if (dto.to) qb.andWhere('pm.paid_at <= :to', { to: `${dto.to}T23:59:59.999Z` });
+    if (dto.warehouseId) qb.andWhere('o.warehouse_id = :warehouseId', { warehouseId: dto.warehouseId });
+
+    const row = await qb.getRawOne<{ flow: string }>();
+    return num(row?.flow);
+  }
+
+  /** `ownerId` berilsa — faqat shu foydalanuvchi yaratgan sotuvlar (SOTUVCHI dashboard scoping, `sumOrderTotals` bilan bir xil naqsh). */
+  private async sumUnpaid(ownerId?: number): Promise<number> {
+    const qb = this.orders
       .createQueryBuilder('o')
       .select('COALESCE(SUM(o.total_amount - o.paid_amount), 0)', 'sum')
-      .where('o.status != :cancelled', { cancelled: OrderStatus.BEKOR_QILINGAN })
-      .getRawOne<{ sum: string }>();
+      .where('o.status != :cancelled', { cancelled: OrderStatus.BEKOR_QILINGAN });
+    if (ownerId !== undefined) qb.andWhere('o.user_id = :ownerId', { ownerId });
+    const row = await qb.getRawOne<{ sum: string }>();
     return num(row?.sum);
   }
 
@@ -234,6 +346,12 @@ export class ReportsService {
   async sales(dto: SalesQueryDto): Promise<SalesReport> {
     const categoryIds = await this.descendantCategoryIds(dto.categoryId);
 
+    // RET-08 — naqd oqimi `payments` jadvalidan to'g'ridan-to'g'ri, `orders`
+    // orqali emas (filtrlar — sana `payments.paid_at`ga, ombor esa
+    // `orders.warehouse_id`ga tegishli). `categoryId` bu yerga qo'llanmaydi —
+    // to'lov aniq bir mahsulot/kategoriyaga bog'liq emas.
+    const netCashFlow = await this.sumCashFlow(dto);
+
     const base = () => {
       const qb = this.orderItems
         .createQueryBuilder('oi')
@@ -251,13 +369,20 @@ export class ReportsService {
     const [totals, monthlyRaw, topProductsRaw, topCustomersRaw] = await Promise.all([
       base()
         .select(`COALESCE(SUM(${PRORATED_REVENUE_SQL}), 0)`, 'revenue')
-        .addSelect('COALESCE(SUM(oi.quantity * p.purchase_price), 0)', 'cost')
+        // DAT-02 — tarixiy tannarx: `oi.purchase_price` (sotuv paytida
+        // muhrlangan qiymat), BUGUNGI `p.purchase_price` EMAS — aks holda
+        // narx oshganda o'tmishdagi sotuvlar soxta "zararli" ko'rsatiladi.
+        .addSelect('COALESCE(SUM(oi.quantity * oi.purchase_price), 0)', 'cost')
         .addSelect('COUNT(DISTINCT oi.order_id)', 'order_count')
-        .getRawOne<{ revenue: string; cost: string; order_count: string }>(),
+        // POS-04 — soliq hisoboti uchun QQS yig'indisi. `oi.vat_amount`
+        // MUHRLANGAN qiymat (DAT-02 `purchase_price` bilan bir xil snapshot
+        // naqshi) — prorata EMAS, har bir qator o'zining QQS summasini olib keladi.
+        .addSelect('COALESCE(SUM(oi.vat_amount), 0)', 'vat_total')
+        .getRawOne<{ revenue: string; cost: string; order_count: string; vat_total: string }>(),
       base()
         .select("to_char(o.created_at, 'YYYY-MM')", 'month')
         .addSelect(`COALESCE(SUM(${PRORATED_REVENUE_SQL}), 0)`, 'revenue')
-        .addSelect('COALESCE(SUM(oi.quantity * p.purchase_price), 0)', 'cost')
+        .addSelect('COALESCE(SUM(oi.quantity * oi.purchase_price), 0)', 'cost')
         .groupBy("to_char(o.created_at, 'YYYY-MM')")
         .orderBy("to_char(o.created_at, 'YYYY-MM')", 'ASC')
         .getRawMany<{ month: string; revenue: string; cost: string }>(),
@@ -290,6 +415,7 @@ export class ReportsService {
     const totalRevenue = num(totals?.revenue);
     const totalCost = num(totals?.cost);
     const orderCount = num(totals?.order_count);
+    const vatTotal = num(totals?.vat_total);
 
     // "Sof foyda" o'zgarishini hisoblash uchun real tarixiy taqqoslash nuqtasi
     // yo'q (filtr oralig'i ixtiyoriy) — shuning uchun oylik taqsimotdan oxirgi
@@ -307,6 +433,8 @@ export class ReportsService {
       average_check: averageCheck(totalRevenue, orderCount),
       net_profit: netProfit(totalRevenue, totalCost),
       net_profit_delta: lastTwo.length === 2 ? percentDelta(previousMonthProfit, currentMonthProfit) : 0,
+      net_cash_flow: netCashFlow,
+      vat_total: vatTotal,
       monthly: sortedMonthly.map((r) => ({
         month: r.month,
         revenue: num(r.revenue),
@@ -333,6 +461,52 @@ export class ReportsService {
     if (!categoryId) return undefined;
     const children = await this.categories.find({ where: { parent_id: categoryId } });
     return [categoryId, ...children.map((c) => c.id)];
+  }
+
+  /* ======================= GET /reports/top-products ======================= */
+
+  /**
+   * Berilgan davr bo'yicha eng ko'p sotilgan mahsulotlar — nom, sotilgan
+   * miqdor, tushum. Agregatsiya SQL darajasida (`GROUP BY` + `LIMIT`),
+   * butun `order_items` jadvali Node xotirasiga tortilmaydi
+   * (ACCEPTANCE.md B-bo'lim, "To'liq API ruxsat matritsasi").
+   *
+   * `revenue` — chegirma hisobga olingan ("prorated") tushum, `sales()`
+   * dagi `PRORATED_REVENUE_SQL` bilan bir xil mantiq (shu fayl boshidagi
+   * izohga qarang) — top ro'yxat yig'indisi haqiqiy tushumdan oshmasligi
+   * uchun.
+   */
+  async topProducts(dto: TopProductsQueryDto): Promise<TopProductRow[]> {
+    const qb = this.orderItems
+      .createQueryBuilder('oi')
+      .innerJoin('oi.order', 'o')
+      .innerJoin('oi.product', 'p')
+      .innerJoin('p.unit', 'unit')
+      .where('o.status != :cancelled', { cancelled: OrderStatus.BEKOR_QILINGAN });
+
+    if (dto.from) qb.andWhere('o.created_at >= :from', { from: `${dto.from}T00:00:00.000Z` });
+    if (dto.to) qb.andWhere('o.created_at <= :to', { to: `${dto.to}T23:59:59.999Z` });
+
+    const rows = await qb
+      .select('p.id', 'product_id')
+      .addSelect('p.name', 'name')
+      .addSelect('unit.short_name', 'unit')
+      .addSelect('SUM(oi.quantity)', 'quantity')
+      .addSelect(`SUM(${PRORATED_REVENUE_SQL})`, 'revenue')
+      .groupBy('p.id')
+      .addGroupBy('p.name')
+      .addGroupBy('unit.short_name')
+      .orderBy('revenue', 'DESC')
+      .limit(dto.limit ?? 10)
+      .getRawMany<{ product_id: string; name: string; unit: string; quantity: string; revenue: string }>();
+
+    return rows.map((r) => ({
+      product_id: Number(r.product_id),
+      name: r.name,
+      unit: r.unit,
+      quantity: num(r.quantity),
+      revenue: num(r.revenue),
+    }));
   }
 
   /* =========================== GET /reports/stock =========================== */

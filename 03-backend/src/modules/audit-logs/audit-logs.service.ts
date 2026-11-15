@@ -1,0 +1,125 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { AuditLog } from '../../database/entities/index.js';
+import { paginated } from '../../common/index.js';
+import type { QueryAuditLogDto } from './dto/query-audit-log.dto.js';
+
+/** Yangi audit yozuvi yaratish uchun kerakli maydonlar. */
+export interface AuditLogEntry {
+  user_id: number | null;
+  user_role: string | null;
+  action: string;
+  entity: string;
+  entity_id: string | null;
+  method: string;
+  path: string;
+  status_code: number;
+  ip_address: string | null;
+  user_agent: string | null;
+  summary: string | null;
+  /** Faqat o'zgargan maydonlar, maxfiy maydonlarsiz. `CREATE` uchun `null`. */
+  old_value?: Record<string, unknown> | null;
+  /** Faqat o'zgargan maydonlar, maxfiy maydonlarsiz. `DELETE` uchun `null`. */
+  new_value?: Record<string, unknown> | null;
+}
+
+/**
+ * D3 — `audit_log.entity.ts`dagi `varchar(N)` ustunlarning HAQIQIY
+ * uzunlik chegaralari (nachalnik topilmasi: `PRODUCT_PURCHASE_PRICE_RECALCULATED`
+ * — 35 belgi — `action varchar(30)`dan oshib, yozuv Postgres xatosi bilan
+ * BUTUNLAY yo'qolgan edi, chunki `record()` HAR QANDAY xatoni yutib,
+ * faqat umumiy log yozardi — kim/qachon/nima o'zgartirgani bilinmay qoldi).
+ *
+ * `enforceFieldLengths()` yozishdan OLDIN shu chegaralarni tekshiradi va
+ * oshib ketgan maydonni XAVFSIZ qisqartiradi (SAQLASH baribir davom etadi),
+ * LEKIN jim qolmaydi — aniq `logger.warn` chiqadi, shunda kim bu holatni
+ * ko'rib tuzatishi (action nomini qisqartirish) kerakligi aniq bo'ladi.
+ *
+ * `summary`/`old_value`/`new_value` bu ro'yxatda YO'Q — ular mos ravishda
+ * `text`/`jsonb` (cheksiz), qisqartirish shart emas.
+ */
+const FIELD_MAX_LENGTHS: Record<string, number> = {
+  user_role: 20,
+  action: 30,
+  entity: 50,
+  entity_id: 50,
+  method: 10,
+  path: 255,
+  ip_address: 64,
+  user_agent: 500,
+};
+
+/**
+ * SYS-02 — audit jurnali xizmati.
+ *
+ * `record()` — `AuditInterceptor` tomonidan har bir o'zgartiruvchi so'rov va
+ * login urinishidan keyin, shuningdek ayrim servislar tomonidan (masalan
+ * `CUSTOMER_ANONYMIZED`, `DELIVERY_ASSIGNED`) to'g'ridan-to'g'ri
+ * chaqiriladi. Yozish muvaffaqiyatsiz bo'lsa (masalan baza vaqtincha mavjud
+ * emas), xato YUTILADI — audit jurnali asosiy ishni TO'XTATMASLIGI kerak —
+ * LEKIN hech qachon JIM qolmaydi: `logger.error` orqali aniq chiqadi
+ * (qaysi `action`/`entity` uchun yozib bo'lmagani bilan), shunda muammo
+ * ko'rinmas joyda yo'qolib qolmaydi.
+ */
+@Injectable()
+export class AuditLogsService {
+  private readonly logger = new Logger(AuditLogsService.name);
+
+  constructor(@InjectRepository(AuditLog) private readonly repo: Repository<AuditLog>) {}
+
+  /**
+   * Har bir cheklangan uzunlikdagi maydonni tekshiradi; chegaradan
+   * oshganini joyida (mutatsiya bilan) qisqartiradi va ANIQ ogohlantirish
+   * chiqaradi — yozuv shundan keyin baribir SAQLANADI (qisqartirilgan
+   * holda), jim yo'qolmaydi.
+   */
+  private enforceFieldLengths(entry: AuditLogEntry): void {
+    for (const [field, max] of Object.entries(FIELD_MAX_LENGTHS)) {
+      const value = (entry as unknown as Record<string, unknown>)[field];
+      if (typeof value === 'string' && value.length > max) {
+        this.logger.warn(
+          `Audit maydoni "${field}" uzunligi (${value.length}) ustun chegarasidan (${max}) oshdi — ` +
+            `qisqartirilib saqlanadi: "${value}" -> "${value.slice(0, max)}"`,
+        );
+        (entry as unknown as Record<string, unknown>)[field] = value.slice(0, max);
+      }
+    }
+  }
+
+  async record(entry: AuditLogEntry): Promise<void> {
+    try {
+      this.enforceFieldLengths(entry);
+      await this.repo.save(this.repo.create(entry));
+    } catch (err) {
+      // Xato HECH QACHON jim yutilmaydi — qaysi amal/obyekt uchun yozib
+      // bo'lmagani konteksti bilan birga aniq chiqadi (nachalnik topilmasi:
+      // bundan oldin faqat xato matni chiqardi, "qayerda" degan savolga
+      // javob yo'q edi).
+      this.logger.error(
+        `Audit yozuvini saqlab bo'lmadi (action=${entry.action}, entity=${entry.entity}, ` +
+          `entity_id=${entry.entity_id ?? '—'}): ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  async findAll(dto: QueryAuditLogDto) {
+    const qb = this.repo.createQueryBuilder('a').leftJoin('a.user', 'user')
+      .addSelect(['user.id', 'user.full_name', 'user.email']);
+
+    if (dto.user_id !== undefined) qb.andWhere('a.user_id = :userId', { userId: dto.user_id });
+    if (dto.action) qb.andWhere('a.action = :action', { action: dto.action });
+    if (dto.entity) qb.andWhere('a.entity = :entity', { entity: dto.entity });
+    if (dto.entity_id) qb.andWhere('a.entity_id = :entityId', { entityId: dto.entity_id });
+    if (dto.from) qb.andWhere('a.created_at >= :from', { from: dto.from });
+    if (dto.to) qb.andWhere('a.created_at <= :to', { to: dto.to });
+
+    const sortColumn = dto.sortBy === 'id' ? 'a.id' : 'a.created_at';
+    qb.orderBy(sortColumn, dto.sortOrder ?? 'DESC')
+      .skip(dto.skip)
+      .take(dto.limit ?? 20);
+
+    const [rows, total] = await qb.getManyAndCount();
+    return paginated(rows, total, dto);
+  }
+}

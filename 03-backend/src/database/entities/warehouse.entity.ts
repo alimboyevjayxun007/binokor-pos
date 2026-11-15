@@ -5,6 +5,7 @@ import { User } from './user.entity.js';
 import type { Order } from './order.entity.js';
 import type { Stock } from './stock.entity.js';
 import type { StockMovement } from './stock-movement.entity.js';
+import type { WarehouseTransfer } from './warehouse-transfer.entity.js';
 
 /** Brief 4.5 — omborlar */
 @Entity('warehouses')
@@ -39,4 +40,11 @@ export class Warehouse {
 
   @OneToMany('Order', 'warehouse')
   orders: Order[];
+
+  /** RET-06 — filiallararo ko'chirish: shu ombordan yuborilgan/shu omborga qabul qilingan hujjatlar. */
+  @OneToMany('WarehouseTransfer', 'from_warehouse')
+  outgoing_transfers: WarehouseTransfer[];
+
+  @OneToMany('WarehouseTransfer', 'to_warehouse')
+  incoming_transfers: WarehouseTransfer[];
 }

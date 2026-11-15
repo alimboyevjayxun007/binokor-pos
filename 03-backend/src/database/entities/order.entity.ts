@@ -2,7 +2,7 @@ import {
   Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, OneToMany,
   PrimaryGeneratedColumn, UpdateDateColumn,
 } from 'typeorm';
-import { OrderStatus, PaymentStatus } from './enums.js';
+import { DeliveryStatus, FiscalStatus, OrderStatus, PaymentStatus } from './enums.js';
 import { Customer } from './customer.entity.js';
 import { User } from './user.entity.js';
 import { Warehouse } from './warehouse.entity.js';
@@ -67,6 +67,70 @@ export class Order {
 
   @Column({ type: 'text', nullable: true })
   note: string | null;
+
+  /**
+   * RET-03 — nasiya to'lov muddati (`created_at + customer.default_payment_days`),
+   * faqat TO'LIQ to'lanmagan sotuvda (`OrdersService.create`). To'liq
+   * to'langan sotuvda `NULL` — qarz yo'q, muddat ma'nosiz.
+   */
+  @Column({ type: 'timestamptz', nullable: true })
+  due_date: Date | null;
+
+  /**
+   * D3 — RET-06 (ACCEPTANCE.md, "omborchi-yetkazish ziddiyati"): tovarni
+   * aynan OMBORCHI/haydovchi yetkazadi, shuning uchun unga manzil kerak —
+   * lekin FAQAT shu buyurtma unga tayinlangan bo'lsa (`OrdersService`dagi
+   * kontekstli PII istisnosiga qarang). `orders.status` bilan
+   * ARALASHTIRILMAYDI — mustaqil maydon.
+   */
+  @Column({ type: 'int', nullable: true })
+  delivery_user_id: number | null;
+
+  @ManyToOne(() => User, { onDelete: 'RESTRICT', nullable: true })
+  @JoinColumn({ name: 'delivery_user_id' })
+  delivery_user: User | null;
+
+  @Index()
+  @Column({ type: 'enum', enum: DeliveryStatus, default: DeliveryStatus.TAYINLANMAGAN })
+  delivery_status: DeliveryStatus;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  delivery_assigned_at: Date | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  delivery_completed_at: Date | null;
+
+  /**
+   * POS-04 — shu sotuvdagi BARCHA qatorlarning `order_items.vat_amount`
+   * yig'indisi (snapshot, `OrdersService.create`da hisoblanadi). Alohida
+   * ustun sifatida saqlanadi — soliq hisoboti (`ReportsService.sales`)
+   * har safar `order_items`ni qayta yig'ib yurmaydi.
+   */
+  @Column({ type: 'numeric', precision: 14, scale: 2, default: 0, transformer: numericTransformer })
+  vat_total: number;
+
+  /**
+   * POS-05 — fiskal (onlayn-NKM) holati. Standart `SOZLANMAGAN` — operator
+   * ulanmagan (`NullFiscalAdapter`). `FiscalService.handleNewOrder()`
+   * sotuv yaratilgandan KEYIN (tranzaksiyadan tashqarida) yangilaydi;
+   * qayta urinish tarixi `fiscal_receipts` jadvalida.
+   */
+  @Index()
+  @Column({ type: 'varchar', length: 20, default: FiscalStatus.SOZLANMAGAN })
+  fiscal_status: FiscalStatus;
+
+  /**
+   * E1 — `fiscal:retry` fon-job skripti (`src/database/fiscal-retry.ts`)
+   * har safar ushbu sotuvni qayta urinishda oshiradi. Ichki (sinxron, sotuv
+   * yaratilgandagi) ≤3 urinish bilan ARALASHTIRILMAYDI — faqat fon-job
+   * hisoblaydi, chegaradan (`FISCAL_MAX_BACKGROUND_RETRIES`) oshsa
+   * `fiscal_status` `URINISH_TUGADI`ga o'tadi.
+   */
+  @Column({ type: 'int', default: 0 })
+  fiscal_retry_count: number;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  fiscal_last_retry_at: Date | null;
 
   @Index()
   @CreateDateColumn({ type: 'timestamptz' })

@@ -6,7 +6,7 @@ import { ProductsService } from './products.service.js';
 import { CreateProductDto } from './dto/create-product.dto.js';
 import { UpdateProductDto } from './dto/update-product.dto.js';
 import { QueryProductDto } from './dto/query-product.dto.js';
-import { PaginationDto, Roles } from '../../common/index.js';
+import { CurrentUser, PaginationDto, Roles, type AuthUser } from '../../common/index.js';
 import { UserRole } from '../../database/entities/enums.js';
 
 @ApiTags('Mahsulotlar')
@@ -19,21 +19,36 @@ export class ProductsController {
   // aks holda Nest uni mahsulot ID si deb talqin qilib yuboradi.
   @Get('low-stock')
   @ApiOperation({ summary: 'Kritik qoldiqdagi mahsulotlar (eng kritiklari birinchi)' })
-  findLowStock(@Query() dto: PaginationDto) {
-    return this.products.findLowStock(dto);
+  findLowStock(@Query() dto: PaginationDto, @CurrentUser() user: AuthUser) {
+    return this.products.findLowStock(dto, user.role);
+  }
+
+  // POS-01 (ACCEPTANCE.md, E-bo'lim) — `'barcode/:code'` ikki segmentli yo'l
+  // bo'lgani uchun `':id'` (bitta segment) bilan HECH QACHON to'qnashmaydi,
+  // lekin boshqa statik yo'llar bilan BIR XIL joyda, `:id`dan OLDIN turadi.
+  @Get('barcode/:code')
+  @ApiOperation({ summary: "Shtrix-kod bo'yicha tez qidiruv (skaner)" })
+  @ApiResponse({ status: 404, description: "Bu shtrix-kodli mahsulot topilmadi" })
+  findByBarcode(
+    @Param('code') code: string,
+    @CurrentUser() user: AuthUser,
+    @Query('warehouseId') warehouseId?: string,
+  ) {
+    const parsedWarehouseId = warehouseId !== undefined && warehouseId !== '' ? Number(warehouseId) : undefined;
+    return this.products.findByBarcode(code, user.role, parsedWarehouseId);
   }
 
   @Get()
   @ApiOperation({ summary: "Mahsulotlar ro'yxati" })
-  findAll(@Query() dto: QueryProductDto) {
-    return this.products.findAll(dto);
+  findAll(@Query() dto: QueryProductDto, @CurrentUser() user: AuthUser) {
+    return this.products.findAll(dto, user.role);
   }
 
   @Get(':id')
   @ApiOperation({ summary: "Mahsulot tafsiloti (omborlar bo'yicha qoldiq bilan)" })
   @ApiResponse({ status: 404, description: 'Mahsulot topilmadi' })
-  findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.products.findOne(id);
+  findOne(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
+    return this.products.findOne(id, user.role);
   }
 
   @Post()

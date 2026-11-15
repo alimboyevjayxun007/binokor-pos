@@ -13,7 +13,8 @@ import { DataSource } from 'typeorm';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
-import { User } from '../src/database/entities/index.js';
+import { User, UserRole } from '../src/database/entities/index.js';
+import { createRoleSession, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
 
 /** Test foydalanuvchisi — har safar noyob email, parallel ishga tushishga chidamli. */
 const TEST_EMAIL = `e2e-auth-${Date.now()}@binokor.uz`;
@@ -85,6 +86,18 @@ describe('Autentifikatsiya (e2e)', () => {
 
       expect(res.body.message).toContain("ro'yxatdan o'tgan");
       expect(res.body.error).toBe('Conflict');
+    });
+
+    it("role parametrini qabul qilmaydi (privilege escalation rad etiladi)", async () => {
+      await request(app.getHttpServer())
+        .post('/api/v1/auth/register')
+        .send({
+          full_name: 'Hacker User',
+          email: 'hacker@binokor.uz',
+          password: TEST_PASSWORD,
+          role: 'ADMIN',
+        })
+        .expect(400);
     });
 
     it("noto'g'ri ma'lumotda o'zbekcha validatsiya xatolarini qaytaradi", async () => {
@@ -169,6 +182,73 @@ describe('Autentifikatsiya (e2e)', () => {
         .post('/api/v1/auth/refresh')
         .send({ refresh_token: 'yaroqsiz' })
         .expect(401);
+    });
+  });
+
+  // SEC-01 qabul auditi — "muhim" band: ADMIN xodimni bloklaganda (is_active:
+  // false) uning OLDINDAN olingan refresh token'i ham ishdan chiqishi SHART,
+  // aks holda bloklash samarasiz bo'ladi (foydalanuvchi eski refresh token
+  // bilan yangi access token olib tizimda qolib ketadi).
+  describe('Hisob bloklanganda eski refresh token ishlamasligi', () => {
+    let admin: RoleSession;
+
+    beforeAll(async () => {
+      admin = await createRoleSession(app, dataSource, UserRole.ADMIN, `block-${Date.now()}`);
+    });
+
+    afterAll(async () => {
+      await deleteRoleSessions(dataSource, { [UserRole.ADMIN]: admin } as Record<UserRole, RoleSession>);
+    });
+
+    it('ADMIN hisobni bloklagandan keyin eski refresh token 401 qaytaradi', async () => {
+      // Oldin olingan `refreshToken` hali ham amal qiladi (hisob hali faol edi).
+      const beforeBlock = await request(app.getHttpServer())
+        .post('/api/v1/auth/refresh')
+        .send({ refresh_token: refreshToken })
+        .expect(200);
+      expect(beforeBlock.body.data).toHaveProperty('access_token');
+
+      await request(app.getHttpServer())
+        .patch(`/api/v1/users/${(await dataSource.getRepository(User).findOneOrFail({ where: { email: TEST_EMAIL } })).id}`)
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ is_active: false })
+        .expect(200);
+
+      const res = await request(app.getHttpServer())
+        .post('/api/v1/auth/refresh')
+        .send({ refresh_token: refreshToken })
+        .expect(401);
+      expect(res.body.message).toContain('topilmadi');
+
+      // Keyingi testlar (export, rolli ruxsat) uchun hisobni qayta faollashtiramiz.
+      const blocked = await dataSource.getRepository(User).findOneOrFail({ where: { email: TEST_EMAIL } });
+      await request(app.getHttpServer())
+        .patch(`/api/v1/users/${blocked.id}`)
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ is_active: true })
+        .expect(200);
+    });
+  });
+
+  describe('GET /auth/me/export (O\'RQ-547)', () => {
+    it("o'z ma'lumotlarini qaytaradi, password_hash hech qachon", async () => {
+      const res = await request(app.getHttpServer())
+        .get('/api/v1/auth/me/export')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .expect(200);
+
+      expect(res.body.data).toMatchObject({
+        email: TEST_EMAIL,
+        role: 'SOTUVCHI',
+      });
+      expect(res.body.data).toHaveProperty('full_name');
+      expect(res.body.data).toHaveProperty('created_at');
+      expect(res.body.data).not.toHaveProperty('password_hash');
+      expect(JSON.stringify(res.body)).not.toContain('$2b$');
+    });
+
+    it('tokensiz 401 qaytaradi', async () => {
+      await request(app.getHttpServer()).get('/api/v1/auth/me/export').expect(401);
     });
   });
 

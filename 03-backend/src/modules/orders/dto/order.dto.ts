@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
-  ArrayMinSize, IsArray, IsEnum, IsInt, IsNumber, IsOptional, IsPositive, IsString, Min,
+  ArrayMinSize, IsArray, IsBoolean, IsEnum, IsInt, IsNumber, IsOptional, IsPositive, IsString, Min,
   ValidateNested,
 } from 'class-validator';
 import { OrderStatus, PaymentMethod, PaymentStatus } from '../../../database/entities/enums.js';
@@ -18,6 +18,17 @@ export class CreateOrderItemDto {
   @IsNumber({}, { message: "Miqdor son bo'lishi kerak" })
   @IsPositive({ message: "Miqdor noldan katta bo'lishi kerak" })
   quantity: number;
+
+  /**
+   * RET-01 — kassir TANLAGAN sotuv birligi (masalan "qop"). Berilmasa
+   * mahsulotning bazaviy birligi (`products.base_unit_id`) ishlatiladi —
+   * eski mijozlar/mobil ilovalar uchun orqaga moslik (regress yo'q).
+   */
+  @ApiPropertyOptional({ example: 5, description: "Tanlangan birlik ID (berilmasa bazaviy birlik)" })
+  @IsOptional()
+  @IsInt({ message: "Birlik ID butun son bo'lishi kerak" })
+  @IsPositive({ message: "Birlik ID musbat bo'lishi kerak" })
+  unit_id?: number;
 
   /** Berilmasa — mahsulotning joriy `sale_price`i olinadi (brief 5-bo'lim, 5-qoida) */
   @ApiPropertyOptional({ example: 125000 })
@@ -74,6 +85,29 @@ export class CreateOrderDto {
   @ValidateNested()
   @Type(() => CreateOrderPaymentDto)
   payment?: CreateOrderPaymentDto;
+
+  /**
+   * DE-FIX band 4 (D/E-bo'lim soha mutaxassisi qabul auditi, RET-03) — bir
+   * martalik qarz limiti override'i. Mijozning `debt_limit`i O'ZGARMAYDI —
+   * faqat shu BITTA sotuvga limitdan oshishga ruxsat beradi.
+   *
+   * Faqat `ADMIN`/`MENEJER` uchun ishlaydi (`OrdersService.create`da
+   * tekshiriladi — DTO darajasida rol bilmaydi). `SOTUVCHI` shu maydonni
+   * yuborsa JIM E'TIBORSIZ QOLDIRILADI (403 EMAS) — bu xavfsizroq: maydon
+   * mavjudligi/ruxsat qoidasi haqida qo'shimcha ma'lumot oshkor qilinmaydi,
+   * natija oddiy "qarz limiti oshib ketadi" 409'dan farq qilmaydi (BRIEF.md
+   * xavfsiz standart falsafasi — "aniq bo'lmagan narsa cheklanadi" bilan
+   * mos: ruxsatsiz urinish shunchaki o'z holicha rad etiladi, maxsus xato
+   * xabari bermaydi).
+   */
+  @ApiPropertyOptional({
+    description:
+      "Faqat ADMIN/MENEJER: qarz limitidan BITTA sotuvga oshishga ruxsat (debt_limit o'zgarmaydi). " +
+      'SOTUVCHI yuborsa e\'tiborsiz qoldiriladi.',
+  })
+  @IsOptional()
+  @IsBoolean({ message: "allow_over_limit mantiqiy (true/false) qiymat bo'lishi kerak" })
+  allow_over_limit?: boolean;
 }
 
 /** `PATCH /orders/:id/status` */
@@ -98,6 +132,14 @@ export class AddPaymentDto {
   @IsOptional()
   @IsString()
   note?: string;
+}
+
+/** `PATCH /orders/:id/delivery` — D3 (ACCEPTANCE.md, D-bo'lim) */
+export class AssignDeliveryDto {
+  @ApiProperty({ example: 3, description: "Yetkazuvchi xodim ID (OMBORCHI yoki ADMIN/MENEJER)" })
+  @IsInt({ message: "Yetkazuvchi ID butun son bo'lishi kerak" })
+  @IsPositive({ message: "Yetkazuvchi tanlanishi shart" })
+  delivery_user_id: number;
 }
 
 /** `GET /orders` so'rov parametrlari (brief talabi) */

@@ -1,12 +1,18 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
-import { Product, Stock, Warehouse } from '../../database/entities/index.js';
-import { paginated, type ListMeta } from '../../common/index.js';
-import { productStockLevel, warehouseStockLevel, type StockLevel } from '../../common/index.js';
+import { Product, Stock, UserRole, Warehouse } from '../../database/entities/index.js';
+import { canSeePurchasePrice, paginated, type ListMeta } from '../../common/index.js';
+import type { StockLevel } from '../../common/index.js';
 import type { StockQueryDto, StockSummaryQueryDto } from './dto/stock-query.dto.js';
 
-/** `GET /stock` qatori — mahsulot kesimida, har bir ombordagi qoldiq bilan. */
+/**
+ * `GET /stock` qatori — mahsulot kesimida, har bir ombordagi qoldiq bilan.
+ *
+ * SEC-02: `value` tannarxdan hisoblanadi, shuning uchun `purchase_price`
+ * bilan bir xil qoidaga bo'ysunadi — OMBORCHI/SOTUVCHI uchun maydon
+ * BUTUNLAY olib tashlanadi.
+ */
 export interface StockRow {
   product_id: number;
   sku: string;
@@ -16,12 +22,14 @@ export interface StockRow {
   per_warehouse: { warehouse_id: number; warehouse_name: string; quantity: number }[];
   total: number;
   level: StockLevel;
-  value: number;
+  value?: number;
 }
 
 export interface StockSummary {
-  warehouses: { warehouse_id: number; name: string; address: string | null; product_count: number; value: number }[];
-  total_value: number;
+  warehouses: {
+    warehouse_id: number; name: string; address: string | null; product_count: number; value?: number;
+  }[];
+  total_value?: number;
   product_count: number;
   levels: Record<StockLevel, number>;
 }
@@ -56,7 +64,8 @@ export class StockService {
     @InjectRepository(Warehouse) private readonly warehouseRepo: Repository<Warehouse>,
   ) {}
 
-  async findAll(query: StockQueryDto): Promise<{ data: StockRow[]; meta: ListMeta }> {
+  async findAll(query: StockQueryDto, role: UserRole): Promise<{ data: StockRow[]; meta: ListMeta }> {
+    const canSeeValue = canSeePurchasePrice(role);
     const warehouses = await this.warehouseRepo.find({ order: { id: 'ASC' } });
 
     // warehouseId berilgan taqdirda, faqat o'sha ombor bo'yicha agregatsiya qilinadi.
@@ -84,8 +93,14 @@ export class StockService {
       qb.andWhere(`${LEVEL_SQL} = :stockLevel`, { stockLevel: query.stockLevel });
     }
 
-    const sortColumn = query.sortBy && SORTABLE_COLUMNS.has(query.sortBy) ? query.sortBy : 'name';
-    const sortOrder = query.sortBy && SORTABLE_COLUMNS.has(query.sortBy) ? (query.sortOrder ?? 'ASC') : 'ASC';
+    // Qo'shimcha (soha mutaxassisi auditi) — `purchase_price` bo'yicha
+    // saralash FAQAT `canSeeValue` (`canSeePurchasePrice(role)`) bo'lganlarga
+    // ruxsat etiladi: `value` maydoni javobdan olib tashlansa ham, saralash
+    // TARTIBI orqali nisbiy tannarx tartibini xulosa qilish mumkin edi.
+    const sortByAllowed = query.sortBy === 'purchase_price' ? canSeeValue : true;
+    const isSortable = Boolean(query.sortBy && sortByAllowed && SORTABLE_COLUMNS.has(query.sortBy));
+    const sortColumn = isSortable ? query.sortBy! : 'name';
+    const sortOrder = isSortable ? (query.sortOrder ?? 'ASC') : 'ASC';
     qb.orderBy(`p.${sortColumn}`, sortOrder);
 
     // `getCount()` limit/offset ni hisobga olmaydi — umumiy son to'g'ri chiqadi
@@ -119,7 +134,7 @@ export class StockService {
       const totalStock = Number(raw[index]?.total_stock ?? 0);
       const level = (raw[index]?.stock_level as StockLevel) ?? 'KRITIK';
 
-      return {
+      const row: StockRow = {
         product_id: product.id,
         sku: product.sku,
         name: product.name,
@@ -130,58 +145,93 @@ export class StockService {
         level,
         value: totalStock * Number(product.purchase_price),
       };
+      if (!canSeeValue) delete row.value;
+      return row;
     });
 
     return paginated(rows, total, query);
   }
 
-  async summary(query: StockSummaryQueryDto): Promise<StockSummary> {
+  /**
+   * DAT-01 — ilgari bu metod `warehouseRepo.find()`/`productRepo.find()`/
+   * `stockRepo.find()` orqali BUTUN jadvallarni (10 ombor × 8000 SKU = 88k
+   * yozuv) Node xotirasiga tortib, ichma-ich `Array.find`/`filter` bilan
+   * O(N×M) hisoblardi — katta bazada Event Loop 20-30 soniyaga qulflanib,
+   * backend OOM bilan qulagan.
+   *
+   * Endi hisob-kitob ikkita agregatsion SQL ga ko'chirilgan:
+   *  1) ombor bo'yicha qiymat/mahsulot soni — `GROUP BY warehouse_id` +
+   *     `JOIN products` (PROBLEM_FIX_27_10_2026.md DAT-01 yechimi bilan bir xil).
+   *  2) mahsulot bo'yicha qoldiq darajasi taqsimoti — `findAll()`dagi bilan
+   *     bir xil `LEVEL_SQL`/`stockAggSql` naqshi (`warehouseId` berilsa shu
+   *     ombor bo'yicha, aks holda eng yomon ombor bo'yicha — daraja hisobi
+   *     ESKI MANTIQ bilan bir xil saqlanadi).
+   * Omborlar ro'yxati (`warehouseRepo.find()`) qoldirilgan — bu jadval
+   * O(omborlar soni) (odatda o'ndan kam), N (SKU soni)ga BOG'LIQ emas.
+   */
+  async summary(query: StockSummaryQueryDto, role: UserRole): Promise<StockSummary> {
+    const canSeeValue = canSeePurchasePrice(role);
     const warehouses = await this.warehouseRepo.find({ order: { id: 'ASC' } });
-    const products = await this.productRepo.find();
-    const stockRows = await this.stockRepo.find();
+
+    // 1) Ombor bo'yicha qiymat + mahsulot soni — bitta SQL (GROUP BY + JOIN).
+    const warehouseAggRows = await this.stockRepo
+      .createQueryBuilder('s')
+      .innerJoin('s.product', 'p')
+      .select('s.warehouse_id', 'warehouse_id')
+      .addSelect('COUNT(DISTINCT s.product_id) FILTER (WHERE s.quantity > 0)', 'product_count')
+      .addSelect('COALESCE(SUM(s.quantity * p.purchase_price), 0)', 'value')
+      .groupBy('s.warehouse_id')
+      .getRawMany<{ warehouse_id: number; product_count: string; value: string }>();
+
+    const warehouseAggMap = new Map(warehouseAggRows.map((row) => [Number(row.warehouse_id), row]));
 
     const warehouseSummaries = warehouses.map((warehouse) => {
-      const rows = stockRows.filter((s) => s.warehouse_id === warehouse.id);
-      const value = rows.reduce((sum, row) => {
-        const product = products.find((p) => p.id === row.product_id);
-        return sum + row.quantity * (product?.purchase_price ?? 0);
-      }, 0);
-      return {
+      const agg = warehouseAggMap.get(warehouse.id);
+      const warehouseSummary: StockSummary['warehouses'][number] = {
         warehouse_id: warehouse.id,
         name: warehouse.name,
         address: warehouse.address,
-        product_count: rows.filter((row) => row.quantity > 0).length,
-        value,
+        // Bo'sh `stock` (omborda hali hech narsa bo'lmasa) → `COALESCE(...,0)`, NULL emas.
+        product_count: Number(agg?.product_count ?? 0),
+        value: Number(agg?.value ?? 0),
       };
+      if (!canSeeValue) delete warehouseSummary.value;
+      return warehouseSummary;
     });
 
-    const levels = products.reduce<Record<StockLevel, number>>(
-      (acc, product) => {
-        const perWarehouse = warehouses.map((warehouse) => ({
-          warehouse_id: warehouse.id,
-          quantity: stockRows.find(
-            (s) => s.product_id === product.id && s.warehouse_id === warehouse.id,
-          )?.quantity ?? 0,
-        }));
+    const totalValue = warehouseAggRows.reduce((sum, row) => sum + Number(row.value), 0);
 
-        const level = query.warehouseId !== undefined
-          ? warehouseStockLevel(
-              perWarehouse.find((p) => p.warehouse_id === query.warehouseId)?.quantity ?? 0,
-              product.min_stock,
-            )
-          : productStockLevel(perWarehouse.map((row) => row.quantity), product.min_stock);
+    // 2) Qoldiq darajalari taqsimoti — `findAll()` dagi AYNAN bir xil
+    // `LEVEL_SQL`/`stockAggSql` naqshi: `warehouseId` berilsa shu ombor
+    // bo'yicha (chekka holat — daraja hisobi saqlanadi), aks holda eng
+    // yomon ombor bo'yicha.
+    const stockAggSql = query.warehouseId !== undefined
+      ? `SELECT product_id, SUM(quantity) AS total, MIN(quantity) AS worst FROM stock WHERE warehouse_id = :warehouseId GROUP BY product_id`
+      : `SELECT product_id, SUM(quantity) AS total, MIN(quantity) AS worst FROM stock GROUP BY product_id`;
 
-        acc[level] += 1;
-        return acc;
-      },
-      { KRITIK: 0, KAM: 0, YETARLI: 0 },
-    );
+    const levelQb = this.productRepo
+      .createQueryBuilder('p')
+      .leftJoin(`(${stockAggSql})`, 'sa', 'sa.product_id = p.id')
+      .select(LEVEL_SQL, 'stock_level')
+      .addSelect('COUNT(*)', 'count')
+      .groupBy(LEVEL_SQL);
+    if (query.warehouseId !== undefined) levelQb.setParameter('warehouseId', query.warehouseId);
 
-    return {
+    const [levelRows, productCount] = await Promise.all([
+      levelQb.getRawMany<{ stock_level: StockLevel; count: string }>(),
+      this.productRepo.count(),
+    ]);
+
+    const levels: Record<StockLevel, number> = { KRITIK: 0, KAM: 0, YETARLI: 0 };
+    for (const row of levelRows) levels[row.stock_level] = Number(row.count);
+
+    const summary: StockSummary = {
       warehouses: warehouseSummaries,
-      total_value: warehouseSummaries.reduce((sum, w) => sum + w.value, 0),
-      product_count: products.length,
+      total_value: totalValue,
+      product_count: productCount,
       levels,
     };
+    if (!canSeeValue) delete summary.total_value;
+    return summary;
   }
 }

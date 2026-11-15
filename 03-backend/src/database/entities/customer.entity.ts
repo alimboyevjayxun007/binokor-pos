@@ -1,7 +1,7 @@
 import {
   Column, CreateDateColumn, Entity, Index, OneToMany, PrimaryGeneratedColumn, UpdateDateColumn,
 } from 'typeorm';
-import { CustomerType } from './enums.js';
+import { CustomerType, PriceType } from './enums.js';
 import { numericTransformer } from './numeric.transformer.js';
 import type { Order } from './order.entity.js';
 
@@ -37,6 +37,37 @@ export class Customer {
    */
   @Column({ type: 'numeric', precision: 14, scale: 2, default: 0, transformer: numericTransformer })
   debt: number;
+
+  /**
+   * RET-02 — mijoz narx toifasi. Yangi sotuvda mahsulot narxi avtomatik shu
+   * toifaga moslanadi (`product_prices`, topilmasa `sale_price` fallback).
+   * PG ENUM emas, VARCHAR (`enums.ts`dagi `PriceType` izohiga qarang) —
+   * `11-price-tiers.sql`dagi `CHECK` DB darajasida qiymatni cheklaydi.
+   */
+  @Column({ type: 'varchar', length: 20, default: PriceType.CHAKANA })
+  price_type: PriceType;
+
+  /**
+   * RET-03 — kredit limiti. `0` = limitsiz (tekshiruv yo'q — ba'zi mijozga
+   * chegarasiz ishonch, regress yo'q). `OrdersService.create` yangi sotuv
+   * qarzni oshirib bu qiymatdan oshsa, `409` bilan rad etadi.
+   */
+  @Column({ type: 'numeric', precision: 14, scale: 2, default: 0, transformer: numericTransformer })
+  debt_limit: number;
+
+  /** RET-03 — nasiya to'lov muddati (kun). `orders.due_date = created_at + shu qiymat`. */
+  @Column({ type: 'int', default: 15 })
+  default_payment_days: number;
+
+  /**
+   * O'RQ-547 — mijozning o'z ma'lumotini o'chirtirish huquqi.
+   *
+   * Sotuv tarixi bor mijoz jismonan o'chirilmaydi (`orders.customer_id ON
+   * DELETE RESTRICT`), shuning uchun PII maydonlari `NULL`ga almashtiriladi
+   * va shu bayroq qo'yiladi — qayta anonimlashtirishning oldini oladi.
+   */
+  @Column({ type: 'boolean', default: false })
+  is_anonymized: boolean;
 
   @CreateDateColumn({ type: 'timestamptz' })
   created_at: Date;

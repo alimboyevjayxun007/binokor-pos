@@ -1,9 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
-  IsEmail, IsEnum, IsOptional, IsString, Matches, MaxLength, MinLength, ValidateIf,
+  IsEmail, IsOptional, IsString, Matches, MaxLength, MinLength, ValidateIf,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
-import { UserRole } from '../../../database/entities/enums.js';
 
 export class LoginDto {
   @ApiProperty({ example: 'admin@binokor.uz' })
@@ -40,11 +39,6 @@ export class RegisterDto {
   @IsOptional()
   @Matches(/^\+998\d{9}$/, { message: "Telefon raqami +998XXXXXXXXX ko'rinishida bo'lishi kerak" })
   phone?: string;
-
-  @ApiPropertyOptional({ enum: UserRole, default: UserRole.SOTUVCHI })
-  @IsOptional()
-  @IsEnum(UserRole, { message: "Bunday rol mavjud emas" })
-  role?: UserRole;
 }
 
 export class RefreshDto {

@@ -1,0 +1,60 @@
+import {
+  Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn, UpdateDateColumn,
+} from 'typeorm';
+import { Order } from './order.entity.js';
+import { FiscalStatus } from './enums.js';
+import { numericTransformer } from './numeric.transformer.js';
+
+/**
+ * POS-05 (ACCEPTANCE.md, E-bo'lim) — fiskal (onlayn-NKM) urinishlari
+ * tarixi. Har bir urinish (muvaffaqiyatli yoki muvaffaqiyatsiz) ALOHIDA
+ * qator sifatida saqlanadi — shuning uchun `order_id` UNIQUE EMAS: qayta
+ * urinish (`FiscalService.retry`) yangi qator qo'shadi, eski urinishlar
+ * tarix sifatida qoladi. Sotuvning JORIY holati `orders.fiscal_status`da
+ * (eng so'nggi urinish natijasi bilan sinxron).
+ */
+@Entity('fiscal_receipts')
+export class FiscalReceipt {
+  @PrimaryGeneratedColumn()
+  id: number;
+
+  @Index()
+  @Column({ type: 'int' })
+  order_id: number;
+
+  @ManyToOne(() => Order, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'order_id' })
+  order: Order;
+
+  @Column({ type: 'varchar', length: 20 })
+  status: FiscalStatus;
+
+  /** Fiskal belgi (FB/FM) — faqat `MUVAFFAQIYATLI` holatda bor. */
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  fiscal_sign: string | null;
+
+  /** OFD serveridagi elektron chek nusxasiga havola (30x30mm QR manbai). */
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  qr_url: string | null;
+
+  @Column({ type: 'varchar', length: 60, nullable: true })
+  receipt_number: string | null;
+
+  /** `XATOLIK`/`KUTILMOQDA` holatda — operator nima deb rad etgani yoki tarmoq xatosi. */
+  @Column({ type: 'text', nullable: true })
+  error_message: string | null;
+
+  /** Shu urinishgacha necha marta qayta urinilgani (ichki retry + qo'lda qayta urinish). */
+  @Column({ type: 'int', default: 0 })
+  attempt_count: number;
+
+  /** QQS bilan jami summa — fiskal operatorga yuborilgan summa (audit uchun snapshot). */
+  @Column({ type: 'numeric', precision: 14, scale: 2, default: 0, transformer: numericTransformer })
+  total_amount: number;
+
+  @CreateDateColumn({ type: 'timestamptz' })
+  created_at: Date;
+
+  @UpdateDateColumn({ type: 'timestamptz' })
+  updated_at: Date;
+}

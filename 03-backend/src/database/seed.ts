@@ -26,6 +26,7 @@ import {
   User, UserRole, Category, Unit, Supplier, Warehouse, Product, Stock,
   StockMovement, MovementType, MovementReference, Customer, CustomerType,
   Order, OrderStatus, PaymentStatus, OrderItem, Payment, PaymentMethod,
+  ALL_ENTITIES,
 } from "./entities/index.js";
 
 /* ===================================================================== */
@@ -269,6 +270,9 @@ const PRODUCT_SEED: ProductSeed[] = [
 
 interface ProductRow {
   id: number; sku: string; name: string; category_id: number; unit_id: number;
+  // RET-01 — bazaviy birlik. Seed ma'lumotida konvertatsiya yo'q (hammasi
+  // bitta birlikda), shuning uchun `unit_id` bilan bir xil (regress yo'q).
+  base_unit_id: number;
   supplier_id: number; purchase_price: number; sale_price: number; min_stock: number;
   description: string | null; image_url: null; is_active: boolean; created_at: Date; updated_at: Date;
 }
@@ -279,6 +283,7 @@ const PRODUCT_ROWS: ProductRow[] = PRODUCT_SEED.map((seed, i) => ({
   name: seed.name,
   category_id: categoryIdByName(seed.category),
   unit_id: seed.unit,
+  base_unit_id: seed.unit,
   supplier_id: seed.supplier,
   purchase_price: seed.purchase,
   sale_price: seed.sale,
@@ -353,6 +358,9 @@ interface OrderRow {
 }
 interface OrderItemRow {
   id: number; order_id: number; product_id: number; quantity: number; unit_price: number; total_price: number;
+  // RET-01 — seed ma'lumotida konvertatsiya yo'q, shuning uchun mahsulotning
+  // bazaviy birligi bilan bir xil (regress yo'q).
+  unit_id: number;
 }
 interface PaymentRow {
   id: number; order_id: number; amount: number; method: PaymentMethod; user_id: number; paid_at: Date; note: null;
@@ -427,7 +435,10 @@ async function buildAll(): Promise<{
       const total = quantity * product.sale_price;
       subtotal += total;
 
-      rows.push({ id: itemIdSeq++, order_id: orderId, product_id: product.id, quantity, unit_price: product.sale_price, total_price: total });
+      rows.push({
+        id: itemIdSeq++, order_id: orderId, product_id: product.id, quantity,
+        unit_price: product.sale_price, total_price: total, unit_id: product.base_unit_id,
+      });
     }
     // Nazariy jihatdan har doim kamida 1 qator bo'ladi (k=0 har doim yangi mahsulot tanlaydi).
     if (rows.length === 0) continue;
@@ -631,6 +642,13 @@ async function buildAll(): Promise<{
 const ALL_TABLES = [
   "payments", "order_items", "orders", "stock_movements", "stock",
   "customers", "products", "warehouses", "suppliers", "categories", "units", "users",
+  // 2026-11-15 (yakuniy jonli sinov, 5-band — `binokor_test` qayta qurish):
+  // `order_number_counters` AVVAL shu ro'yxatda yo'q edi — `--force` bilan
+  // qayta seed qilinganda eski (oldingi progondan qolgan) hisoblagich qatori
+  // SAQLANIB qolardi, pastdagi yangi sinxronlash esa UPSERT ekanligi uchun
+  // bu o'zi muammo tug'dirmaydi, lekin TOZA boshlanish uchun BU HAM
+  // tozalanadi (keyin pastda to'g'ri qiymat bilan qayta yoziladi).
+  "order_number_counters",
 ];
 
 async function truncateAll(manager: EntityManager): Promise<void> {
@@ -671,6 +689,29 @@ async function insertAll(
 
   await manager.getRepository(Order).insert(data.orders as QueryDeepPartialEntity<Order>[]);
   console.log(`✓ ${data.orders.length} ta sotuv qo'shildi`);
+
+  // DAT-03 (2026-11-15, yakuniy jonli sinov, 5-band): `order_number_counters`
+  // ni yuqoridagi qo'lda kiritilgan `order_number`larga MOS holga keltiramiz.
+  // Bo'lmasa — hisoblagich bo'sh (0) qoladi, keyingi HAQIQIY sotuv (API
+  // orqali) `OrdersService` da `last_seq=1` dan boshlaydi va yuqoridagi
+  // `SOT-2026-000001` bilan `UQ_order_number`ga to'qnashib 409 beradi
+  // (tester bu xatoni jonli aniqladi — "Bunday yozuv allaqachon mavjud").
+  const maxSeqByYear = new Map<number, number>();
+  for (const order of data.orders) {
+    const match = /^SOT-(\d{4})-(\d+)$/.exec(order.order_number);
+    if (!match) continue;
+    const year = Number(match[1]);
+    const seq = Number(match[2]);
+    maxSeqByYear.set(year, Math.max(maxSeqByYear.get(year) ?? 0, seq));
+  }
+  for (const [year, lastSeq] of maxSeqByYear) {
+    await manager.query(
+      `INSERT INTO order_number_counters (year, last_seq) VALUES ($1, $2)
+       ON CONFLICT (year) DO UPDATE SET last_seq = EXCLUDED.last_seq`,
+      [year, lastSeq],
+    );
+  }
+  console.log(`✓ order_number_counters sinxronlandi (${[...maxSeqByYear.entries()].map(([y, s]) => `${y}->${s}`).join(", ")})`);
 
   await manager.getRepository(OrderItem).insert(data.orderItems as QueryDeepPartialEntity<OrderItem>[]);
   console.log(`✓ ${data.orderItems.length} ta sotuv tarkibi (order_items) qo'shildi`);
@@ -752,7 +793,12 @@ async function main(): Promise<void> {
     username: process.env.DB_USER ?? "postgres",
     password: process.env.DB_PASSWORD ?? "",
     database: process.env.DB_NAME ?? "binokor_db",
-    entities: [User, Category, Unit, Supplier, Warehouse, Product, Stock, StockMovement, Customer, Order, OrderItem, Payment],
+    // 2026-11-15 (yakuniy jonli sinov, 2-band — drift tuzatish): avval shu
+    // yerda qo'lda yozilgan qisman ro'yxat bor edi, `Supply`/`WarehouseTransfer`
+    // kabi `Supplier`ga `@OneToMany` bilan bog'langan entity'lar yo'q edi —
+    // `--force` bilan ishga tushirilganda `Entity metadata ... was not found`
+    // bilan qulardi. Endi `entities/index.ts`dagi YAGONA `ALL_ENTITIES`dan.
+    entities: ALL_ENTITIES,
     synchronize: false,
     logging: false,
   });
