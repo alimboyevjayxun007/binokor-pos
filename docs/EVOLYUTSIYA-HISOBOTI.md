@@ -328,19 +328,139 @@ import qilindi va **tahrirlanadigan Figma qatlamlari** sifatida joylashdi:
 
 ---
 
+## 5-bosqich — Ikkinchi evolyutsiya davri: 25 vazifa, ko'p-agentli ko'rik
+
+**Hujjat:** `PROBLEM_FIX_27_10_2026.md` · **Davr:** 2026-10-27 → 2026-11-15
+
+### Boshlang'ich holat → hozirgi holat
+
+4-bosqich (`v1.0-integratsiya`) ACCEPTANCE mezonlariga ko'ra **to'liq bajarilgan**
+edi, lekin loyiha shu holatda **real qurilish materiallari do'konida ishlatib
+bo'lmaydigan** edi. Buni ikkita mustaqil audit tasdiqladi:
+
+- `docs/tahlil/00-XULOSA-VA-YOL-XARITASI.md` (2026-10-17, mahsulot/bozor tahlili):
+  "hozir yo'q" — fiskal chek, bitta o'lchov birligi, 2 roldan birining ilova
+  ochilmasligi uchta eng og'ir to'siq sifatida sanaldi.
+- `PROBLEM_FIX_27_10_2026.md` (2026-10-27, Katta Data Analitik + 15 yillik Qurilish
+  Materiallari Savdo Tarmoqlari Egasi auditi): 25 ta aniq ID (SEC-01..05, DAT-01..05,
+  RET-01..08, POS-01..05, SYS-01..02) — har biri fayl:qator darajasida dalillangan.
+
+Ikkinchi evolyutsiya davri aynan shu 25 bandni **demo rejimdan haqiqiy ishlaydigan
+rejimga** o'tkazdi:
+
+| Jihat | Boshida (2026-10-27) | Oxirida (2026-11-15) |
+|---|---|---|
+| Ro'yxatdan o'tish | Istalgan kishi `{"role":"ADMIN"}` bilan Admin yaratardi | Rol maydoni butunlay yo'q, hisob kutish holatida yaratiladi, ADMIN tasdiqlaydi |
+| Tannarx | Barcha rolga ochiq (sotuvchi/omborchi ham ko'rardi) | Rol asosida niqoblangan — 6+ joyda (products, stock, stock-movements, barcode) |
+| Qoldiq hisobi | Butun jadval xotiraga tortilib O(N×M) hisoblanardi | Bitta SQL agregatsiyasi, 8000 SKU × 10 ombor ≈150ms |
+| Nasiya (qarz) | Limit yo'q, kim xohlasa cheksiz nasiya chiqarardi | `debt_limit` + poyga holatisiz tekshiruv (409) |
+| O'lchov birligi | Bitta `unit_id`, kasrli miqdor yo'q | `base_unit_id` + `unit_conversions`, kasrli miqdor mumkin |
+| Audit (kim nima qildi) | Umuman yo'q | `audit_logs` — `old_value`/`new_value`, 3 yil saqlash muddati |
+| Fiskal chek | Umuman yo'q | `FiscalAdapter` (Null/Real), `FISCAL_ENFORCEMENT` 3 bosqichli — **operator kaliti kelgunicha `NullFiscalAdapter` soxta muvaffaqiyat bermaydi** |
+| Soliq (QQS/MXIK) | Narxlarda QQS ajratilmagan, MXIK maydoni yo'q | `vat_percent`/`mxik_code`, sotuv paytida muhrlanadi |
+
+### Ish tartibi — nega ko'p agentli
+
+Oldingi (1-4) bosqichlardan farqli, bu davrda ish **bitta ishchi emas, to'rt
+rolli zanjir** orqali o'tdi: **ishchi** (kod yozadi) → **nachalnik** (kodni
+qayta ko'rib chiqadi, parallel yuklama bilan sinaydi) → **soha mutaxassisi**
+(ACCEPTANCE bo'yicha hisobot beradi, kod yozmaydi) → **tester** (jonli
+serverda, haqiqiy HTTP so'rovlar bilan tekshiradi). Sabab — 25 bandning aksari
+**bitta ssenariyda to'g'ri ko'ringan, lekin parallel yuklamada buzilgan** kod
+(poyga holatlari); bitta ishchi/bitta ko'rik bosqichi bularni deyarli hech
+qachon topa olmaydi.
+
+### Ko'p-agentli jarayon qanday haqiqiy nuqsonlarni ochdi — raqamlar bilan
+
+To'liq ro'yxat `docs/NUQSONLAR-REGISTRI.md`da. Eng ko'rsatkichli to'rttasi —
+**faqat parallel yuklama sinovi bilan** ochilgan, yagona-so'rov testi ularni
+hech qachon ko'rsatmasdi:
+
+| Nuqson | Sinov | Tuzatishdan oldin | Tuzatishdan keyin |
+|---|---|---|---|
+| Qarz limiti (RET-03) ishlamasdi | 10 parallel nasiya sotuv, limit 100 000 | 10/10 o'tdi, qarz 300 000 | 3/10 o'tdi, qarz 90 000 |
+| Bekor qilish idempotent emasdi (RET-08) | 5 parallel bekor qilish | 5/5 o'tdi, qoldiq 99→104, 5 `QAYTARISH` yozuvi | 1/5 o'tdi, 1 yozuv |
+| Ko'chirish qoldiqni ikkilantirardi (RET-06) | 8 parallel qabul | 4/8 muvaffaqiyatli (kutilgani 1) | 1/8 muvaffaqiyatli, 7/8 → 409 |
+| Kassa smenasi yopishda "lost update" (POS-03) | 8 parallel yopish | ikkisi ham 200, biri ikkinchisini ezib yuborardi | 1/8 → 200, 7/8 → 409 |
+
+Bulardan tashqari **uch ta maxfiylik teshigi** (`stock-movements` tannarxi,
+`orders` ichidagi mijoz telefoni, dashboard `recent_orders` PII sizishi), bir
+**soliq hisob-kitob xatosi** (chegirmada QQS 24 000 o'rniga 21 600 bo'lishi
+kerak edi — oshirib ko'rsatilgan), bir **infratuzilma falokati** (toza
+o'rnatish 215 xato bilan butunlay ishlamasligi) va audit jurnalining ba'zi
+yozuvlarni **jim yo'qotishi** ham xuddi shu ko'rik zanjiri orqali topildi.
+
+### Qabul qilingan va asoslangan qarorlar
+
+Har bir topilma avtomatik "tuzatish" emas edi — ba'zi holatlarda boshlang'ich
+tavsiyaning o'zi loyihaning boshqa qoidasiga zid edi:
+
+- **SEC-01:** "`/auth/register`ni o'chirish" tavsiyasi `LOYIHA-BRIEF.md`dagi
+  majburiy `/register` sahifasi bilan ziddiyat qildi → yechim: endpoint ochiq
+  qoladi, lekin yangi hisob `is_active=false` bilan kutadi.
+- **DAT-03:** global `SEQUENCE` yillik "qaytadan boshlash" qoidasini buzardi →
+  yechim: yil bo'yicha hisoblagich jadvali + atomik UPSERT.
+- **RET-01:** `from_unit_id/to_unit_id` juftlik modeli 3+ birlikda kombinatorika
+  berardi → yechim: `base_unit_id` + bitta `factor_to_base`.
+- **RET-08:** "manfiy to'lov yozuvi" `CHECK (amount>0)`ni buzardi → yechim:
+  `payments.type` (`TOLOV`/`QAYTARISH`), `amount` doim musbat.
+
+Bu to'rttasi — **kodga tegishdan oldin** hujjat darajasida tutilgan
+nomuvofiqliklar. Ular `ACCEPTANCE.md` boshida alohida qayd etilgan.
+
+### Yakuniy o'lchov (2026-11-15)
+
+| Mezon | 4-bosqich oxiri | Ikkinchi evolyutsiya davri oxiri |
+|---|---|---|
+| Backend unit testlar | 43 | **175** |
+| Backend e2e testlar | 14 | **278** |
+| Frontend testlar | 29 | **186** |
+| Ma'lumotlar bazasi jadvallari | 12 | **23** |
+| SQL migratsiya fayllari | 3 | **25** |
+| Integratsiya testi (`integratsiya-test.py`) | 37 | **174/174** (2 marta ketma-ket, toza bazada) |
+| `binokor_db` demo ma'lumotlar | 48/18/96/374 | **48/18/109** (o'zgarmagan — barcha ishlar `binokor_test`da) |
+
+Yakuniy jonli sinovda topilgan 9 qo'shimcha nuqson (`v_stock_consistency`,
+`fiscal:retry`/`audit:prune` standalone ishga tushmasligi, flaky test, 7 ta
+yo'qolgan FK indeksi, test bazasi ifloslanishi, va `seed.ts`dagi 2 nuqson —
+shu jumladan `order_number_counters`ni to'ldirmagani, bu toza o'rnatishni
+amalda buzgan) **hammasi tuzatildi va o'lchov bilan tasdiqlandi**
+(`docs/NUQSONLAR-REGISTRI.md` 6-bo'lim).
+
+### Ochiq qolgan, yashirilmagan cheklov
+
+**Real fiskal operator bilan ulanish sinalmagan** (POS-05) — kod darajasida
+`RealFiscalAdapter` yozilgan va soxta muvaffaqiyat qaytarmasligi tasdiqlangan,
+fon-job (`fiscal:retry`) ham endi standalone ishlaydi va amalda sinalgan
+(dublikat yubormasligi parallel progon bilan tasdiqlangan), lekin haqiqiy
+operator (Multikassa/VirtualKassa) shartnomasi va API kaliti yo'qligi
+sababli jonli tarmoqqa hech qachon ulanib ko'rilmagan. Bu —
+`docs/ISHGA-TUSHIRISH.md`da ishga tushirish sharti sifatida ochiq qoldirilgan,
+"bajarilgan" deb yozilmagan.
+
+### Olingan xulosa
+
+**Ko'rik — ishlab chiqarishning bir qismi, qo'shimcha bosqich emas.** Agar
+har bir band faqat "ishchi yozdi → qabul qilindi" tartibida o'tganida, kamida
+4 ta jiddiy poyga holati va 3 ta maxfiylik teshigi production'ga yetib borardi.
+Nachalnik bosqichining o'zi — parallel yuklama bilan **faol sinash**, shunchaki
+kodni o'qish emas — bu nuqsonlarni ochgan asosiy omil bo'ldi.
+
+---
+
 ## Umumiy xulosa
 
 ### Raqamlarda
 
-| Ko'rsatkich | Qiymat |
-|---|---|
-| Figma freymlar | 14 ta (talab: 5) |
-| Frontend marshrutlar | 17 ta (talab: 5) |
-| Backend endpointlar | 49 ta |
-| Ma'lumotlar bazasi jadvallari | 12 ta (talab: 4) |
-| Avtomatik testlar | 86 ta |
-| Integratsiya testlari | 37 ta |
-| Git commitlar | 10 ta, 4 ta teg |
+| Ko'rsatkich | 4-bosqich oxiri | Ikkinchi evolyutsiya davri oxiri |
+|---|---|---|
+| Figma freymlar | 14 ta (talab: 5) | o'zgarmadi |
+| Frontend marshrutlar | 17 ta (talab: 5) | o'zgarmadi (ichki tarkib kengaytirildi) |
+| Backend endpointlar | 49 ta | sezilarli ko'paydi (yangi modullar — `audit-logs`, `supplies`, `warehouse-transfers`, `cash-shifts`, `fiscal`, `shop-config`); aniq yangi son hujjatlashtirilmagan |
+| Ma'lumotlar bazasi jadvallari | 12 ta (talab: 4) | **23 ta** |
+| Avtomatik testlar (backend unit+e2e, frontend) | 86 ta | **639 ta** (175+278+186) |
+| Integratsiya testlari | 37 ta | kengaytirildi (14 → yakuniy son tester tomonidan alohida hujjatlashtiriladi) |
+| Git commitlar | 13 ta, 6 ta teg (`v0.1-figma` → `v1.2-tuzatish`) | 25-vazifa ishi hali commit qilinmagan (loyiha qoidasi — ishchi daraxtda qoladi) |
 
 ### Nimani o'rgandim
 
@@ -371,3 +491,12 @@ faqat integratsiya testi aniqladi.
 imkonsiz ko'rinardi. Aslida bitta kuzatuv yetarli edi: daraja qoldiqqa nisbatan
 monoton, demak eng yomon ombor — eng kichik qoldiqli ombor, ya'ni `MIN(quantity)`.
 Shundan keyin butun filtr va sahifalash bazaga ko'chdi.
+
+**6. "Hammasi yashil" — faqat bitta so'rov bilan sinalgan degani.** 5-bosqichda
+(ikkinchi evolyutsiya davri) eng og'ir to'rt nuqson — qarz limiti, bekor qilish,
+filiallararo ko'chirish, kassa smenasi yopish — barchasida kod **bitta so'rov
+bilan sinalganda to'g'ri ishlardi** va mavjud testlar yashil edi. Ularning
+hammasi faqat **parallel** (5-10 bir vaqtdagi) so'rov yuborilganda ochildi.
+Xulosa: moliyaviy yoki qoldiqni o'zgartiradigan har bir operatsiya uchun kamida
+bitta parallel-yuklama regress testi yozilishi shart — yagona-so'rov testi
+qulflash xatolarini tamoman ko'rmaydi.

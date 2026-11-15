@@ -409,3 +409,32 @@ Teglar: `v0.1-figma` → `v0.2-frontend` → `v0.3-backend` → `v1.0-integratsi
 | **4. DB + integratsiya** | `04-database/` | `binokor_db` yaratilgan, 12 jadval + FK + indeks, seed yuklangan, frontend↔backend↔DB uchidan-uchiga ishlaydi, ERD, test hisoboti |
 
 > **Qoida:** oldingi bosqich qabul mezonlaridan o'tmaguncha keyingi bosqich boshlanmaydi.
+
+---
+
+## 12. Moslik jadvali (2026-11-15 holatiga, hujjatlashtiruvchi agent qo'shdi)
+
+> **Eslatma:** bu bo'lim yuqoridagi talablarni **o'zgartirmaydi** — faqat 4-bosqich
+> qabulidan keyingi ikkinchi evolyutsiya davri (`PROBLEM_FIX_27_10_2026.md`, 25
+> vazifa) natijasida talablarning qaysi biri qanday bajarilganini ko'rsatadi.
+> Dalil manbasi: `docs/ishlar/HOLAT.md`.
+
+| Talab (shu hujjatdan) | Bajarilganmi | Izoh |
+|---|---|---|
+| 4-band: Ma'lumotlar modeli — 12 jadval | ✅ keng kengaytirildi | Hozir **23 jadval** (11 yangisi — audit, buyurtma raqami hisoblagichi, birlik konvertatsiyasi, narx darajalari, ta'minotchi fakturalari/to'lovlari, filiallararo ko'chirish, kassa smenasi, fiskal cheklar) |
+| 5-band: Biznes-qoidalar (sotuv tranzaksiyasi, qoldiq, to'lov holati, qarz) | ✅ | Barcha qoidalar saqlangan; ustiga qarz limiti (RET-03), FIFO to'lov yopish (RET-04), pul qaytarish yozuvi (RET-08) qo'shildi |
+| 6-band: API shartnomasi — javob formati, endpointlar | ✅ asosiy shartnoma buzilmadi | Javob formati (`{data, meta}` / xato obyekti) o'zgarmadi; yangi modullar uchun yangi endpointlar qo'shildi, mavjudlari o'zgarmadi |
+| 3-band: 4 rol (ADMIN/MENEJER/OMBORCHI/SOTUVCHI) | ✅ | Ruxsat matritsasi to'liq amalga oshirilgan va ikki marta (B-bo'lim, UX audit) qayta tekshirilgan — `ACCEPTANCE.md` B-bo'limiga qarang |
+| 7-band: 12 sahifa (Figma + Frontend) | ✅ o'zgarmadi | Yangi funksiyalar (kassa smenasi, ta'minotchi tafsiloti, filiallararo ko'chirish) mavjud sahifalar ichiga qo'shildi, yangi marshrut sxemasi buzilmadi |
+| 8-band: Dizayn tizimi tokenlari | ✅ o'zgarmadi | Yangi UI elementlari (fiskal holat belgisi, kassa smenasi kartasi) mavjud token/komponent naqshlaridan foydalanadi |
+| 9-band: Demo ma'lumotlar (40+ mahsulot, 15+ mijoz, 30+ sotuv, 80+ harakat) | ✅ saqlanib qoldi | `binokor_db`: 48 mahsulot / 18 mijoz / 109 sotuv — butun ikkinchi evolyutsiya davomida o'zgarmagan (barcha yangi ish `binokor_test`da) |
+| 10-band: Git strategiyasi (bosqichli commit, teglar) | 🟡 qisman | 1-4 bosqich uchun 6 teg mavjud; 25-vazifalik ikkinchi evolyutsiya davri loyiha qoidasiga ko'ra hali **commit qilinmagan** (`docs/ishlar/HOLAT.md`: "Git commit/push qilinmaydi") |
+| 11-band: Bosqichlar qabul mezonlari | ✅ 1-4 bosqich uchun to'liq | Ikkinchi evolyutsiya davri uchun alohida qabul mezonlari `docs/ishlar/ACCEPTANCE.md`da belgilangan (bu hujjat qamrovidan tashqari, lekin unga asoslangan) |
+
+**Qo'shimcha, bu hujjatda talab qilinmagan, lekin bajarilgan:** xavfsizlik
+(rate-limit, audit jurnali), O'zbekiston soliq talablari (QQS, MXIK, fiskal
+operator adapteri), savdo sohasiga xos funksiyalar (o'lchov birligi
+konvertatsiyasi, narx darajalari, qarz nazorati, ta'minotchi balansi,
+filiallararo ko'chirish, kassa smenasi). Bularning barchasi
+`PROBLEM_FIX_27_10_2026.md`dan kelib chiqqan — bu hujjat ularni talab
+qilmagan, chunki ular 2026-10-27dagi qo'shimcha auditdan keyin aniqlangan.

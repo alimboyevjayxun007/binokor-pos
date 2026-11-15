@@ -1,0 +1,1036 @@
+# BINOKOR — ish holati va navbat (manager yuritadi)
+
+Oxirgi yangilanish: 2026-11-11, 15:30
+
+## Jamoa
+- **Manager (Opus 5):** umumiy boshqaruv, har bir bo'lim natijasini qabul qilish.
+- **Ishchi agent (Sonnet 5):** bo'lim kodini yozadi.
+- **Nachalnik agent (Sonnet 5):** ishchi kodini ko'rib chiqadi va nuqsonlarni tuzatadi.
+- **Soha mutaxassisi (Sonnet 5):** `ACCEPTANCE.md` bo'yicha qabul tekshiruvi (faqat hisobot, kod yozmaydi).
+- **Tester (Sonnet 5):** testlarni yozadi/yuritadi (backend unit+e2e, frontend vitest, `04-database/testlar/integratsiya-test.py`).
+- **Hujjatlashtiruvchi (Sonnet 5):** eng oxirida barcha hujjatlarni yangilaydi.
+- **Frontend/UI-UX mutaxassisi (Sonnet 5):** jonli tizimda ekranni 100% o'lchamda, barcha
+  sahifalarni va 4 rolni ko'zdan kechiradi, Figma maketlariga moslikni tekshiradi; kod
+  yozmaydi, faqat managerga hisobot beradi (foydalanuvchi talabi bilan qo'shilgan).
+
+> Izoh: "Sonnet 5.5" nomli model yo'q — eng yangi Sonnet bu Sonnet 5. Manager Opus 5 da.
+
+## Bo'limlar va navbat
+| Bo'lim | Mazmun | Holati |
+|---|---|---|
+| **A** | Real (production) rejim: MSW faqat dev, prod konfiguratsiya, helmet/Swagger, SYS-01 rate limit | 🟢 nachalnik ko'rigidan o'tdi (3 nuqson tuzatildi) |
+| **A+/A++** | SYS-02 `old_value`/`new_value` + mutaxassis auditidagi 5 band | 🟢 nachalnik ko'rigidan o'tdi — **A bo'limi to'liq yopildi** |
+| **B1** | Backend RBAC/PII: SEC-02, SEC-03, SEC-04, mijoz PII niqoblash, anonimlashtirish, `reports/top-products` | 🟢 nachalnik ko'rigidan o'tdi (3 maxfiylik teshigi yopildi) |
+| **B2** | SEC-01 (prod register + frontend regress), SEC-05 phantom UI, `/privacy` sahifasi, xodim ma'lumot eksporti | 🟢 nachalnik ko'rigidan o'tdi |
+| **B3** | Qabul auditi tuzatishlari: `customers` rol teshigi, kutayotgan hisoblar UI si | 🟢 nachalnik ko'rigidan o'tdi |
+| **C** | Ma'lumot/algoritm: DAT-01..05 + saralash cheklovi + e2e izolyatsiyasi + dashboard chegaralari | 🟢 nachalnik ko'rigidan o'tdi (KPI teshigi yopildi) |
+| **T** | Tester: jonli server + `integratsiya-test.py` (A/B/C) | 🟢 100/100 tekshiruv o'tdi |
+| **D1** | RET-01 birliklar, RET-02 narx darajalari, RET-03 qarz limiti, RET-04 FIFO to'lov, RET-08 pul qaytarish | 🟢 nachalnik ko'rigidan o'tdi (**3 poyga holati tuzatildi**) |
+| **D2** | RET-05 ta'minotchi qarzi, RET-06 filiallararo ko'chirish, RET-07 musbat korreksiya | 🟢 nachalnik ko'rigidan o'tdi (**kritik poyga tuzatildi**) |
+| **D3** | Yetkazishga tayinlash + audit jurnalining jim yo'qolishini yopish | 🟢 bajarildi, ko'rik navbatida |
+| **E2** | POS-04 MXIK/QQS, POS-05 onlayn-NKM adapteri | 🟢 bajarildi (4 ochiq band E1 ga o'tdi) |
+| **E1/E2** | POS-01..05 to'liq | 🟢 nachalnik ko'rigidan o'tdi (**4 nuqson tuzatildi**) |
+| **DE-QABUL** | D va E bo'limlari soha mutaxassisi qabul auditi | 🟢 audit tugadi — "shartli tayyor" |
+| **DE-FIX** | Chek rekvizitlari, B2B QQS, narx audit izi, limit override | 🟢 4 band bajarildi |
+| **SXEMA** | `01-schema.sql` to'liqligi + toza o'rnatish sinovi | 🟢 bajarildi (**toza o'rnatish buzuq edi — tuzatildi**) |
+| **T2** | Yakuniy jonli tester: D va E (15 band) + integratsiya skripti | 🟢 13/15 band tasdiqlandi, **5 nuqson topildi** |
+| **UX** | Frontend/UI-UX soha mutaxassisi auditi: jonli tizim, 100% o'lcham, 4 rol, Figma | 🟢 audit tugadi (3🔴 + 2🟡 topildi) |
+| **UX-FIX** | Auditdan chiqqan 3🔴 + 2🟡 + 1🔵 nuqson | 🟢 hammasi tuzatildi |
+| **H** | Hujjatlashtirish | 🟢 to'liq yopildi — ochiq band qolmadi |
+| **YAKUNIY-FIX** | Testerdan chiqqan 5 nuqson | 🟢 hammasi tuzatildi va **amalda tasdiqlandi** |
+
+Bo'limlar asosan **ketma-ket** bajariladi — bir xil fayllarni (entity, sxema, servis)
+o'zgartirgani uchun. Istisno: fayllar doirasi kesishmasa parallel ishlatiladi
+(masalan A ko'rigi backend `config/auth/audit` fayllarida, B1 esa
+`products/suppliers/orders/customers/reports` fayllarida — to'qnashmaydi).
+
+## A bo'limi — qayerda to'xtadi (2026-11-11)
+Ishchi agent ulanish uzilishi va keyin `exit 137` (jarayon o'ldirildi) sababli yakuniy
+hisobot bermay to'xtadi. To'xtagan qadami: `configuration.ts` dagi haqiqiy nuqsonni
+(`nodeEnv`/`isProd` faktoriya tashqarisida hisoblanib "muzlab" qolishi) tuzatgandan keyin
+`production-config.e2e-spec.ts` ni qayta yuritish edi.
+
+**Manager tomonidan 2026-11-11 15:26–15:28 da qayta o'lchandi — hammasi yashil:**
+- `03-backend`: `tsc --noEmit` 0 xato; `npm test` 7 fayl / **63 test** o'tdi;
+  `DB_NAME=binokor_test npm run test:e2e` 4 fayl / **28 test** o'tdi; `npm run build` ok.
+- `02-frontend`: `tsc -b` 0 xato; `vitest run` 5 fayl / **38 test** o'tdi; `npm run build` ok.
+- Prod buildda mock yo'q: `grep -rl setupWorker dist/` → **0** fayl.
+
+A bo'limida yozilgan narsalar (ishchi daraxtda, commit qilinmagan):
+- Backend: `src/config/{validation,configuration}.ts` + `validation.spec.ts`, `src/main.ts`
+  (helmet, Swagger faqat yoqilganda), `modules/auth/login-attempts.service.ts` (+spec),
+  `modules/audit-logs/*` (service, controller, interceptor, module, audited-throttler.guard),
+  `database/entities/audit-log.entity.ts`, `app.module.ts` (ThrottlerModule), `.env.example`.
+- Testlar: `test/production-config.e2e-spec.ts`, `test/throttler.e2e-spec.ts`, `test/audit-log.e2e-spec.ts`.
+- DB: `04-database/sql/04-audit-log.sql`, `01-schema.sql`, `testlar/integratsiya-test.py`.
+- Frontend: `main.tsx`, `shared/lib/api.ts`, `vite.config.ts`, `.env.example`, `AppLayout.tsx`
+  (+test), `features/audit-logs/*`, `router.tsx`, `LoginPage.tsx` (+test), `ProfilePage.tsx`.
+
+**A uchun qolgan ishlar:** nachalnik ko'rib chiqishi → soha mutaxassisi qabul tekshiruvi →
+tester (shu jumladan `integratsiya-test.py` real backend bilan).
+
+## Qoidalar (o'zgarmaydi)
+- `binokor_db` ma'lumotlari o'chirilmaydi; testlar `binokor_test` da.
+- Git commit/push qilinmaydi — hamma narsa ishchi daraxtda qoladi.
+- Yiqilgan test yashirilmaydi/skip qilinmaydi.
+
+
+## A bo'limi nachalnik ko'rigi natijasi (2026-11-11, 15:50)
+Tuzatilgan 3 nuqson:
+1. `02-frontend/.env.production` fayli yo'q edi (ACCEPTANCE A-1 talab qiladi) — yaratildi
+   (`VITE_USE_MOCK=false`).
+2. `AuditLogsPage.tsx` — `useEffect` ichida `setPage(1)` (lint ogohlantirishi + repodagi
+   boshqa sahifalar uslubiga zid) — `onChange` ga ko'chirildi.
+3. `audit-log.e2e-spec.ts` — ACCEPTANCE talab qilgan "narx o'zgarishi → audit yozuvi"
+   testi yo'q edi — qo'shildi (e2e 28 → 29 test).
+
+Ko'rikdan keyingi o'lchov: backend `tsc` 0, `lint` toza, unit 63 test, e2e 29 test,
+build ok; frontend `tsc` 0, 38 test, `lint` toza, build ok, `dist/` da mock yo'q.
+
+**Manager qarori (SYS-02 sxemasi):** nachalnik `old_value`/`new_value` yo'qligini
+(faqat `summary TEXT`) funksional kamchilik deb qayd etdi va qarorni menga qoldirdi.
+`PROBLEM_FIX_27_10_2026.md` [SYS-02] va `ACCEPTANCE.md` ikkisi ham `old_value`/`new_value`
+ni aniq talab qiladi, "kim narxni X dan Y ga o'zgartirdi" esa jurnalning asosiy maqsadi —
+shuning uchun **to'liq bajarilsin** deb qaror qildim (A+ qatori). Qo'shimcha talab:
+mutatsion so'rovlarda audit yozuvi javobdan oldin `await` qilinadi (yozuv yo'qolmasligi
+uchun), `GET` lar uchun tezlik saqlanadi.
+
+
+## A+ (SYS-02 old_value/new_value) — bajarildi (2026-11-11, 16:20)
+- Migratsiya `04-database/sql/06-audit-old-new.sql` (idempotent) — `binokor_db` va
+  `binokor_test` ga qo'llandi; `01-schema.sql` moslashtirildi.
+- `audit.interceptor.ts` endi yozuvni handler'dan **oldin va keyin** bazadan o'qib
+  (`audit-entity-registry.ts` xaritasi orqali) faqat **o'zgargan maydonlarni** yozadi.
+  CREATE → `old_value=null`; DELETE → `new_value=null`; o'zgarish bo'lmasa — ikkisi ham `null`.
+- Maxfiy maydonlar substring bo'yicha rekursiv tozalanadi (`password*`, `*token*`, `*secret*`).
+- Mutatsion so'rovlarda audit yozuvi javobdan **oldin** `await` qilinadi; audit xatosi
+  asosiy amalni buzmaydi. `GET` lar auditlanmaydi (tezlik).
+- Frontend: "O'zgarish" ustuni `eski → yangi` ko'rinishida.
+- Testlar: backend unit 67/67; `audit-log.e2e-spec.ts` 12/12; frontend 40/40.
+
+### ⚠️ Hal qilinishi kerak: e2e testlar o'zaro ta'siri
+To'liq `DB_NAME=binokor_test npm run test:e2e` svitasida 111 testdan 2 tasi yiqildi
+(`orders.e2e-spec.ts` → `POST /orders` 409). Alohida yurgizilganda 16/16 o'tadi. Sabab:
+spec-fayllar bir xil `binokor_test` bazasini bo'lishadi va qoldiq/holat poygasi yuzaga
+keladi (cross-file pollution). **Bu yashiriladigan narsa emas** — tester/nachalnik
+bo'limida test izolyatsiyasi (har bir spec o'z ma'lumotini yaratadi yoki ketma-ket
+yuritiladi) sifatida tuzatiladi.
+
+
+## A bo'limi soha mutaxassisi auditi (2026-11-11, 16:13)
+A-1, A-2, SYS-01 — **to'liq bajarilgan** (kod, test va bazadagi haqiqiy holat mos).
+SYS-02 — asosan bajarilgan. Xulosa: "shartli tayyor". Topilgan 5 kamchilik (hammasi
+tuzatishga qabul qilindi — **A++ vazifasi**):
+
+1. **SYS-02 birlashtirilgan indeks yo'q** — bazada `(entity, entity_id)` va `(created_at)`
+   alohida, ACCEPTANCE esa `(entity_type, entity_id, created_at)` ni majburiy deb yozgan.
+   Yechim: yangi migratsiya `07-...sql` + ikkala bazaga qo'llash.
+2. **`GET /audit-logs` da `entity_id` filtri yo'q** — "aynan shu mahsulot (ID=42) tarixi"
+   so'rovini qilib bo'lmaydi. Yechim: DTO + servis + frontend filtri.
+3. **Rate limit real do'kon uchun tig'iz** — `AUTH_THROTTLE_LIMIT=10/60s` IP bo'yicha
+   hisoblanadi; bitta Wi-Fi ortida 3-5 kassir ishga tushsa 429 ga tez yetadi. Yechim:
+   IP limitini bo'shatish (~30/60s) va qattiq cheklovni email bo'yicha lockout'ga qoldirish.
+4. **`NODE_ENV=production` unutilsa tizim jim ishlab ketadi** — barcha prod himoyalari
+   (DB_SYNCHRONIZE taqiqi, kuchli JWT, Swagger yopilishi, register auto-activate) faqat
+   shu o'zgaruvchi to'g'ri bo'lsa ishlaydi, `.env.example` da esa `development` yozilgan.
+   Yechim: ishga tushishda aniq ogohlantirish + `npm run prod:check` tekshirgich + checklist.
+5. **Audit jurnali saqlash muddati siyosati yo'q** (O'RQ-547) — jadval cheksiz o'sadi va IP,
+   xodim ID, o'zgargan qiymatlarni muddatsiz saqlaydi. Yechim: `AUDIT_RETENTION_DAYS`
+   (tavsiya 1095 kun = 3 yil, buxgalteriya hujjatlari muddati bilan uyg'un) + tozalash
+   skripti + maxfiylik siyosati sahifasida shu muddat yozilishi.
+
+**A++ holati:** 🟢 5 bandning hammasi bajarildi (2026-11-12, 14:25) — pastga qarang.
+
+## Sessiya to'xtab turgani haqida (2026-11-11, 16:14 → 22:45)
+Sessiya ~6.5 soat pauzada bo'ldi (fayllarga yozuv to'xtadi). 22:45 da B2 ishchi agenti va
+B1 nachalnik agenti ikkisi ham **o'z-o'zidan davom etdi** — ish yo'qolmadi.
+
+
+## B1 nachalnik ko'rigi natijasi (2026-11-11, 22:55)
+Ishchi agent niqoblashni asosiy endpointlarda to'g'ri qilgan, lekin **3 ta chetlab o'tish
+yo'li** qolgan edi — hammasi topildi va yopildi:
+
+1. **`GET`/`POST /stock-movements` ichidagi `product` to'liq entity qaytarardi** →
+   OMBORCHI/SOTUVCHI har bir mahsulotning **kelish narxini** bemalol o'qiy olardi.
+   Yechim: mahsulot har doim `{id,name,sku,unit}` gacha qisqartiriladi
+   (`orders.service.ts` dagi `ProductBrief` naqshi bilan bir xil).
+2. **`GET /orders/:id` ichidagi `customer.phone` OMBORCHI uchun niqoblanmagan edi** —
+   ro'yxatda ko'rinmaydigan telefon sotuv tafsilotida ochiq edi. Yechim: yangi yagona
+   qoida `common/customer-pii.util.ts` → `canSeeCustomerContact(role)`.
+3. **`GET /reports/dashboard` → `recent_orders` xom entity qaytarardi** → mijoz
+   telefon/email/manzil/INN si **barcha rollarga** (dashboard 4 rol uchun ochiq) sizib
+   chiqardi. Yechim: `DashboardRecentOrder` qisqartirilgan tipi + bir xil PII qoidasi.
+
+Tasdiqlandi: `CUSTOMER_ANONYMIZED` audit yozuvi haqiqatan bazaga yoziladi (test bazadan
+to'g'ridan-to'g'ri o'qib tekshiradi).
+
+O'lchov: backend `tsc` 0, lint toza, unit 67 test, **e2e 11 fayl / 126 test** — 3 marta
+ketma-ket yashil, build ok. `binokor_db` ga tegilmadi.
+
+**C bo'limiga o'tkazilgan 2 band:** (a) `sortBy=purchase_price` OMBORCHI/SOTUVCHI uchun ham
+ruxsat etilgan — saralash tartibi orqali nisbiy narxni xulosa qilish mumkin; (b) to'liq
+e2e svitada SKU to'qnashuvi tufayli kamdan-kam flaky yiqilish — fixture'lar noyob
+bo'lishi bilan tuzatiladi (retry bilan yashirish emas).
+
+
+## B2 bajarildi (2026-11-11, 23:05)
+- **SEC-01:** `AUTH_PUBLIC_REGISTER_AUTO_ACTIVATE` bayrog'i (prod'da Joi majburan `false`),
+  `register()` prod'da `is_active:false` + token qaytarmaydi, javob `{pending:true, message}`;
+  frontendda `role` maydoni butunlay olib tashlandi (ro'yxatdan o'tish 400 xatosi tuzatildi),
+  rozilik checkboxi `/privacy` ga bog'landi va belgilanmaguncha tugma o'chiq.
+- **SEC-05:** ACCEPTANCE jadvalining **barcha 9 qatori** bajarildi (mahsulot tugmalari, CSV
+  to'liq/qisqa, "Narxlar" bloki, ombor harakati formasi, "Yangi sotuv", status/bekor qilish,
+  to'lov/chop etish, moliyaviy KPI, sidebar). Rol har doim render vaqtida `useAuth()` dan.
+- **Maxfiylik siyosati:** yangi `src/features/legal/PrivacyPage.tsx` (8 bandli, O'RQ-547).
+- **Xodim eksporti:** `GET /auth/me/export` + Profil sahifasidagi tugma.
+- Yo'l-yo'lakay tuzatilgan nuqson: `ProfilePage.tsx` da hook tartibi xatosi
+  ("Rendered fewer hooks") — eksport mutatsiyasi `if (!user) return null` dan oldinga ko'chirildi.
+- O'lchov: frontend `tsc` 0, **84 test** (13 fayl), build ok; backend `tsc` 0, lint toza,
+  67 unit, **126 e2e**, build ok.
+
+
+## B bo'limi soha mutaxassisi qabul auditi (2026-11-11, 23:15)
+Ruxsat matritsasining ~30 qatori qatorma-qator tekshirildi. B1 nachalnigi yopgan 3 teshik
+tasdiqlandi; qo'shimcha chetlab o'tish yo'llari (`orders` ichidagi `product`/`user`,
+`reports` dagi `top_customers`, `product.supplier`, frontend CSV eksportlari) tekshirilib
+**xavfsiz** deb topildi. Xulosa: "shartli tayyor". Topilgan 3 band:
+
+1. **🔴 HAQIQIY TESHIK — `POST /customers` va `PATCH /customers/:id` da `@Roles` yo'q** →
+   OMBORCHI mijoz yaratishi va mavjud mijoz ma'lumotini (telefon, manzil, INN) o'zgartirishi
+   mumkin. Matritsa esa OMBORCHI uchun ❌ talab qiladi. **B3 ga topshirildi** + butun backend
+   bo'ylab `@Roles` siz qolgan mutatsion endpointlarni qidirish vazifasi bilan.
+2. **🟡 SEC-01 amaliyotda ishlamaydi** — prod'da yangi hisob `is_active=false` bilan kutadi,
+   lekin ADMIN uni UI da ko'rmaydi (`UsersPage.tsx` da holat filtri va bildirishnoma yo'q)
+   → xodim kutib qolib ketadi. **B3 ga topshirildi** (filtr + badge + bir bosishda faollashtirish).
+3. **🟡 Dashboard "o'z sotuvi" da'vosi yolg'on** — `monthly_sales` foydalanuvchi filtrisiz
+   hisoblanadi, ya'ni SOTUVCHI butun do'kon aylanmasini ko'radi, hujjat esa "🔶 o'z sotuvi"
+   deb yozgan. **C agentiga qo'shildi** (u ayni paytda `reports.service.ts` da ishlayapti).
+
+**Kelgusi bosqichga o'tkazilgan band (D bo'limi):** omborchidan mijoz telefoni/manzili
+to'g'ri yashirildi, lekin real do'konda tovarni **aynan omborchi/haydovchi** yetkazadi va
+unga manzil kerak. Hozir "yetkazishga tayinlash" tushunchasi umuman yo'q. To'g'ri yechim —
+buyurtmaga yetkazuvchini tayinlash va **faqat shu buyurtma doirasida** manzil+telefonni
+ochish. D bo'limi (RET) ish buyrug'iga kiritiladi.
+
+## Sessiya limiti uzilishi (2026-11-11 23:26 → 2026-11-12 14:18)
+Uchala agent (C, A++, B3) bir vaqtda sessiya limitiga urilib to'xtadi. Manager ishchi
+daraxtni tekshirdi — **buzilgan joy yo'q**: backend `tsc` 0 xato, frontend `tsc` 0 xato,
+backend unit `8 fayl / 89 test` yashil (ilgari 67 edi — uchala agent ham test qo'shgan).
+Limit tiklangach uchalasi ham to'xtagan joyidan davom ettirildi.
+
+
+## A++ bajarildi (2026-11-12, 14:25)
+1. **Audit indeksi:** `07-audit-index.sql` — eski 2-ustunli indeks o'rniga
+   `(entity, entity_id, created_at DESC)`; ikkala bazaga qo'llandi, entity dekoratori ham moslashtirildi.
+2. **`entity_id` filtri:** DTO + servis (SQL darajasida, yangi indeksdan foydalanadi) +
+   frontendda "Yozuv ID" filtri + mock handler.
+3. **Rate limit:** `AUTH_THROTTLE_LIMIT` 10 → **30** (IP bo'yicha hisoblangani uchun
+   bo'shatildi); email lockout (5 xato → 15 daqiqa) **o'zgarmadi**. Yangi test
+   `rate-limit-shared-ip.e2e-spec.ts` — bitta IP dan 4 xodim login qiladi, hech biri bloklanmaydi.
+4. **`NODE_ENV` xavfi:** `main.ts` da ishga tushishda ogohlantirish (sozlamalar real serverga
+   o'xshasa-yu `NODE_ENV!=='production'` bo'lsa) + `npm run prod:check` (mavjud Joi sxemasini
+   qayta ishlatadi) + `.env.example` boshida 8 bandli chiqarish checklisti.
+   Haqiqiy sinov: joriy dev `.env` uchun **to'g'ri ravishda "mos kelmaydi"** deb chiqdi (chiqish kodi 1).
+5. **Saqlash muddati:** `AUDIT_RETENTION_DAYS` (min 30, standart **1095 kun = 3 yil**) +
+   `npm run audit:prune` skripti (yangi kutubxonasiz, tashqi cron uchun) + maxfiylik siyosati
+   sahifasining "Saqlash muddati" bandiga audit jurnali haqida paragraf.
+   Haqiqiy sinov `binokor_test` da: 2000 kunlik yozuv o'chdi, yangisi qoldi.
+
+O'lchov: backend `tsc` 0, lint toza, unit **89 test**, build ok; A++ ning o'z e2e fayllari
+**7 fayl / 47 test** yashil; frontend o'z fayllari **2 fayl / 18 test** yashil.
+`binokor_db`: 48 mahsulot / 18 mijoz / 109 sotuv — ishdan oldin va keyin **aynan bir xil**.
+
+
+## B3 bajarildi (2026-11-12, 14:40)
+1. **`customers` teshigi yopildi:** `POST /customers` va `PATCH /customers/:id` →
+   `@Roles(ADMIN, MENEJER, SOTUVCHI)` (OMBORCHI chiqarildi). 8 ta yangi e2e test.
+2. **Butun backend auditi:** har bir controllerdagi har bir mutatsion endpoint tekshirildi —
+   `users`, `categories`, `suppliers`, `products`, `warehouses`, `orders`, `stock-movements`,
+   `audit-logs`, `auth` — hammasida `@Roles` (yoki ataylab ochiq) to'g'ri. **`customers`
+   yagona teshik ekan**, boshqa modullarda yo'q.
+3. **Kutayotgan hisoblar UI si:** `UsersPage.tsx` ga holat filtri
+   (Hammasi/Faol/Kutayotgan), "N ta hisob tasdiqlashni kutmoqda" ogohlantirishi (0 bo'lsa
+   chiqmaydi), jadvalda `Kutmoqda` badge va **bir bosishda faollashtirish** (mavjud
+   `PATCH /users/:id` orqali, yangi endpointsiz). Backendda `isActive` filtri allaqachon bor edi.
+4. Yangi test fayllari: `test/users.e2e-spec.ts` (yo'q edi) va `UsersPage.test.tsx` (yo'q edi).
+
+O'lchov: backend `tsc` 0, lint toza, unit **9 fayl / 94 test**; e2e 15 fayl / 158 test —
+B3 ning o'z fayllari 100% yashil; frontend `tsc` 0, 15 fayl / 99 test, build ok.
+
+**Tekshirildi (manager):** `grep` bo'yicha test fayllarida birorta `.skip`/`.only`/`todo`
+yo'q — hisobotdagi "3 skip" `reports.e2e-spec.ts` ning `beforeAll` i yiqilgani sababli
+qolgan testlar o'tkazib yuborilgani, ya'ni **yashirilgan skip emas**.
+
+### Hozir qizil bo'lgan testlar (kutilgan, C bo'limi tugamagan)
+`test/reports.e2e-spec.ts`, `test/products.e2e-spec.ts`, `NewOrderPage.test.tsx` — uchalasi
+ham C bo'limi agenti ayni paytda tahrirlayotgan fayllar. C tugagach manager butun tizimni
+qayta o'lchaydi.
+
+
+## A+/A++ nachalnik ko'rigi (2026-11-12, 14:50) — A BO'LIMI YOPILDI
+Nachalnik 7 ta chuqur savolni alohida sinovdan o'tkazdi. **1 ta test bo'shlig'i** topildi va
+yopildi: kod xato (4xx) qaytgan so'rovda `new_value` ni `null` qoldiradi, lekin buni **hech
+qaysi test tasdiqlamagan edi** — endi test bor (`sale_price: -1` → 400 → audit yozuvida
+`new_value=null`, bazadagi qiymat o'zgarmagan).
+
+"Nuqson emas" deb asoslangan va men qabul qilgan javoblar:
+- **Tranzaksiya:** `old_value` handler ishga tushishidan oldin o'qiladi; `new_value` esa
+  servis tranzaksiyasi COMMIT bo'lgandan keyin — poyga yo'q.
+- **Audit yozuvi shishib ketishi:** entity'larda `eager` relation yo'q, body-parser limiti
+  ~100kb — megabaytli diff bo'lmaydi.
+- **Audit yozuvidagi PII** (`email`/`phone`): `GET /audit-logs` faqat ADMIN uchun, ADMIN esa
+  PII matritsasida baribir to'liq kirishga ega — qo'shimcha niqoblash shart emas.
+- **Rate limit 30 ga ko'tarilishi:** parol taxmin qilish faqat `login` da bo'ladi (u yerda
+  email-lockout qattiq); `refresh` JWT imzosi bilan himoyalangan, `register` parol taxmin
+  qilish emas — chetlab o'tish yo'li yo'q.
+- **`prod:check` `dist/` talab qilishi:** asosiy himoya `main.ts` dagi ishga tushish
+  ogohlantirishi, u build'siz ham ishlaydi.
+
+O'lchov: backend `tsc` 0, lint toza, unit **11 fayl / 98 test**, build ok; A doirasidagi
+e2e **5 fayl / 22 test** yashil; frontend `tsc` 0, o'z fayllari **18 test** yashil.
+`binokor_db` o'zgarmagan.
+
+
+## C bajarildi — manager o'lchovi (2026-11-13, 13:50)
+C agenti yakuniy hisobotini yig'ayotganda to'xtatildi, shuning uchun natijani **manager
+o'zi o'lchadi**. Kodda tasdiqlangan:
+- **DAT-01:** `stock.service.ts` summary endi SQL agregatsiyasi (`createQueryBuilder`/
+  `getRawMany`), butun jadvallarni xotiraga tortish olib tashlangan (izohda eski holat
+  tushuntirilgan). Omborlar ro'yxati kichik jadval bo'lgani uchun ataylab qoldirilgan.
+- **DAT-02:** `order_items.purchase_price` ustuni bor (`08-cogs.sql`), entity izohida
+  "sotuv paytidagi narx MUHRLANADI" deb belgilangan.
+- **DAT-03:** `order_number_counters` jadvali + `order-number.util.ts`; testdagi
+  vaqtinchalik `createOrderWithRetry` chetlab o'tishi **olib tashlangan** (faqat izoh qolgan).
+  Backfill ishlagan: `binokor_db` da `2026 -> 109` (mavjud 109 ta sotuvga aynan mos).
+- **DAT-04:** `warehouse_stock` maydoni backend + `domain.ts` + `NewOrderPage.tsx` da;
+  alohida `/stock?limit=200` so'rovi olib tashlangan (izohda sabab yozilgan).
+- **DAT-05:** `users`/`products`/`warehouses` servislarida bog'liq yozuv bo'lsa
+  `ConflictException` (409) — aniq o'zbekcha xabar bilan ("o'chirish o'rniga bloklang").
+- **Dashboard SOTUVCHI chegarasi:** `dashboard(role, userId)` — SOTUVCHI uchun moliyaviy
+  KPI faqat `o.user_id = userId` bo'yicha SQL darajasida hisoblanadi.
+- **Migratsiyalar** `08-cogs.sql`, `09-order-number-counters.sql` — **ikkala bazaga**
+  qo'llangan. `binokor_db`: 48 mahsulot / 18 mijoz / 109 sotuv — **o'zgarmagan**.
+
+### Yakuniy o'lchov (butun tizim, 2026-11-13 13:45–13:47)
+| Tekshiruv | Natija |
+|---|---|
+| backend `tsc --noEmit` | 0 xato |
+| backend `lint` (oxlint --type-aware) | toza |
+| backend `npm test` | 11 fayl / **101 test** |
+| backend e2e (`binokor_test`) | 15 fayl / **156 test** — **skipsiz, flakysiz** |
+| backend `build` | ✅ |
+| frontend `tsc -b` | 0 xato |
+| frontend `vitest run` | 15 fayl / **99 test** |
+| frontend `build` | ✅ |
+
+Ilgari qizil turgan 3 fayl (`reports.e2e-spec.ts`, `products.e2e-spec.ts`,
+`NewOrderPage.test.tsx`) endi yashil — e2e flakyligi ham yo'qoldi.
+
+
+## B2/B3 nachalnik ko'rigi (2026-11-13, 14:05)
+Yangi xavfsizlik teshigi topilmadi — kod to'g'ri ekani qatorma-qator tasdiqlandi. **2 ta
+muhim regressiya testi yo'q edi**, ikkisi ham qo'shildi (e2e 156 → 158):
+1. ADMIN xodimni bloklaganda **eski refresh token ham ishlamay qoladi** — kod to'g'ri edi
+   (`auth.service.ts` `refresh()` va `jwt.strategy.ts` ikkisi ham `is_active` ni tekshiradi),
+   lekin hech qaysi test buni muhrlamagan edi.
+2. Xodimni **faollashtirish audit jurnaliga tushishi** — global interceptor buni avtomatik
+   yozadi, endi test tasdiqlaydi ("kim kimni tizimga kiritdi" savoli uchun muhim).
+
+Tasdiqlangan muhim nuqtalar:
+- SEC-01 oqimi to'liq: parol prod'da ham hashlanadi, nofaol login aniq "bloklangan" xabari
+  (chalg'ituvchi "parol xato" emas), takror email 409.
+- `GET /auth/me/export` — `password_hash`/`refresh_token` yo'q, boshqa xodimnikini olish
+  imkonsiz (parametr yo'q, faqat `@CurrentUser()`).
+- SEC-05 jadvalining 9 qatoridan 8 tasi to'liq ✅, marshrut darajasida ham himoyalangan
+  (URL qo'lda yozilsa ham ishlamaydi — ikki qavatli himoya).
+- Maxfiylik siyosatining 8 bandi ham bor, loyihaga xos (shablon emas), sahifa
+  autentifikatsiyasiz ochiladi, rozilik checkboxi forma validatsiyasida ham majburiy.
+- `SOTUVCHI` mijoz **qarzini** o'zgartira olmaydi: `UpdateCustomerDto` da `debt` maydoni yo'q
+  + global `forbidNonWhitelisted` → 400.
+- Test fayllarida birorta `.skip`/`.only`/`xit` yo'q (grep bilan tasdiqlangan).
+
+### 🔴 Topilgan va C nachalnigiga o'tkazilgan teshik
+**`GET /reports/dashboard` — OMBORCHI uchun moliyaviy KPI faqat UI da yashirilgan.**
+`monthly_sales` va `unpaid_amount` backend javobida **barcha rolga** qaytadi; omborchi
+brauzer tarmoq panelidan do'konning oylik aylanmasi va umumiy qarzini o'qiy oladi.
+Matritsa esa OMBORCHI uchun ❌ talab qiladi. SEC-02 bilan bir xil turdagi nuqson —
+niqoblash javob shakllantirish darajasida bo'lishi shart. `reports.service.ts` hozir
+C nachalnigi qo'lida, shuning uchun unga topshirildi.
+
+
+## C nachalnik ko'rigi (2026-11-13, 14:25)
+DAT-01..05 bo'yicha **jiddiy kod nuqsoni topilmadi** — mantiq, SQL, idempotentlik va test
+qamrovi tekshirildi. Manager o'tkazgan moliyaviy KPI teshigi **tuzatildi**:
+
+**🟢 Dashboard moliyaviy KPI endi backend darajasida niqoblangan.** Yangi
+`src/common/financial-kpi.util.ts` (`canSeeFinancialKpi`) — `canSeePurchasePrice`/
+`canSeeCustomerContact` bilan bir xil naqsh. OMBORCHI javobidan `monthly_sales`,
+`monthly_sales_delta`, `unpaid_amount`, `unpaid_delta` **butunlay olib tashlanadi**;
+qolgan maydonlar (kritik qoldiq, oxirgi sotuvlar, grafiklar) unga ishlashda davom etadi.
+2 unit + 3 e2e test qo'shildi.
+
+O'lchangan raqamlar:
+- **DAT-01:** 500 ta fixture'da **10.8ms**; ACCEPTANCE ning asl stsenariysida
+  (8000 SKU × 10 ombor = 80 000 qator) **127.9–159.0ms** — 200ms chegarasidan past,
+  lekin margin ~20-37%. Kelajakda 15000+ SKU bo'lsa qayta o'lchash kerak.
+- **DAT-03:** 30 parallel sotuv — barcha raqam noyob, `UQ_order_number` qulashi yo'q.
+- `createOrderWithRetry` kodda yo'q (faqat tarixiy izoh).
+
+"Nuqson emas" deb asoslangan: DAT-05 poyga holati global `http-exception.filter.ts`
+orqali qoplangan (FK xatosi `23503` → 409, 500 emas) — qo'shimcha `try/catch` takror bo'lardi.
+
+Yakuniy o'lchov: backend `tsc` 0, lint toza, unit **103 test**, e2e **3 progon × 161 test**
+(skipsiz, flakysiz), build ok; frontend `tsc` 0, **99 test**, build ok.
+`binokor_db` 48/18/109 — o'zgarmagan.
+
+### Qayd etilgan cheklov
+MSW mock (`handlers.ts`) rolga asoslangan maydon niqoblashini bajarmaydi (na `purchase_price`,
+na moliyaviy KPI) — bu faqat dev/demo rejimi, real xavfsizlik chegarasi emas (prod buildda
+mock umuman yo'q). Ataylab o'zgartirilmadi.
+
+
+## Tester — jonli server sinovi (2026-11-13, 15:10)
+Avtotest raqamlari manager o'lchagani bilan **aynan mos** (103 unit / 161 e2e / 99 frontend,
+skipsiz). `integratsiya-test.py` kengaytirildi (8 → 14 bo'lim) va **100/100 tekshiruv o'tdi**.
+
+Jonli serverda haqiqatan tasdiqlangan (javob kodlari bilan):
+- 4 rol × barcha asosiy endpoint: tannarx, mijoz PII va moliyaviy KPI niqoblashi **ishlaydi**;
+  `GET /suppliers` OMBORCHI/SOTUVCHI → 403; `POST /orders` OMBORCHI → 403;
+  `GET /audit-logs` ADMIN bo'lmaganlar → 403.
+- **Audit jurnali jonli ishlaydi:** narx `PATCH` qilindi → jurnalda `old_value`/`new_value`
+  aynan eski va yangi narxni ko'rsatdi. Parol o'zgartirilgandan keyin jurnalda na eski,
+  na yangi parol, na hash topilmadi.
+- **Rate limiting real do'kon stsenariysi:** bitta IP dan 4 xodim ketma-ket kirdi — hech biri
+  bloklanmadi; bitta emailga 6 marta xato parol → 6-chisida 429 + "N daqiqadan keyin"
+  xabari, **shu paytda boshqa xodim bemalol kirdi**.
+- `{"role":"ADMIN"}` bilan register → **400**. 30 parallel sotuv → 30×201, 0 ta to'qnashuv.
+- Bog'liq yozuvda `DELETE` → **409** (500 emas). `warehouse_stock` har doim son.
+- **Prod gate:** `NODE_ENV=production` + dev JWT siri bilan server **ishga tushmadi**
+  (exit 1, aniq o'zbekcha xato). `npm run prod:check` dev `.env` ni to'g'ri rad etdi.
+- Frontend jonli backend bilan (mocksiz): login, dashboard (real ma'lumot), 48 mahsulot,
+  `/privacy` autentifikatsiyasiz, register **400 xatosiz** — hammasi ishladi.
+
+Topilgan yagona nuqson **test skriptining o'zida** edi: u "13 ta jadval" kutardi, holbuki
+DAT-03 14-jadvalni qo'shgan — tuzatildi. Hujjat darajasidagi noaniqlik: ACCEPTANCE da
+`warehouse_id`, kodda `warehouseId` (ikkisi o'zaro mos, funksional nuqson yo'q) —
+hujjatlashtirish bosqichiga eslatma.
+
+**`binokor_db` butunligi:** 48/18/109 va hisoblagich 2026→109 — boshida va oxirida aynan
+bir xil. 13:51 dagi `LOGIN_SUCCESS` audit yozuvi testerniki emas (uning birinchi serveri
+14:22 da ishga tushgan) — zararsiz, jurnal jonli ishlayotganini ko'rsatadi.
+
+
+## D2 bajarildi (2026-11-14, 02:00)
+**RET-05 — ta'minotchi qarzi:** yangi `supplies` moduli (faktura + `supply_items`),
+tasdiqlanganda `stock_movements` ga `KIRIM` (`reference_type='SUPPLY'`),
+`supplier_payments`, `suppliers.debt` so'rov vaqtida hisoblanadi, `POST /suppliers/:id/payments`
+(FIFO — eng eski ochiq fakturalarni yopadi), akt sverka `GET /suppliers/:id/statement`.
+Butun modul `@Roles(ADMIN, MENEJER)` — SEC-03 bilan mos. Faktura o'chirilmaydi.
+
+**RET-06 — filiallararo ko'chirish:** `warehouse_transfers` + `warehouse_transfer_items`.
+Yuborishda darhol `from` dan CHIQIM (tovar yo'lda, `to` ga hali KIRIM yo'q), qabul qilinganda
+`to` ga KIRIM. Qisman qabulda farq yo'qotish sifatida yoziladi, kim yuborgani/qabul qilgani
+saqlanadi. Yo'ldagi ko'chirishni bekor qilish → `from` ga ortga KIRIM. O'ziga transfer → 400.
+`@Roles(ADMIN, MENEJER, OMBORCHI)`.
+
+**RET-07 — musbat korreksiya:** `is_increase` (default `false` — orqaga moslik).
+Inventarizatsiyada ortiqcha chiqqan tovarni endi kiritish mumkin; manfiy qoldiqqa yo'l qo'ymaydi.
+
+Migratsiyalar `14-supplies.sql`, `15-supplier-payments.sql`, `16-warehouse-transfers.sql`,
+`17-stock-movements-increase.sql` — **ikkala bazaga** qo'llandi, idempotent.
+`audit-entity-registry.ts` ga yangi modullar qo'shildi (SYS-02 avtomatik yozadi).
+Yangi javoblarda ham mahsulot `{id,name,sku,unit}` gacha qisqartirilgan — tannarx sizmaydi.
+
+Frontend: ta'minotchi tafsiloti (qarz, fakturalar, to'lov, akt sverka), filiallararo
+ko'chirish jurnali + qabul modali, korreksiyada "Qo'shish/Ayirish" tanlovi.
+
+### Nachalnik ko'rigida tekshirilishi kerak bo'lgan 2 qaror (agent o'zi qayd etgan)
+1. `supplier_payments` ataylab `supply_id` ga bog'lanmagan (umumiy balans + FIFO bookkeeping).
+2. `TransferStatus.YOLDA` enumda bor, lekin **amalda hech qanday o'tish uni ishlatmaydi** —
+   `YUBORILDI` yagona "yo'lda" bosqich. ACCEPTANCE sxemasida `YOLDA` ko'rsatilgan.
+
+### O'lchov (ikkala agent ishi birgalikda)
+| | Oldin | Keyin |
+|---|---|---|
+| backend unit | 103 | **135** (16 fayl) |
+| backend e2e | 161 (15 fayl) | **201** (17 fayl), 2 marta yashil |
+| frontend testlar | 99 (15 fayl) | **114** (19 fayl) |
+| `binokor_db` | 48/18/109 | **o'zgarmagan**, yangi jadvallar bo'sh |
+
+
+## D1 bajarildi (2026-11-14, 02:10)
+- **RET-01:** `products.base_unit_id` (backfill) + `unit_conversions` + `order_items.unit_id`;
+  `convertToBase()` sof funksiya. Sotuvda birlik tanlanadi (faqat ko'p birlikli mahsulotda
+  ko'rinadi), **kasrli miqdor** endi mumkin (`min={1}` olib tashlandi), bekor qilishda
+  qoldiq bazaviy birlikka qayta konvertatsiya qilib qaytariladi.
+- **RET-02:** `customers.price_type` + `product_prices`; mijoz tanlanganda narx avtomatik,
+  yozuv yo'q bo'lsa `sale_price` ga fallback; kassir qo'lda o'zgartira oladi.
+- **RET-03:** `debt_limit`, `default_payment_days`, `orders.due_date`; limitdan oshsa yoki
+  mijozning muddati o'tgan to'liq nasiyasi bo'lsa → **409**.
+- **RET-04:** `POST /customers/:id/payments` — FIFO, `@Roles(ADMIN, MENEJER, SOTUVCHI)`.
+- **RET-08:** `payments.type` (`TOLOV`/`QAYTARISH`); bekor qilishda musbat `QAYTARISH`
+  yozuvi + `paid_amount→0`; `GET /reports/sales` ga `net_cash_flow`.
+
+Migratsiyalar `10-unit-conversions.sql`, `11-price-tiers.sql`, `12-debt-limit.sql`,
+`13-refund-payments.sql` — ikkala bazaga qo'llandi.
+
+### Manager yakuniy o'lchovi (2026-11-14, 02:15) — D1+D2 birgalikda
+| Tekshiruv | Natija |
+|---|---|
+| backend `tsc` / lint | 0 xato / toza |
+| backend unit | 16 fayl / **135 test** |
+| backend e2e | 17 fayl / **201 test** |
+| frontend `tsc` | 0 xato |
+| frontend testlar | 19 fayl / **117 test** |
+| ikkala build | ✅ (`dist/` da mock yo'q) |
+| `binokor_db` | 48/18/109/93 — **o'zgarmagan**, yangi jadvallar bo'sh |
+
+### Nachalnik ko'riklariga topshirilgan ochiq savollar
+**D1 ko'rigi:** qarz limitida **poyga holati** (ikki kassir bir vaqtda nasiya sotsa limit
+oshib ketmaydimi — haqiqiy parallel sinov talab qildim); konvertatsiyada yaxlitlash xatosi;
+**kassir qo'lda narx o'zgartirsa audit jurnaliga tushadimi** ("kim chegirma berdi" savoli);
+FIFO to'lovda parallel ikki to'lov; bekor qilish idempotentligi; `due_date` vaqt mintaqasi;
+`prices` xaritasi orqali tannarx sizib chiqmasligi; yozilmagan `CustomersPage.test.tsx`.
+
+**D2 ko'rigi:** ko'chirishni **ikki marta qabul qilish** yoki parallel `receive`/`cancel`
+qoldiqni buzmasligi; qisman qabulda "yo'qotish" buxgalteriyada ko'rinishi; faktura ikki marta
+tasdiqlanishi; ta'minotchi qarzi ro'yxatida **N+1** so'rov; akt sverka matematikasi; va
+D2 ning ikki ochiq qarori (`supplier_payments` fakturaga bog'lanmagani, `YOLDA` holati
+ishlatilmagani) bo'yicha qat'iy qaror.
+
+
+## D2 nachalnik ko'rigi (2026-11-14, 02:35) — KRITIK NUQSON TOPILDI VA TUZATILDI
+
+**🔴 Filiallararo ko'chirishda qoldiq ikkilanishi (haqiqiy, o'lchangan nuqson).**
+`warehouse-transfers.service.ts` da `receive()`/`cancel()` hujjatni **qulfsiz** o'qib, keyin
+statusni tekshirardi — qulf faqat `Stock` qatoriga qo'yilardi. Ikki parallel qabul so'rovi
+ikkisi ham `YUBORILDI` statusini ko'rib tekshiruvdan o'tib ketadi, birinchisi commit
+qilgandan keyin ikkinchisi **allaqachon oshgan** qoldiqni o'qib ustiga yana qo'shadi.
+
+O'lchov — tuzatishdan **oldin**: bitta hujjatga 8 parallel qabul so'rovi → **4 tasi
+muvaffaqiyatli** (kutilgani 1), qoldiq bir necha marta oshdi.
+Tuzatishdan **keyin**: hujjat qatorining o'zi status tekshiruvidan **oldin**
+`pessimistic_write` bilan qulflanadi → 8 so'rovdan **aynan 1 tasi 200, 7 tasi 409**,
+`stock_movements` da aynan 1 yozuv. 3 marta qayta tasdiqlangan.
+Xuddi shu qulf `receive` va `cancel` bir vaqtda kelganda ham ishlaydi (yangi test bilan).
+
+Bu real do'konda "ombor hisobi chiqmayapti" turidagi eng yoqimsiz xatolardan biri edi —
+tovar yo'qdan paydo bo'lardi.
+
+### Nachalnikning ikki ochiq qaror bo'yicha hukmi (men qabul qildim)
+1. `supplier_payments` fakturaga bog'lanmagani — **to'g'ri**: ACCEPTANCE RET-05 sxemasi
+   aynan shunday yozilgan (mijoz FIFO sidan ataylab farqli), FIFO deterministik va har
+   fakturaning `paid_amount`/`status` i orqali tarix ko'rinadi. Akt sverka matematikasi
+   to'g'ri ekani tasdiqlandi (from/to bilan ham).
+2. `TransferStatus.YOLDA` ishlatilmasligi — **to'g'ri**: yuborishda CHIQIM darhol yoziladi,
+   demak tovar allaqachon "yo'lda"; alohida bosqich ortiqcha. Qaror endi migratsiya va
+   sxema faylida ham izohlandi (ilgari faqat servisda edi).
+3. Ta'minotchiga ortiqcha to'lov → 409 **bermaydi**, qarz manfiy bo'ladi (oldindan to'lov) —
+   RET-05 da RET-04 dagidek taqiq yo'q, qabul qilinadigan dizayn, test bilan muhrlangan.
+
+### O'lchov: N+1 yo'q
+`GET /suppliers?limit=50` — 27 ta ta'minotchi bilan **25ms**, jami **4 ta** SQL so'rov
+(ro'yxat + hisob + 2 agregat). Qarz hisob-kitobi to'g'ri batch qilingan.
+
+Testlar: backend e2e **201 → 208** (17 fayl), 2 marta yashil; frontend 117 o'zgarmagan.
+
+### D1 nachalnigiga o'tkazilgan 2 band
+1. **Yiqilgan unit test:** `orders.service.spec.ts` → `PaymentType is not defined`
+   (D1 doirasidagi fayl, D2 tegmadi).
+2. **DAT-02 ↔ RET-05 kelishmovchiligi:** faktura tasdiqlanganda `products.purchase_price`
+   **yangilanmaydi**, DAT-02 esa COGS ni aynan shu maydondan muhrlaydi → zavod narxi oshsa
+   keyingi sotuvlar tannarxi eski qoladi va foyda hisoboti haqiqatni ko'rsatmaydi.
+   Men tavsiya qilgan yechim: **o'rtacha og'irlikli tannarx** (bir xil sementning turli
+   partiyalari aralashib ketadi), tannarx o'zgarishi audit jurnaliga tushishi shart.
+
+
+## D1 nachalnik ko'rigi (2026-11-14, 03:05) — 3 TA POYGA HOLATI TOPILDI VA TUZATILDI
+
+Hammasi **haqiqiy o'lchov** bilan tasdiqlangan (tuzatishdan oldin/keyin):
+
+**🔴 1. Qarz limiti ishlamasdi.** `create()` mijozni qulfsiz o'qirdi. Sinov: limit 100 000,
+10 parallel nasiya sotuv × 30 000 → **tuzatishdan oldin 10/10 o'tdi, qarz 300 000**
+(limitning 3 barobari). Tuzatishdan keyin: **3/10 o'tdi, qarz 90 000** (limit ichida).
+Ya'ni RET-03 ning butun maqsadi — nazoratsiz qarzni to'xtatish — amalda ishlamayotgan edi.
+
+**🔴 2. Bekor qilish idempotent emasdi.** Bitta sotuvni 5 parallel bekor qilish:
+tuzatishdan oldin hammasi o'tib **qoldiq 99 → 104** (5 marta qaytdi) va **5 ta
+`QAYTARISH` yozuvi** (ya'ni kassadan 5 marta pul qaytarilgan ko'rinardi). Keyin: 1/5 o'tdi,
+qoldiq to'g'ri, 1 yozuv.
+
+**🔴 3. To'lov qo'shishda poyga.** `POST /orders/:id/payments` qulfsiz edi — 5 parallel
+to'lov `paid_amount` ni buyurtma summasidan oshirib yuborishi mumkin edi. Tuzatildi.
+(RET-04 FIFO esa allaqachon to'g'ri qulflangan ekan — probe bilan tasdiqlandi.)
+
+**🟡 4. Birlik nomi noto'g'ri ko'rsatilishi.** Dropdownda bazaviy birlik nomi eski
+`unit` maydonidan olinardi — kassir "dona" deb o'qib aslida "tonna" tanlashi mumkin edi.
+Tuzatildi.
+
+**🟡 5. "To'lov qabul qilish" tugmasi rol tekshiruvisiz ko'rinardi** (`CustomersPage.tsx`) —
+yetishmayotgan `CustomersPage.test.tsx` yozilayotganda topildi. `canSell()` qo'shildi.
+
+### DAT-02 ↔ RET-05 kelishmovchiligi — BAJARILDI
+`ProductsService.applyIncomingSupply()` — faktura kelganda mahsulot tannarxi
+**o'rtacha og'irlikli** usulda qayta hisoblanadi
+(`(qoldiq×eski + kelgan×yangi)/(qoldiq+kelgan)`), mahsulot qatori qulflanadi, va o'zgarish
+**alohida audit yozuvi** bilan qayd etiladi (`PURCHASE_PRICE_UPDATED`, eski→yangi).
+Endi zavod narxi oshsa keyingi sotuvlar COGS i haqiqatni ko'rsatadi.
+
+**Yo'l-yo'lakay topilgan jiddiy nuqson:** audit `action` qiymati `VARCHAR(30)` dan oshib
+ketgani uchun yozuv **jimgina yo'qolardi** (`record()` xatoni yutadi). Nomi qisqartirildi,
+lekin **tizimli xavf qoldi** → D3 ga topshirildi.
+
+Testlar: backend unit **135 → 138**, e2e **201 → 213**, frontend **114 → 125** (20 fayl).
+
+### "Nuqson emas" deb asoslanganlar (men qabul qildim)
+Tannarxdan past qo'lda narx — ACCEPTANCE taqiqlamaydi (ataylab chegirma bo'lishi mumkin);
+`due_date` vaqt mintaqasi — O'zbekistonda DST yo'q (doimiy UTC+5), matematik invariant;
+`prices` orqali tannarx sizishi — yo'q (`product_prices` sotuv narxi, tannarxga aloqasi yo'q);
+ULGURJI→CHAKANA fallback jim bo'lishi — ACCEPTANCE aniq ruxsat beradi.
+
+
+## D3 bajarildi (2026-11-14, 13:00)
+**Yetkazishga tayinlash** (`18-delivery-assignment.sql`, ikkala bazaga qo'llangan):
+`orders` ga `delivery_user_id`, `delivery_status` (TAYINLANMAGAN/TAYINLANDI/YETKAZILDI),
+tayinlangan va yakunlangan vaqt. Yangi endpointlar: `GET /orders/delivery-candidates`
+(ADMIN/MENEJER), `PATCH /orders/:id/delivery` (ADMIN/MENEJER), `PATCH /orders/:id/delivery/complete`
+(ADMIN/MENEJER/OMBORCHI — omborchi **faqat o'ziga** tayinlanganini). Ikkisi ham
+`pessimistic_write` qulfi bilan (D1 ko'rigidagi naqsh) va audit jurnaliga tushadi.
+
+**PII istisnosining aniq chegarasi** (umumiy qoida bo'shashtirilmadi — yangi, tor funksiya
+`canSeeCustomerContactForDelivery` qo'shildi, `canSeeCustomerContact` o'zgarmadi):
+omborchi mijoz telefoni/manzilini ko'radi **faqat** (1) bitta buyurtma tafsilotida
+(`GET /orders/:id`, ro'yxatda hech qachon) **va** (2) buyurtma unga tayinlangan bo'lsa
+**va** (3) yetkazish hali yakunlanmagan bo'lsa. Yetkazilgandan keyin yana yashiriladi.
+23 ta yangi e2e test shu matritsani qamrab oladi.
+
+**Audit jurnalining jim yo'qolishi yopildi:** `record()` endi yozishdan oldin uzunlik
+cheklovi bor barcha maydonlarni (`action`, `entity`, `path`, `ip_address` va h.k.) tekshirib,
+oshganini **xavfsiz qisqartiradi va `logger.warn` chiqaradi** — yozuv baribir saqlanadi.
+Saqlashdagi boshqa xato ham endi `logger.error` bilan aniq chiqadi (asosiy amal buzilmaydi).
+Mavjud barcha `action` qiymatlari grep bilan tekshirildi — hammasi chegaraga sig'adi.
+5 ta yangi unit test.
+
+Yo'l-yo'lakay topilgan nuqson: `GET /orders/delivery-candidates` marshruti `@Get(':id')`
+dan **keyin** turgani uchun `:id` sifatida yutilib 400 berardi — tartib tuzatildi.
+
+Testlar: backend unit 138 → **157** (19 fayl), e2e 213 → **246** (18 fayl),
+frontend 125 → **132** (20 fayl). `binokor_db` qator soni o'zgarmagan.
+
+**Qayd:** frontend `tsc`/`build` hozir **E2 agentining tugallanmagan ishi** tufayli qizil
+(`ProductsPage.tsx` da hali `domain.ts` ga qo'shilmagan MXIK/QQS maydonlari) — D3 ga aloqasi
+yo'q, E2 tugagach tuzaladi.
+
+**Ko'rikka qoldirilgan kichik band:** yetkazuvchi tayinlashda xodimning `is_active` holati
+tekshirilmaydi (faqat roli) — bloklangan xodimga buyurtma tayinlanishi mumkin.
+
+
+## E2 bajarildi (2026-11-14, 13:30)
+**POS-04 (MXIK/QQS):** `products.mxik_code`, `package_code`, `vat_percent`,
+`price_includes_vat`; `order_items.vat_percent/vat_amount`, `orders.vat_total`.
+QQS standart **narx ichidan** ajratiladi (O'zbekiston chakana amaliyoti — yorliqdagi narx
+QQS bilan), mahsulot `price_includes_vat=false` qo'ysa ustidan qo'shiladi. Stavka
+qattiq kodlanmagan: `TAX_DEFAULT_VAT_PERCENT` (.env) dan, mahsulot override qiladi.
+QQS summasi sotuvda **muhrlanadi** (DAT-02 COGS naqshi bilan bir xil) — stavka keyin
+o'zgarsa eski sotuv o'zgarmaydi. MXIK 17 raqamli validatsiya. Hisobotda QQS yig'indisi.
+
+**POS-05 (onlayn-NKM):** yangi `modules/fiscal/` — `FiscalAdapter` interfeysi,
+`NullFiscalAdapter` (kalit yo'q → doim `SOZLANMAGAN`, **hech qachon** soxta
+"muvaffaqiyatli" bermaydi), `RealFiscalAdapter` (faqat kalit+URL ikkisi bo'lganda).
+`FISCAL_ENFORCEMENT`: `OFF`/`WARN`/`BLOCK` — `BLOCK` da kalitsiz `POST /orders` 503
+qaytaradi **tranzaksiyadan oldin** (hech narsa yozilmaydi). `fiscal_receipts` jadvali,
+`GET /fiscal/orders/:id`, `POST /fiscal/orders/:id/retry` (ADMIN/MENEJER/SOTUVCHI).
+Barcha fiskal amallar audit jurnaliga tushadi.
+
+Migratsiyalar `19-pos-tax.sql`, `20-fiscal.sql` — ikkala bazaga qo'llandi.
+O'lchov (manager, 2026-11-14 13:35): backend `tsc` 0, unit **157** (19 fayl),
+e2e **246** (18 fayl); frontend `tsc` 0, **140** (22 fayl), ikkala build ✅.
+
+### E2 ning 4 ochiq bandi → E1 ga topshirildi
+1. Fiskal **fon-job qayta urinishi** va offlayn oyna (hozir faqat ichki 3 urinish + qo'lda retry).
+2. `ProductDetailPage` da MXIK/QQS ko'rsatilmaydi.
+3. `ProductsPage` jadvalida "MXIK to'ldirilmagan" belgisi yo'q.
+4. `FiscalStatusBadge`/`fiscal.api.ts` yozilgan, lekin **hech qayerda render qilinmaydi**.
+
+
+## Frontend/UI-UX soha mutaxassisi auditi (2026-11-14, 18:00)
+Jonli tizimda (backend `binokor_test`, frontend **mocksiz** real rejimda), 1440×1024,
+768×1024 va 375×812 o'lchamlarida, **4 rol bilan alohida kirib** o'tkazildi.
+
+### 🔴 3 ta jiddiy topilma (hammasi UX-FIX ga topshirildi)
+1. **`/customers` — ruxsatsiz CRUD tugmalari ko'rinadi.** "+ Yangi mijoz", "Tahrirlash",
+   "O'chirish" **shartsiz** render qilinadi. OMBORCHI bosadi → modalni to'ldiradi →
+   "Saqlash" → faqat shundan keyin 403 oladi. Ya'ni B3 bo'limi `customers` teshigini
+   **faqat backendda** yopgan, frontend hech qachon moslashtirilmagan. SEC-05 bandida
+   tasvirlangan muammoning aynan o'zi, boshqa sahifada.
+2. **`/orders` — moliyaviy KPI kartalari OMBORCHI ga to'liq ko'rinadi.** "Jami sotuv
+   1 960 546 950 so'm · To'langan · To'lanmagan · O'rtacha chek" — ADMIN ko'rgan raqamlar
+   bilan **aynan bir xil**. Boshqaruv panelida bu xato ikki marta tuzatilgan (B1, keyin C),
+   lekin bu sahifaga tarqatilmagan.
+3. **Backend: `unpaid_amount` SOTUVCHI uchun niqoblanmagan.** `monthly_sales` to'g'ri
+   `o.user_id` bo'yicha chegaralangan, lekin `sumUnpaid()` filtrsiz — SOTUVCHI tarmoq
+   panelidan butun do'kon qarzini o'qiy oladi. Bitta funksiya ichida himoya darajasi
+   nomuvofiq.
+
+### 🟡 2 ta o'rtacha
+4. `/users` — "Jami 64 ta foydalanuvchi · **10 tasi faol**" — faol soni faqat joriy
+   sahifadan hisoblanadi, aslida 63/64 faol. ADMIN ni chalg'itadi.
+5. Ombor harakatlarida "Miqdor" ustuni uzun birlik nomi bilan qo'shni ustunga bosib
+   chiqadi (`scrollWidth=113px` vs `td=91px`, DOM bilan tasdiqlangan).
+
+### ✅ Tasdiqlanganlar
+- **SEC-05 jadvalining 9 qatori UI darajasida to'g'ri** — omborchida tannarx, "Narxlar"
+  bloki, "Yangi sotuv", status/bekor qilish, to'lov tugmalari, moliyaviy kartalar va
+  sidebar havolalari ko'rinmaydi; to'g'ridan-to'g'ri URL ham bloklanadi.
+- **Barqaror 18 sahifada konsolda kutilmagan JS xatosi va muvaffaqiyatsiz tarmoq so'rovi
+  YO'Q.** Ko'rilgan 401/403/429 lar — ataylab qilingan tekshiruvlarning kutilgan natijasi.
+- `binokor_db` audit boshida va oxirida aynan bir xil (48/18/109); barcha portlar
+  to'xtatildi.
+
+### Figma mosligi
+Login sahifasida maketdagi "Demo hisob bilan kirish" tugmasi va demo hisoblar jadvali
+amalda yo'q — auditor bu **production uchun to'g'riroq** deb baholadi (demo parollar UI da
+ko'rinmasligi), shuning uchun tuzatish talab qilinmaydi. Boshqaruv paneli va kassa
+sahifasi maketga mos. 12 freymning piksel darajasidagi to'liq taqqoslashga vaqt yetmadi.
+
+### Kuzatuvlar (bug emas)
+- POS-02 (`@media print` CSS butunlay yo'q — "Chop etish" xom `window.print()`) va POS-03
+  (kassa smenasi UI si hali yo'q) — **E1 ishi davom etmoqda**, bug sifatida yozilmadi.
+- Dark mode yo'q — hujjatlarda talab qilinmagan.
+- `binokor_test` bazasi e2e fixture'lari bilan "iflos" (60 mahsulotdan ~57 tasi test
+  yozuvi) — auditor haqiqiy layout buglarini shov-shuvli test ma'lumotidan ajratib bergan.
+
+
+## UX-FIX bajarildi (2026-11-14, 18:30)
+1. **`/customers` tugmalari:** `canEditCustomer = canSell(user)` (ADMIN/MENEJER/SOTUVCHI) va
+   `canDeleteCustomer = isManager(user)` (ADMIN/MENEJER) — backend matritsasiga aynan mos.
+   OMBORCHI da uchalasi ham ko'rinmaydi, SOTUVCHI da "O'chirish" yo'q. 15 test.
+2. **`/orders` moliyaviy KPI:** faqat ADMIN/MENEJER ko'radi; kerak bo'lmagan rol uchun
+   `GET /orders?limit=200` "summary" so'rovi **umuman yuborilmaydi** (sahifa tezroq yuklanadi).
+   **SOTUVCHI uchun ham yashirildi** — bu sahifada "faqat o'z sotuvim" ko'rinishi yo'q,
+   shuning uchun ko'rsatish butun do'kon aylanmasini oshkor qilardi. Yangi `OrdersPage.test.tsx`.
+3. **Backend `unpaid_amount`:** `sumUnpaid(ownerId?)` — `monthly_sales` bilan **bir xil**
+   `o.user_id = :ownerId` naqshi. SOTUVCHI endi faqat **o'z sotuvlari** qarzini ko'radi.
+   E2e test ADMIN va SOTUVCHI dashboardlarini solishtirib tasdiqlaydi.
+4. **`/users` "N tasi faol":** global sondan olinadi (kutayotgan hisoblar naqshi bilan) —
+   ilgari faqat joriy sahifadan hisoblanardi. 11 test.
+5. **`.table__num`** ga `overflow:hidden; text-overflow:ellipsis` — ustun to'qnashuvi yopildi.
+6. (bonus) `/suppliers` da ta'minotchi nomi endi havola — mahsulotlar sahifasi bilan izchil.
+
+O'lchov: backend `tsc` toza, unit **165**, e2e **265** (`binokor_test`), build ✅;
+frontend `tsc` toza, **172** test, build ✅. `04-database/sql/**` ga tegilmadi.
+
+**E1 ga o'tkazilgan:** `features/cash-shifts/CashShiftPage.test.tsx` da **flaky test** bor
+(to'liq svita ikki progonda har safar boshqa test qulagan — timing/race). BRIEF bo'yicha
+flaky test qoldirish ham, `skip` qilish ham mumkin emas — E1 ga tuzatish va to'liq svitani
+2 marta ketma-ket yashil qilib ko'rsatish buyurildi.
+
+
+## E1 bajarildi (2026-11-14, 19:00) — 25 ta vazifa ID sining HAMMASI kodda
+**POS-01:** `products.barcode` (qisman UNIQUE), `GET /products/barcode/:code`
+(`warehouse_stock` bilan), skaner aniqlash sof funksiyada (8+ raqam, <50ms oraliq),
+kassa sahifasida avtomatik savatga qo'shish. Hotkey'lar: **F2** qidiruv, **F4** to'lov
+summasi, **Enter** sotuvni yakunlash, **Esc** yopish/tozalash — ko'rinadigan yordam qatori bilan.
+**POS-02:** `ReceiptPrint.tsx` — ekranda hech qachon ko'rinmaydi, faqat chop etishda.
+58mm va 80mm. QQS summasi, chegirma, to'lovlar, qarz qoldig'i. Fiskal bo'lsa hujjat
+raqami, bo'lmasa aniq **"FISKAL CHEK EMAS — norasmiy nusxa"** (soxta QR yo'q).
+**POS-03:** `cash_shifts` — bir ombor uchun bitta ochiq smena (qisman UNIQUE → 409).
+X-hisobot (yopmasdan), Z-hisobot (yopish + `difference`), ADMIN uchun majburan yopish.
+`expected_cash = starting_cash + ΣnaqdTOLOV − ΣnaqdQAYTARISH`. SOTUVCHI faqat **o'zi**
+ochgan smenani yopadi. `CASH_SHIFT_REQUIRED` (standart `false`) — yoqilsa faqat **naqd**
+to'lovli sotuv uchun ochiq smena majburiy.
+**E2 ning 4 ochiq bandi:** `npm run fiscal:retry` fon-job (cron uchun, yangi kutubxonasiz)
+— chegaradan oshsa yangi `URINISH_TUGADI` holati (`XATOLIK` dan ataylab ajratilgan);
+`GET /fiscal/offline-warnings` (ADMIN/MENEJER) — **48 soatlik** offlayn oynadan oshgan
+fiskallanmagan sotuvlar; `ProductDetailPage` da MXIK/QQS; `ProductsPage` da "MXIK
+to'ldirilmagan" ogohlantirish belgisi; buyurtma tafsilotida fiskal holat kartasi +
+"Qayta urinish" tugmasi.
+
+**Flaky test tuzatildi** — sababi haqiqiy poyga edi: ombor ro'yxati yuklanmasdan oldingi
+oraliq renderda "Ochiq smena yo'q" ko'rsatilardi va tugma jim qaytardi. Yuklanish holati
+tuzatildi, mocklar har testda to'liq tozalanadi. Tasdiq: to'liq svita **14 marta ketma-ket**
+yashil.
+
+### Manager yakuniy o'lchovi (2026-11-14, 19:05)
+| Tekshiruv | Natija |
+|---|---|
+| backend `tsc` | 0 xato |
+| backend unit | 20 fayl / **165 test** |
+| backend e2e (`binokor_test`) | 21 fayl / **265 test** |
+| frontend `tsc` | 0 xato |
+| frontend testlar | 25 fayl / **177 test** |
+| ikkala build | ✅ |
+| migratsiyalar | 23 ta |
+| `binokor_db` | 48/18/109 — o'zgarmagan |
+
+
+## D va E soha mutaxassisi qabul auditi (2026-11-14, 22:15)
+**RET-01..08 va POS-01..05 — hammasi "BAJARILGAN"** deb tasdiqlandi, `fayl:qator` dalillari
+bilan. Nachalnik ko'riklari topgan uchta poyga holati (qarz limiti, bekor qilish
+idempotentligi, ko'chirish ikkilanishi) ham tasdiqlandi.
+
+Xulosa: **D "shartli tayyor"**, **E "shartli tayyor, ishga tushirishdan oldin 3 shart"**.
+
+### Men tuzatishga qabul qilgan 4 band (DE-FIX)
+1. **Chekda qonuniy rekvizitlar yo'q** (yuqori xavf real fiskal rejimda): do'konning
+   **STIR/INN**, **kassa/fiskal modul raqami** chekda umuman yo'q; qator darajasida QQS
+   **stavkasi** ko'rsatilmaydi (faqat umumiy summa); mahsulot MXIK/shtrix-kodi chekda yo'q.
+2. **B2B/ulgurji QQS siz narx mexanizmi yo'q** (o'rta xavf): `price_includes_vat` faqat
+   **mahsulot** darajasida, mijoz turiga bog'lanmagan. Yuridik mijozga hisob-faktura
+   chiqarilganda noto'g'ri QQS rejimi qo'llanishi xavfi.
+3. **Kassir qo'lda narx o'zgartirishi item darajasida audit izini qoldirmaydi** — order
+   darajasida topish mumkin, lekin "standart narx X edi, kassir Y kiritdi" degan aniq
+   yozuv yo'q. Real do'konda kassir tez-tez "tanishga chegirma" qiladi.
+4. **Qarz limitini bir martalik "override" qilish yo'li yo'q** — faqat `debt_limit` ni
+   butunlay oshirish mumkin, bu esa **doimiy** o'zgaradi (xo'jayin qaytarishni unutsa
+   limit doimiy oshib qoladi).
+
+### Hal qilinmaydigan / hujjatga o'tadigan xavflar
+- **Real fiskal operator integratsiyasi sinalmagan** — shartnoma va kalit talab qiladi,
+  kod darajasida hal bo'lmaydi (BRIEF 6-qoidasi bo'yicha allaqachon to'g'ri: soxta
+  "muvaffaqiyatli" javob yo'q). Ishga tushirish sharti sifatida hujjatlashtiriladi.
+- **Fon-job cron sozlanmagan** — `npm run fiscal:retry` tayyor, lekin serverda
+  `/etc/cron.d/...` sozlanishi shart. Hujjatga: chiqarish checklistiga kiritiladi.
+- **MXIK ni 8000 SKU uchun qo'lda kiritish** — rasmiy `tasnif.soliq.uz` API si
+  hujjatlashtirilgan holda mavjud emas (`docs/tahlil/03` da tasdiqlangan). Hujjatga.
+- **ESF (elektron hisob-faktura)** umuman yo'q — ACCEPTANCE doirasidan tashqarida. Hujjatga.
+- **Miqdorga qarab chegirma** (10 qopdan ko'p → boshqa narx), **haydovchi moliyaviy
+  javobgarligi**, **qum/shag'al zichligi partiya bo'yicha** — ACCEPTANCE talab qilmaydi,
+  kelgusi bosqich (backlog) sifatida hujjatlashtiriladi.
+
+### Mutaxassis "to'g'ri qaror" deb baholaganlar
+- `CASH_SHIFT_REQUIRED=false` standart — kichik do'konlar smena intizomiga hali
+  o'tmagani uchun bosqichma-bosqich yondashuv to'g'ri.
+- Shtrix-kod **ixtiyoriy** + qidiruv bilan gibrid — qurilish mollarida ko'p tovarda
+  shtrix-kod yo'qligini hisobga olgan to'g'ri yechim; F2/F4/Enter/Esc yetarli.
+- "FISKAL CHEK EMAS — norasmiy nusxa" matni — **huquqiy jihatdan to'g'ri va ehtiyotkor**.
+- Yetkazilgandan keyin manzilni yana yashirish — xavfsizlik ustunligi to'g'ri tanlangan
+  (ADMIN/MENEJER baribir ko'radi, operatsion muammo yo'q).
+
+
+## E nachalnik ko'rigi (2026-11-14, 22:50) — 4 TA NUQSON TOPILDI VA TUZATILDI
+
+**🔴 1. Kassa smenasini yopishda "lost update" poygasi.** `close()`/`forceClose()` qulfsiz
+edi — ikki parallel yopish so'rovi ikkisi ham `OCHIQ` ni ko'rib, ikkisi ham 200 qaytarib,
+biri ikkinchisining `actual_cash`/`difference` ini **ezib yuborishi** mumkin edi (409 ham
+chiqmasdan). Tuzatildi (`pessimistic_write`). O'lchov: 8 parallel yopish → **aynan 1 tasi
+200, 7 tasi 409**.
+
+**🔴 2. `GET /cash-shifts` tarix filtri umuman ishlamagan.** Kontroller `@Query()` ni DTO
+bilan birga alohida parametrlar bilan ishlatgani uchun global validatsiya **400** qaytarardi
+— ya'ni smena tarixi filtri **hech qachon ishlamagan** (testi ham yo'q edi). Yangi DTO
+bilan loyihaning qolgan ro'yxat endpointlari naqshiga keltirildi va test bilan qoplandi.
+
+**🔴 3. Chegirma berilganda QQS oshirib ko'rsatilardi — soliq xatosi.** Mijoz chegirmalangan
+summani to'laydi, lekin `orders.vat_total` chegirmasiz yig'indidan olinardi. Masalan 10%
+chegirmada mijoz 201 600 to'lasa, chekda/soliq hisobotida QQS **24 000** ko'rinardi, aslida
+**21 600** bo'lishi kerak. Endi QQS chegirma nisbatiga proratsiya qilinadi; chegirma
+yo'qligida natija eski bilan aynan bir xil (regress yo'q).
+
+**🔴 4. Fiskal fon-jobining ikki nusxasi dublikat yuborishi mumkin edi.** Cron ustma-ust
+ishga tushsa, bir sotuv ikki marta yuborilardi. Endi har bir sotuv alohida tranzaksiyada
+`FOR UPDATE SKIP LOCKED` bilan band qilinadi. O'lchov: 2 haqiqiy parallel progon →
+`retry_count=1` (2 emas), audit yozuvi 1 ta.
+
+### Tasdiqlangan muhim nuqtalar
+- **`GET /products/barcode/:code` tannarxni oshkor qilmaydi** — bir xil `canSeePurchasePrice`
+  qoidasi qo'llanadi (SEC-02 aylanib o'tilmaydi). Lekin bu yo'l uchun **test yo'q edi** —
+  qo'shildi (4 rol bo'yicha).
+- Chekda tannarx/foyda/marja va mijoz PII yo'q.
+- Kassa matematikasi: faqat **naqd** hisoblanadi; oyna `payment.paid_at` bo'yicha (smena
+  ochilishidan oldin yaratilgan, lekin keyin to'langan sotuv to'g'ri smenaga tushadi);
+  **Z-hisobot yopilgandan keyin o'zgarmaydi** (saqlangan qiymatlardan o'qiladi) — regress
+  testi bilan muhrlandi.
+- 10 parallel smena ochish → aynan 1 tasi 201, 9 tasi 409.
+- QQS yaxlitlashi: 3 xil stavka (12/6/0%) + kasrli miqdor bitta sotuvda — qatorlar
+  yig'indisi `vat_total` ga tiyin darajasida mos.
+- Frontend svitasi **3 marta ketma-ket 177/177** — flaky yo'q.
+
+O'lchov: backend unit **165**, e2e **265 → 272** (2 progon barqaror), build ✅;
+frontend 177, build ✅; `binokor_db` 48/18/109 o'zgarmagan.
+
+
+## DE-FIX bajarildi (2026-11-15, 00:20)
+1. **Chek rekvizitlari:** `.env` dan `SHOP_LEGAL_NAME`, `SHOP_INN`, `SHOP_ADDRESS`,
+   `SHOP_PHONE`, `FISCAL_MODULE_NUMBER`; yangi `GET /config/receipt`. Chekda endi STIR/INN,
+   manzil, telefon, kassa/fiskal modul raqami (sozlanmaganda **"—"/"sozlanmagan"**, soxta
+   qiymat yo'q), **qator darajasida QQS stavkasi**, MXIK va shtrix-kod. Tannarx/foyda/marja
+   va mijoz PII yo'qligi regress testi bilan muhrlandi.
+2. **B2B QQS:** yangi `resolvePriceIncludesVat(customerPriceType, productIncludesVat)` —
+   **mijoz toifasi mahsulot sozlamasidan ustun** (ULGURJI → QQS narx **ustidan**;
+   CHAKANA/USTA → mahsulot sozlamasi, regress yo'q). Qaror kodda izohlangan: bir xil
+   mahsulot ham chakanaga, ham ulgurjiga sotiladi, har safar qo'lda almashtirish amaliy emas.
+   Chegirma QQS proratsiyasi va snapshot naqshi buzilmagan.
+3. **Narx override audit izi:** `order_items.list_price` (migratsiya `24-...sql`,
+   **ikkala bazaga** qo'llandi — `binokor_db` da 212 qator backfill, ma'lumot o'zgarmadi).
+   Standart narx doim saqlanadi; kassir boshqa narx kiritsa bitta `PRICE_OVERRIDE` audit
+   yozuvi (barcha o'zgargan qatorlar bilan). Buyurtma tafsilotida standart narx chizilgan
+   holda + "chegirma" belgisi — **faqat ADMIN/MENEJER uchun**.
+4. **Qarz limiti bir martalik override:** `POST /orders` ga `allow_over_limit`, faqat
+   ADMIN/MENEJER uchun ishlaydi; mijozning `debt_limit` i **o'zgarmaydi**;
+   `DEBT_LIMIT_OVERRIDE` audit yozuvi (kim ruxsat berdi, mijoz, limit, qarz). SOTUVCHI
+   bayroqni yuborsa — **jim e'tiborsiz** qoldiriladi (403 emas: ruxsat qoidasi haqida
+   ma'lumot oshkor qilinmaydi, natija oddiy 409 dan farq qilmaydi). Frontendda ADMIN/MENEJER
+   uchun tasdiqlash modali.
+
+O'lchov: backend unit **165 → 175**, e2e **272 → 278**, frontend **177 → 184**;
+`tsc` ×2 toza, buildlar ✅.
+
+### DE-FIX qayd etgan ochiq bandlar
+1. `NewOrderPage.test.tsx` da override tasdiqlash modali uchun test yo'q (backend to'liq
+   test qilingan) → SXEMA agentiga ikkinchi darajali vazifa sifatida berildi.
+2. **`01-schema.sql` da 21-23 migratsiyalar aks etmagan** — toza o'rnatishda shtrix-kod,
+   kassa smenasi va fiskal-retry ustunlari/jadvallari **yaratilmaydi** → SXEMA agentiga
+   asosiy vazifa sifatida berildi (toza o'rnatish sinovi bilan).
+3. MSW mock `/orders` POST da qarz limiti mantig'ini takrorlamaydi (avvaldan shunday,
+   faqat dev/demo rejimi) — kengaytirilmadi.
+
+
+## SXEMA bajarildi (2026-11-15, 01:10) — TOZA O'RNATISH BUZUQ EDI
+**🔴 Eng muhim topilma:** `01-schema.sql` faylining boshidagi
+`SELECT pg_catalog.set_config('search_path', '', false);` qatori sababli faylni
+hujjatlashtirilgan retsept bilan (`psql -f`) qo'llash **215 ta xato bilan butunlay
+ishlamagan** (obyektlar `public.` bilan prefikslanmagan). Ya'ni yangi serverda noldan
+o'rnatish **umuman mumkin emas edi**. `SET search_path = public;` ga almashtirildi.
+(Bu muammo `BASELINE.md` da qayd etilgan, lekin shu vaqtgacha tuzatilmagan edi.)
+
+**🔴 Ikkinchi topilma:** 21-barcode, 22-cash-shifts, 23-fiscal-retry migratsiyalari
+sxemada aks etmagan — toza o'rnatishda shtrix-kod, kassa smenasi va fiskal qayta urinish
+ustunlari/jadvallari yaratilmasdi. Uchalasi migratsiya fayllari bilan so'zma-so'z bir xil
+mazmunda, to'g'ri xronologik joyga qo'shildi. 24 migratsiyaning qolgani tekshirildi — bor.
+
+**Toza o'rnatish amalda tasdiqlandi:** yangi `binokor_sxema_sinov` bazasiga faqat
+`01/02/03-sql` qo'llanildi → **0 xato**; jadval soni **23 = 23**, FK soni **41 = 41**,
+ustunlar ro'yxati `binokor_test` bilan **aynan bir xil** (diff bo'sh), 7 ko'rinish yaratildi.
+Backend e2e shu yangi bazada **278/278** o'tdi. Sinovdan keyin vaqtinchalik baza o'chirildi.
+Barcha 23 entity qator-ustun darajasida sxema bilan solishtirildi — nomuvofiqlik yo'q.
+
+Shuningdek DE-FIX qoldirgan test yozildi: `NewOrderPage.test.tsx` — ADMIN uchun limit
+override modali chiqishi va so'rov `allow_over_limit:true` bilan qayta yuborilishi;
+SOTUVCHI uchun modal **chiqmasligi**. Frontend **184 → 186**.
+
+`binokor_db` 48/18/109 — o'zgarmagan.
+
+### Qayd etilgan 2 band
+1. **🔴 `test/fiscal-retry.e2e-spec.ts` da flaky test** — parallel qulf sinovi ba'zan
+   yiqiladi (ikkala bazada ham kuzatilgan, sxemaga aloqasi yo'q). BRIEF bo'yicha flaky
+   qoldirilmaydi → **FLAKY vazifasi** sifatida navbatga qo'yildi (tester tugagach).
+2. `01-schema.sql` boshidagi izohda "Jadvallar (12 ta)" deb yozilgan, hozir **23 jadval** —
+   hujjat nomuvofiqligi → hujjatlashtiruvchi agentga.
+
+
+## Yakuniy jonli tester — D va E (2026-11-15, 02:00)
+**13/15 band to'liq tasdiqlandi**, o'lchangan dalillar bilan: 0.5 tonna sotuvda qoldiq
+aynan 100→90 qop; 3 narx darajasi; limit override oqimi (ADMIN 201 + limit o'zgarmaydi,
+SOTUVCHI 409); FIFO (2 to'liq + 1 qisman, 3 to'lov yozuvi); faktura kelganda tannarx
+**1000→1500** o'rtacha og'irlikli; ko'chirishda **5 parallel qabul → aynan 1 tasi**;
+bekor qilishda **5 parallel → aynan 1 ta QAYTARISH**; yetkazish PII matritsasi to'liq;
+shtrix-kod orqali tannarx sizmaydi; **POS-04 5/5** (ULGURJI da QQS ustidan, chegirmada
+proratsiya, stavka o'zgarganda snapshot saqlanadi); narx override audit izi; kassa
+smenasida kutilgan naqd faqat naqddan, **10 parallel ochish → aynan 1 tasi**, yopilgandan
+keyin raqamlar o'zgarmaydi; `BLOCK` da **503 va bazaga hech narsa yozilmaydi** (385→385).
+
+`integratsiya-test.py` **14 → 29 bo'lim** (805 qator); yangi 15-28 bo'limlar **90/90 yashil**.
+
+### 🔴 Tester topgan 5 nuqson (YAKUNIY-FIX ga topshirildi)
+1. **`v_stock_consistency` musbat korreksiyani bilmaydi** — RET-07 qo'shilganda ko'rinish
+   yangilanmagan. `is_increase=true` bilan +10 korreksiyada `farq` ustuni **20** ko'rsatadi
+   (kutilgani 0). Real do'konda ADMIN **yolg'on "qoldiq jurnalga mos emas"** signali oladi.
+2. **`npm run fiscal:retry` va `npm run audit:prune` IKKISI HAM darhol qulaydi** —
+   standalone skriptlarning `entities` ro'yxati eskirgan (`Supply`, `CashShift` va h.k. yo'q,
+   lekin `Supplier` ularga bog'langan). Ya'ni POS-05 ning **fon-jobi** va SYS-02 ning
+   **3 yillik tozalashi** ishlab chiqarishda **ishga tushmaydi** — "bajarildi" deb
+   hisoblangan ikki funksiya amalda ishlamayapti. Drift qaytmasligi uchun yagona
+   `ALL_ENTITIES` massivi talab qildim.
+3. **`test/fiscal-retry.e2e-spec.ts` flaky** (SXEMA agenti ham kuzatgan).
+4. **7 ta yangi tashqi kalitda indeks yo'q** — loyihada "indekssiz FK bo'lmasligi" avvaldan
+   belgilangan invariant edi, yangi jadvallarda davom etmagan.
+5. **`binokor_test` iflos** (289+ test mahsuloti) → integratsiya skriptining eski
+   bandlaridagi qattiq kodlangan sonlar mos kelmaydi (164/172 ning asosiy sababi).
+   Toza qayta qurish + dinamik tekshiruvlarga o'tkazish topshirildi.
+
+`binokor_db` 48/18/109 — o'zgarmagan; portlar to'xtatilgan.
+
+
+## Hujjatlashtirish bajarildi (2026-11-15, 14:30)
+**Yangi fayllar:** `docs/NUQSONLAR-REGISTRI.md` (325 qator — ko'riklar topgan barcha real
+nuqsonlar: 6 maxfiylik teshigi, 6 poyga holati, 2 moliyaviy/soliq xatosi, 4 infratuzilma
+nuqsoni, 7 kichik nuqson), `docs/ISHGA-TUSHIRISH.md` (188 qator — production checklist),
+`docs/KELGUSI-BOSQICH.md` (162 qator — backlog).
+
+**Yangilangan:** `PROBLEM_FIX_27_10_2026.md` — 25 ID holati haqiqatga keltirildi:
+**24 🟢, 1 🟡** (POS-05 — kod tayyor, real fiskal operator ulanishi tasdiqlanmagan, aniq
+yozilgan). Har biriga "Qanday bajarildi" + "Tasdiqlovchi testlar". `README.md` (toza
+o'rnatish retsepti + yangi raqamlar), `docs/EVOLYUTSIYA-HISOBOTI.md` (5-bosqich: ko'p
+agentli jarayon va u ochgan nuqsonlar), `docs/LOYIHA-BRIEF.md` (moslik jadvali),
+`docs/tahlil/*.md` (3 fayl — "hozir yo'q" da'volari "Hozirgi holat" bilan yangilandi),
+`ACCEPTANCE.md` (DAT-04 `warehouse_id`→`warehouseId`), `01-schema.sql` sarlavha izohi
+("12 ta" → 23 jadval).
+
+Hujjatlashtiruvchi **halol ishladi**: `fiscal:retry`/`audit:prune` haqida "ishlaydi" deb
+yozmadi, ochiq band sifatida belgiladi.
+
+### Yakuniy raqam kelganda to'ldirilishi kerak (4 band)
+1. `NUQSONLAR-REGISTRI.md` 6-bo'limi — 4 ochiq band "tuzatildi" ga o'tkazilishi.
+2. `01-schema.sql` dagi `v_stock_consistency` nusxasining mosligi tasdiqlanishi.
+3. `integratsiya-test.py` ning toza bazadagi **yakuniy** natijasi (hozir 164/172 iflos holat).
+4. `PROBLEM_FIX` SYS-02/POS-05 eslatmalari va `ISHGA-TUSHIRISH.md` 6-bo'limi.
+
+
+## YAKUNIY-FIX bajarildi + manager o'lchovi (2026-11-15, 14:40)
+5 bandning hammasi tuzatildi, **amalda ishga tushirib** tasdiqlandi:
+1. `v_stock_consistency` — `is_increase` hisobga olinadi; `binokor_db` da (ROLLBACK bilan)
+   musbat korreksiya sinovida ko'rinish **0 qator** qaytardi (ilgari 20). **Aniqlik:**
+   `01-schema.sql` da bu ko'rinishning nusxasi **yo'q** ekan (ko'rinishlar faqat
+   `03-views.sql` da) — ikkinchi joyni moslashtirish kerak emas edi.
+2. **`ALL_ENTITIES`** (22 entity) — `app.module.ts`, `seed.ts`, `audit-prune.ts`,
+   `fiscal-retry.ts` to'rttasi ham shundan oladi (drift qaytmaydi). **Manager o'zi ishga
+   tushirib tasdiqladi:** `audit-prune.js` → "0 ta eski yozuv o'chirildi (1095 kun, O'RQ-547)";
+   `fiscal-retry.js` → "149 ta sotuv tekshirildi". Parallel progonda **0 dublikat**.
+3. Flaky test — sabab: `Promise.all` haqiqiy parallellikni kafolatlamaydi. Deterministik
+   qayta yozildi (qator qo'lda qulflanadi, `checked=0` kutiladi). **50/50 ketma-ket.**
+4. `25-missing-fk-indexes.sql` + `02-indexes.sql` — ikkala bazaga; `binokor_db` da
+   indekssiz FK **0**.
+5. `binokor_test` toza qayta qurildi; skriptdagi qattiq kodlangan sonlar **dinamik** bo'ldi.
+
+### Yo'l-yo'lakay topilgan 2 yashirin nuqson
+- `seed.ts` da **xuddi shu eskirgan entity bug'i** (`--force` da qulardi) — tuzatildi.
+- `seed.ts` **`order_number_counters` ni to'ldirmagan** → toza bazada birinchi API sotuvi
+  seed sotuvi raqami bilan to'qnashib **409** berardi va **50 e2e test yiqilardi**.
+  Bu toza o'rnatishni buzadigan jiddiy nuqson edi. Tuzatilgandan keyin e2e 278/278.
+
+### Manager o'zi tuzatgan 3 test-skript nuqsoni
+- Argumentsiz chaqirilganda `IndexError` — JSON hisobot fayli endi **ixtiyoriy**.
+- Skript **o'zi ishlatadigan** `sotuvchi@binokor.uz` ni lockout sinovida bloklab qo'yardi →
+  15 daqiqa ichida qayta yurgizib bo'lmasdi. Endi **bir martalik alohida hisob** yaratiladi.
+- Skript o'zining `POST /orders` rate limitiga (60/daqiqa) urilardi → endi 429 da kutib
+  qayta urinadi, lekin **rate-limit sinovi bo'limida bu o'chiriladi** (429 kutilgan natija).
+
+### YAKUNIY O'LCHOV (manager, 2026-11-15 14:40)
+| Tekshiruv | Natija |
+|---|---|
+| backend `tsc` / `lint` | 0 xato / 0 xato |
+| backend unit | 20 fayl / **175** |
+| backend e2e | 21 fayl / **278** |
+| frontend `tsc` | 0 xato |
+| frontend testlar | 25 fayl / **186** |
+| ikkala build | ✅ |
+| **`integratsiya-test.py`** | **174/174 — ketma-ket 2 progonda ham** |
+| migratsiyalar | 25 ta |
+| `binokor_db` indekssiz FK | 0 |
+| `binokor_db` | **48/18/109 — o'zgarmagan** |
+| portlar | bo'sh |
+
+
+## ISH YAKUNLANDI (2026-11-15, 15:00)
+Hujjatlashtirish yakuniy raqamlar bilan yopildi. Manager tekshirdi:
+`PROBLEM_FIX_27_10_2026.md` dagi 25 ID holati — **24 🟢 / 1 🟡** (POS-05: kod va fon-job
+ishlaydi, real fiskal operator ulanishi tasdiqlanmagan — shartnoma/kalit talab qiladi).
+Yangi hujjatlar: `NUQSONLAR-REGISTRI.md` (376 qator), `ISHGA-TUSHIRISH.md` (188),
+`KELGUSI-BOSQICH.md` (162); `EVOLYUTSIYA-HISOBOTI.md` 502 qatorga yetdi.
+Raqamlar barcha hujjatlarda izchil: 175 unit / 278 e2e / 186 frontend / 174/174 integratsiya /
+25 migratsiya / 23 jadval.
+
+### Yagona qolgan qaror: git commit
+BRIEF qoidasi bo'yicha hech bir agent commit qilmadi — barcha o'zgarishlar ishchi daraxtda
+(221 fayl o'zgargan, 124 yangi). Commit qilish yoki qilmaslik — **foydalanuvchining qarori**.

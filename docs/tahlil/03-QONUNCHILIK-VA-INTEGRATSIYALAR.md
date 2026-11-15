@@ -7,6 +7,13 @@
 > 17-oktyabr holatiga** to'plangan — O'zbekiston soliq va kassa qonunchiligi tez-tez
 > o'zgaradi, shuning uchun amalga tatbiq etishdan oldin manbalarni qayta tekshiring.
 
+> **YANGILANISH (2026-11-15):** quyidagi "Kontekst" bo'limi va 2/4-bo'limlar
+> 2026-10-17dagi kod holatiga yozilgan. Shundan beri `PROBLEM_FIX_27_10_2026.md`
+> (POS-04, POS-05) bu yerda tasvirlangan bo'shliqlarning aksarini yopdi —
+> `mxik_code`, `vat_percent`/`price_includes_vat` qo'shildi, fiskal adapter
+> (`FiscalAdapter`) yozildi. Pastdagi matn tarixiy tahlil sifatida saqlanadi;
+> har bir bo'lim oxirida "Hozirgi holat (2026-11-15)" eslatmasi bor.
+
 ## Kontekst — BINOKOR hozir nima qiladi
 
 Kodni ko'rib chiqish natijasi (`03-backend/src/database/entities/`):
@@ -67,6 +74,20 @@ bo'yicha huquqshunos/buxgalter bilan tekshirish kerak.**
 - **Murakkablik:** **Qiyin** — bu eng katta integratsiya: sertifikatlangan fiskal
   modul/operator tanlash, texnik shartnoma, test muhiti kerak bo'ladi.
 
+### 🟡 Hozirgi holat (2026-11-15)
+Bashorat ("eng katta integratsiya", "Qiyin") to'g'ri chiqdi — bu hamon yagona
+jiddiy ochiq band. **Kod darajasida bajarildi** (POS-05, `PROBLEM_FIX_27_10_2026.md`):
+`FiscalAdapter` interfeysi, `NullFiscalAdapter` (kalit yo'q holatda — hech
+qachon soxta "muvaffaqiyatli" bermaydi), `RealFiscalAdapter`, `fiscal_receipts`
+jadvali, `FISCAL_ENFORCEMENT` (`OFF`/`WARN`/`BLOCK`) bosqichma-bosqich o'tish
+mexanizmi, 48 soatlik offlayn oyna kuzatuvi (`GET /fiscal/offline-warnings`).
+**Hali bajarilmagan — aynan shu tahlil bashorat qilgan "sertifikatlangan
+fiskal modul/operator tanlash, texnik shartnoma" qismi:** haqiqiy operator
+bilan shartnoma yo'q, `RealFiscalAdapter` **hech qachon jonli tarmoqqa
+ulanib sinalmagan** (`docs/ISHGA-TUSHIRISH.md` 5-band, `docs/NUQSONLAR-REGISTRI.md`).
+Demak kod tayyor, lekin bu bo'limda bashorat qilingan tashkiliy to'siq hamon
+real.
+
 **Manbalar:**
 - [943-son Qaror, 23.11.2019 — lex.uz](https://lex.uz/docs/-4603329)
 - [Онлайн-кассы в Узбекистане в 2026 году — moysklad.uz](https://www.moysklad.uz/poleznoe/shkola-torgovli/online-kassa-v-uzbekistane/)
@@ -114,6 +135,15 @@ fiskal modul/ESF operatori orqali amalga oshadi, alohida emas.
 - [ИКПУ в 2026 — moysklad.uz](https://www.moysklad.uz/poleznoe/shkola-torgovli/kody-ikpu/)
 - [Обновлены ИКПУ стройматериалов, сентябрь 2024 — buxgalter.uz](https://buxgalter.uz/publish/doc/text202497_vnimanie_obnovleny_ikpu_stroymaterialov)
 - Norasmiy wrapper (tasdiqlanmagan rasmiylik darajasi): [github.com/aslbekkucharov/ikpu-mxik](https://github.com/aslbekkucharov/ikpu-mxik)
+
+### ✅🟡 Hozirgi holat (2026-11-15)
+"Oson" deb belgilangan qism bajarildi (POS-04): `products.mxik_code VARCHAR(17)`
+qo'shildi, 17 raqamli format tekshiriladi (`@Matches(/^\d{17}$/)`). **"O'rta"
+qism (avtomatik API integratsiyasi) bajarilmadi** — bu tahlilda aniqlangan
+sababga ko'ra (rasmiy, hujjatlashtirilgan ochiq API topilmadi): har bir SKU
+uchun MXIK kodi hamon **qo'lda** kiritiladi, 8000 SKU uchun bu sezilarli
+operatsion yuk (`docs/ISHGA-TUSHIRISH.md` 9-band, `docs/KELGUSI-BOSQICH.md`
+5-band — ommaviy import).
 
 ---
 
@@ -180,6 +210,20 @@ etishi mumkin.
 - **Murakkablik:** **O'rta** — hisob-kitob mantig'i to'g'ri loyihalansa, texnik
   jihatdan murakkab emas, lekin buxgalteriya qoidalarini to'g'ri tushunish talab
   qiladi.
+
+### ✅ Hozirgi holat (2026-11-15)
+Barcha 3 banddagi taklif bajarildi (POS-04): `products.vat_percent`
+(qattiq kodlanmagan — `.env`dagi `TAX_DEFAULT_VAT_PERCENT` dan, mahsulot
+override qiladi) va `price_includes_vat` (narx QQS bilan/QQSsiz belgisi);
+`order_items.vat_percent/vat_amount` + `orders.vat_total` sotuv paytida
+**muhrlanadi** (stavka keyin o'zgarsa eski sotuv o'zgarmaydi). Standart
+QQS **narx ichidan** ajratiladi (O'zbekiston chakana amaliyoti), B2B/ulgurji
+uchun narx ustidan rejimi mijoz toifasi bo'yicha avtomatik tanlanadi (DE-FIX).
+**Nachalnik ko'rigida topilgan va tuzatilgan muhim xato:** chegirma
+berilganda QQS oshirib ko'rsatilardi (proratsiya qilinmagan edi) —
+`docs/NUQSONLAR-REGISTRI.md` 3.1-band. Soddalashtirilgan rejim (6%) va umumiy
+rejim (12%) o'rtasida tanlov hali **do'kon darajasida qo'lda** (`.env`
+orqali) — avtomatik rejim aniqlash/almashtirish UI si yo'q.
 
 **Manbalar:**
 - [НДС в Узбекистане в 2026 году — kursiv.media](https://uz.kursiv.media/2025-12-18/nds-bez-izmenenij-senatory-utverdili-stavku-12-na-2026-god/)

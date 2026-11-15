@@ -7,6 +7,20 @@
 > **Ogohlantirish:** bu hujjat huquqiy yoki moliyaviy maslahat emas. Qonunchilik va bozor
 > ma'lumotlari 2026-yil 17-oktyabr holatiga, ochiq manbalardan. Soliq rejimi va fiskal
 > talablar bo'yicha buxgalter va soliq maslahatchisi bilan tasdiqlash shart.
+>
+> ---
+> **⚠️ YANGILANISH (2026-11-15, hujjatlashtiruvchi agent):** bu hujjat 2026-10-17
+> holatiga yozilgan va aynan shu tahlil asosida `PROBLEM_FIX_27_10_2026.md` (25
+> vazifa) tuzilgan edi. O'shandan beri **3-bo'limdagi "A. Qonuniy" va "B. Sohaviy"
+> bo'shliqlarining aksari yopildi** — fiskal chek adapteri, MXIK/QQS, ko'p birlikli
+> sotish, narx darajalari, qarz limiti, yetkazib beruvchiga qarz hammasi kod
+> darajasida bajarildi va test bilan tasdiqlandi (`PROBLEM_FIX_27_10_2026.md`ga
+> qarang). Pastdagi jadvallar **tarixiy holat** sifatida saqlanadi (bu — aynan
+> "evolyutsiya" fanining dalili: boshida nima yo'q edi, oxirida nima paydo bo'ldi),
+> lekin har bir qatorga **"Hozir (2026-11-15)"** ustuni qo'shildi. "Qisqacha javob"
+> va "Yakuniy baho" bo'limlari ham shu holatga moslashtirildi — asl matn pastda
+> o'chirilmagan, faqat yangilangan.
+> ---
 
 ---
 
@@ -14,17 +28,19 @@
 
 **Savol:** BINOKOR'ni real qurilish materiallari do'koni ishlata oladimi?
 
-**Javob: hozir yo'q.** Lekin poydevor yaxshi qurilgan va yo'l aniq.
+**Javob (2026-10-17 holatiga): hozir yo'q.** Lekin poydevor yaxshi qurilgan va yo'l aniq.
 
-Uchta sabab, muhimlik tartibida:
+**Javob (2026-11-15 yangilanish):** ikkinchisi butunlay, birinchisi deyarli yopildi —
+qolgani endi **tashkiliy**, kod emas:
 
-| № | To'siq | Nima bo'ladi |
+| № | To'siq (2026-10-17) | Hozir (2026-11-15) |
 |---|---|---|
-| 1 | **Fiskal chek yo'q** | Chek bermasdan naqd savdo qilish — qonunbuzarlik. Do'kon tizimni rasmiy savdoda umuman ishlata olmaydi |
-| 2 | **O'lchov birligi bitta** | Sement qop/tonna, armatura metr/tonna sifatida sotiladi. Konvertatsiya bo'lmasa, tizim kundalik savdoning katta qismini noto'g'ri hisoblaydi |
-| 3 | **4 ta roldan 2 tasi uchun ilova ochilmaydi** | Sotuvchi va omborchi login qilgach darhol xato ko'radi — bu oddiy xato, tez tuzatiladi, lekin hozir mavjud |
+| 1 | **Fiskal chek yo'q** | 🟡 Kod to'liq (`FiscalAdapter`, `FISCAL_ENFORCEMENT` 3 bosqichli, soxta muvaffaqiyat hech qachon qaytmaydi), lekin **haqiqiy operator bilan shartnoma va ulanish hali yo'q** — bu endi sof tashkiliy to'siq (`docs/ISHGA-TUSHIRISH.md`) |
+| 2 | **O'lchov birligi bitta** | ✅ `base_unit_id` + `unit_conversions` bilan yopildi, kasrli miqdor mumkin (RET-01) |
+| 3 | **4 ta roldan 2 tasi uchun ilova ochilmaydi** | ✅ Bu 2026-10-17dagi "0-bosqich" fixi edi — tuzatilgan va shundan beri regress bo'lmagan (ACCEPTANCE A-bo'limi tasdiqlaydi) |
 
-Birinchi ikkitasi — **arxitektura darajasidagi ish**. Uchinchisi — bir kunlik tuzatish.
+Birinchi ikkitasi — **arxitektura darajasidagi ish** edi, ikkisi ham bajarildi.
+Uchinchisi — bir kunlik tuzatish edi, allaqachon yopilgan.
 
 **Muhim nuanс:** bu universitet amaliyot loyihasi sifatida **topshiriq talablarini to'liq
 bajargan** (12 jadval, 49 endpoint, 17 marshrut, 123 test). Quyidagi tanqid akademik
@@ -130,23 +146,23 @@ Uch toifaga bo'linadi. Tartib muhim — yuqoridagisi quyidagisini bloklaydi.
 
 ### A. Qonuniy (bularsiz rasmiy savdo mumkin emas)
 
-| Talab | Hozir | Hajmi |
-|---|---|---|
-| Fiskal chek (onlayn-NKM / virtual kassa) | yo'q | **Katta** |
-| MXIK/IKPU kodi har bir mahsulotga | `products` da maydon yo'q | O'rta |
-| QQS hisobi (12% yoki soddalashtirilgan 6%) | narxlarda QQS ajratilmagan | O'rta |
-| ESF (elektron hisob-faktura) — yuridik mijozlar uchun | yo'q (`customers.inn` bor) | O'rta |
+| Talab | Hozir (2026-10-17) | Hajmi | **Hozir (2026-11-15)** |
+|---|---|---|---|
+| Fiskal chek (onlayn-NKM / virtual kassa) | yo'q | **Katta** | 🟡 Kod to'liq (POS-05), real operator ulanishi yo'q |
+| MXIK/IKPU kodi har bir mahsulotga | `products` da maydon yo'q | O'rta | ✅ `mxik_code` qo'shildi (POS-04); 8000 SKU uchun qo'lda to'ldirish operatsion yuk sifatida qoladi |
+| QQS hisobi (12% yoki soddalashtirilgan 6%) | narxlarda QQS ajratilmagan | O'rta | ✅ `vat_percent`, sotuvda muhrlanadi, chegirmaga proratsiya qilinadi (POS-04) |
+| ESF (elektron hisob-faktura) — yuridik mijozlar uchun | yo'q (`customers.inn` bor) | O'rta | ❌ hali yo'q — `docs/KELGUSI-BOSQICH.md`ga o'tkazildi |
 
 ### B. Sohaviy (bularsiz ma'lumot noto'g'ri bo'ladi)
 
-| Funksiya | Hozir | Hajmi |
-|---|---|---|
-| Ko'p birlikda sotish + konvertatsiya | bitta `unit_id` | **Katta** |
-| Narx darajalari (chakana/ulgurji/mijoz narxi) | bitta `sale_price` | O'rta |
-| Qisman qaytarish | faqat butun sotuvni bekor qilish | O'rta |
-| Mijoz qarz limiti va muddati | `debt` bor, limit yo'q | Kichik |
-| Yetkazib beruvchiga qarz | umuman yo'q | O'rta |
-| Partiya / tannarx tarixi | yo'q | O'rta |
+| Funksiya | Hozir (2026-10-17) | Hajmi | **Hozir (2026-11-15)** |
+|---|---|---|---|
+| Ko'p birlikda sotish + konvertatsiya | bitta `unit_id` | **Katta** | ✅ `base_unit_id` + `unit_conversions` (RET-01) |
+| Narx darajalari (chakana/ulgurji/mijoz narxi) | bitta `sale_price` | O'rta | ✅ `price_type` + `product_prices` (RET-02) |
+| Qisman qaytarish | faqat butun sotuvni bekor qilish | O'rta | ❌ hali yo'q (butun sotuvni bekor qilish + pul qaytarish bor — RET-08 — lekin **qisman** qaytarish yo'q) |
+| Mijoz qarz limiti va muddati | `debt` bor, limit yo'q | Kichik | ✅ `debt_limit` + `due_date`, poyga holatisiz (RET-03) |
+| Yetkazib beruvchiga qarz | umuman yo'q | O'rta | ✅ `supplies` + `supplier_payments` + akt sverka (RET-05) |
+| Partiya / tannarx tarixi | yo'q | O'rta | 🟡 Tarixiy COGS bor (DAT-02, sotuv paytida muhrlanadi) va o'rtacha og'irlikli tannarx qayta hisoblanadi (D1), lekin **partiya bo'yicha** (lot-level) tarix yo'q — `docs/KELGUSI-BOSQICH.md` 3-band |
 
 ### C. Operatsion (bularsiz tizim "yarim" qoladi)
 
@@ -276,14 +292,21 @@ uchun 1-bosqichni boshlashdan oldin qilish arziydi.
 
 ## Yakuniy baho
 
-| Jihat | Baho |
-|---|---|
-| Texnik poydevor (arxitektura, testlar, tranzaksiyalar) | **Yaxshi** — tijoriy mahsulot uchun asos bo'la oladi |
-| Universitet topshirig'i sifatida | **To'liq bajarilgan** |
-| Real do'konda hozir ishlatish | **Mumkin emas** — fiskal chek va birlik konvertatsiyasi yo'q |
-| Bozorda o'rin | **Bor** — sohaga moslashtirilgan mahalliy yechim yo'q |
-| To'siq | Fiskal integratsiya (texnik emas, tashkiliy qiyinchilik) |
+| Jihat | Baho (2026-10-17) | **Baho (2026-11-15)** |
+|---|---|---|
+| Texnik poydevor (arxitektura, testlar, tranzaksiyalar) | **Yaxshi** — tijoriy mahsulot uchun asos bo'la oladi | ✅ o'zgarmadi, 25 vazifa bilan yanada mustahkamlandi (639 avtomatik test) |
+| Universitet topshirig'i sifatida | **To'liq bajarilgan** | ✅ o'zgarmadi |
+| Real do'konda hozir ishlatish | **Mumkin emas** — fiskal chek va birlik konvertatsiyasi yo'q | 🟡 **Deyarli mumkin** — birlik konvertatsiyasi, QQS/MXIK, qarz nazorati, ta'minotchi balansi, kassa smenasi hammasi bajarildi. Yagona qolgan to'siq — real fiskal operator shartnomasi (kod tayyor, tashkiliy masala) |
+| Bozorda o'rin | **Bor** — sohaga moslashtirilgan mahalliy yechim yo'q | ✅ o'zgarmadi — bozor tahlili yangilanmagan, pozitsiyalash hali tasdiqlanishi kerak |
+| To'siq | Fiskal integratsiya (texnik emas, tashkiliy qiyinchilik) | ✅ bashorat to'g'ri chiqdi — qolgan yagona to'siq aynan shu |
 
-**Minimal real foydalanuvchiga yo'l:** 0-bosqich (1–2 kun) → 1-bosqich (3–4 hafta) →
-2-bosqich (4–6 hafta) ≈ **2–2.5 oy**, agar fiskal operator bilan muzokaralar
-cho'zilmasa.
+**Minimal real foydalanuvchiga yo'l (2026-10-17dagi baho):** 0-bosqich (1–2 kun) →
+1-bosqich (3–4 hafta) → 2-bosqich (4–6 hafta) ≈ **2–2.5 oy**, agar fiskal operator
+bilan muzokaralar cho'zilmasa.
+
+**Haqiqatda qancha vaqt ketdi (2026-11-15 holatiga):** 0/1/2-bosqichlarning
+texnik qismi (0-bosqich fixlari + RET-01..08 + POS-01..04) **~3 hafta ichida**
+(2026-10-27 → 2026-11-15, ko'p-agentli parallel ish bilan) bajarildi — rejadagi
+2-2.5 oydan ancha tezroq, chunki ko'p-agentli jarayon ketma-ket emas, parallel
+yurdi. **Fiskal operator bilan muzokaralar hali boshlanmagan** — bu qism
+rejadagi baho bo'yicha davom etmoqda.

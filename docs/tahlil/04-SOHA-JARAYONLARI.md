@@ -8,6 +8,13 @@
 > veb-qidiruv manbasi ko'rsatilgan. Ko'p manbalar Rossiya/xalqaro bozor uchun — O'zbekiston uchun
 > **soha vakili/do'kon egasi bilan tasdiqlanishi tavsiya etiladi**, bu alohida belgilangan.
 > Ishonchli manba topilmagan joylarda "manba topilmadi" deb ochiq yozilgan — o'ylab topilmagan.
+>
+> **⚠️ YANGILANISH (2026-11-15):** bu tahlil 2026-10-17 holatiga yozilgan va bu yerda
+> taklif qilingan yechimlarning bir qismi (1-bo'lim unit konvertatsiya modeli, 4-bo'lim
+> pul qaytarish modeli) `PROBLEM_FIX_27_10_2026.md`da **aynan shu hujjatga asoslanib**
+> qabul qilindi va kod bilan amalga oshirildi. Quyida har bir bo'limning oxirida
+> **"Hozirgi holat (2026-11-15)"** eslatmasi bor; qolgan matn 2026-10-17dagi tahlil
+> sifatida o'zgarishsiz saqlanadi (tarixiy qiymati uchun).
 
 ---
 
@@ -64,6 +71,14 @@ ikkisida emas.
 3. **`products.base_unit_id`** — barcha hisob-kitob shu birlikda yuritiladi, `unit_conversions`
    esa qo'shimcha sotuv birliklarini bera oladi.
 
+### ✅ Hozirgi holat (2026-11-15)
+Yuqoridagi taklif **aynan shu jadval strukturasi bilan** amalga oshirildi (RET-01,
+`PROBLEM_FIX_27_10_2026.md`): `products.base_unit_id`, `unit_conversions.factor_to_base`,
+`order_items.unit_id`. Faqat bitta farq: `stock_movements.unit_id` qo'shilmadi — RET-01
+qabul mezonlarida bu talab qilinmagan (qoldiq harakati har doim bazaviy birlikda
+yoziladi, tanlangan birlik faqat sotuv darajasida saqlanadi). Kasrli miqdor
+(`NewOrderPage.tsx`dagi `min={1}` olib tashlandi) ham ishga tushdi.
+
 ---
 
 ## 2. Narx siyosati
@@ -109,6 +124,15 @@ miqdorga yoki narx tarixiga bog'lanmagan. Narx o'zgarishi tarixi yo'q — `sale_
    sotuv vaqtida kundalik kursga ko'ra `unit_price`ni so'mga o'girib yozish — *nega:* import
    tovarlar narxi dollarda barqaror, lekin sotuv har doim so'mda amalga oshadi.
 
+### 🟡 Hozirgi holat (2026-11-15)
+**Narx darajalari bajarildi** (RET-02): `customers.price_type`
+(`CHAKANA`/`USTA`/`ULGURJI` — taklif qilingan `DOIMIY_MIJOZ` o'rniga `USTA` nomi
+tanlandi, qurilish sohasiga xosroq) + `product_prices` jadvali, mijoz tanlanganda
+avtomatik narx. **Hali bajarilmagan:** `price_history` (narx o'zgarishi tarixi —
+o'rniga kassir qo'lda narx o'zgartirganda `PRICE_OVERRIDE` audit yozuvi bor, lekin
+bu `sale_price`ning o'zi o'zgarganda emas), miqdorga qarab avtomatik chegirma
+(`docs/KELGUSI-BOSQICH.md` 1-band), valyuta asosli narxlash.
+
 ---
 
 ## 3. Yetkazib berish (dostavka)
@@ -147,6 +171,16 @@ emas.
    beradi (1:N), har birida qaysi `order_items` qancha miqdorda ketganini ko'rsatish uchun
    qo'shimcha `delivery_items (delivery_id, order_item_id, quantity)` jadvali kerak bo'ladi.
    *Nega:* "bugun yarmi, ertaga qolgani" holatini faqat shu darajada aniq ifodalash mumkin.
+
+### 🟡 Hozirgi holat (2026-11-15)
+To'liq `deliveries` modeli emas, lekin **tor doirada yetkazishni kuzatish** qo'shildi
+(SEC-04/D3 bo'limi, `PROBLEM_FIX_27_10_2026.md`): `orders.delivery_user_id`,
+`delivery_status` (`TAYINLANMAGAN`/`TAYINLANDI`/`YETKAZILDI`),
+`GET /orders/delivery-candidates`, `PATCH /orders/:id/delivery`. **Hali
+bajarilmagan:** manzil/masofa/haydovchi ismi/mashina raqami/dostavka narxi
+alohida saqlanmaydi (mijozning mavjud `address`i ishlatiladi), qisman yetkazish
+(bitta buyurtmani bir nechta yetkazishga bo'lish) yo'q — `docs/KELGUSI-BOSQICH.md`
+2-bandi (haydovchining moliyaviy javobgarligi) shu bo'shliqning davomi.
 
 ---
 
@@ -190,6 +224,17 @@ uchun alohida oqim yo'q — `payments` jadvali faqat kirim (mijozdan olingan pul
    sifatida alohida yoziladi (hozirgi `payments` CHECK `amount > 0` buzilmasligi uchun alohida
    `refunds` yozuvi yoki `payments.type` ENUM (`TOLOV`,`QAYTARISH`) kengaytmasi kerak).
 
+### ✅🟡 Hozirgi holat (2026-11-15)
+**Butun buyurtmani bekor qilishda pul qaytarish** yuqorida taklif qilingan
+**aynan shu `payments.type` ENUM kengaytmasi** bilan bajarildi (RET-08,
+`PROBLEM_FIX_27_10_2026.md` — bu hujjat to'g'ridan-to'g'ri manba sifatida
+ko'rsatilgan). Bekor qilish endi idempotent (nachalnik ko'rigida 5-parallel
+poyga holati topilib tuzatilgan — `docs/NUQSONLAR-REGISTRI.md` 2.2-band).
+**Hali bajarilmagan:** `returns`/`return_items` jadvallari va **qisman**
+qaytarish (10 qopdan 2 tasi) — faqat butun buyurtma bekor qilinadi, bitta
+qatorni qisman qaytarish yo'q (`docs/KELGUSI-BOSQICH.md` 6a-band). Qaytarilgan
+tovar holati (`OCHILMAGAN`/`OCHILGAN_YAROQLI`/`YAROQSIZ`) ham modellashtirilmagan.
+
 ---
 
 ## 5. Qarz va o'zaro hisob
@@ -231,6 +276,17 @@ paid_amount)`). Bu **mijozning do'konga qarzi**. Lekin:
    holda ERP faqat "yarim" hisobni yurituvchi bo'lib qoladi.
 3. **`customers.payment_due_date`** yoki har bir `orders.due_date` — qachongacha to'lash
    kerakligini belgilash, dashboardda "muddati o'tgan qarzlar" ro'yxati chiqarish uchun.
+
+### ✅ Hozirgi holat (2026-11-15)
+Uchta taklifning hammasi bajarildi: `customers.debt_limit` (RET-03, aynan shu
+nomda) — va **nachalnik ko'rigida qulfsiz ekani aniqlanib tuzatilgan** (10
+parallel sotuv limitni 3 barobar oshirib yuborayotgan edi,
+`docs/NUQSONLAR-REGISTRI.md` 2.1-band); `orders.due_date` (taklif qilingan
+`customers.payment_due_date` o'rniga sotuv darajasida, moslashuvchanroq);
+`supplies`/`supplier_payments`/`suppliers.debt` (RET-05, akt sverka bilan).
+Qarz eslatma/bildirishnoma mexanizmi (push/SMS) hali yo'q — bu
+`docs/KELGUSI-BOSQICH.md`da alohida band sifatida kiritilmagan, kerak bo'lsa
+qo'shilishi mumkin.
 
 ---
 

@@ -56,7 +56,7 @@ qoldiq yetmasa sotuv umuman yaratilmaydi.
 
 ## Minimal talablarning bajarilishi
 
-| Talab | Minimal | Loyihada |
+| Talab | Minimal | Loyihada (4-bosqich oxiri) |
 |---|---|---|
 | Figma — sahifa dizayni | 5 ta | **14 ta freym**, 13 tasi Figma faylida ✅ |
 | Frontend — ishlaydigan sahifa | 5 ta | **17 ta marshrut** ✅ |
@@ -65,13 +65,85 @@ qoldiq yetmasa sotuv umuman yaratilmaydi.
 | Integratsiya | to'liq | Frontend → REST API → PostgreSQL ✅ |
 | Testlash | asosiy funksiyalar | **86 avtomatik + 37 integratsiya** ✅ |
 
+> **2-evolyutsiya bosqichi (2026-10-27 → 2026-11-15):** 4-bosqich qabulidan keyin
+> loyiha yana 25 ta qo'shimcha vazifa (xavfsizlik, ma'lumot/algoritm, savdo
+> jarayonlari, POS/fiskal — `PROBLEM_FIX_27_10_2026.md`) bo'yicha ko'p-agentli
+> ko'rik jarayonidan o'tdi. Hozirgi (yakuniy) holat:
+>
+> | Ko'rsatkich | 4-bosqich oxiri | Hozir |
+> |---|---|---|
+> | Ma'lumotlar bazasi jadvallari | 12 | **23** |
+> | SQL migratsiya fayllari | 3 (`01`-`03`) | **25** (`01`-`25`) |
+> | Backend modullari | 11 | **17** (+ `audit-logs`, `supplies`, `warehouse-transfers`, `cash-shifts`, `fiscal`, `shop-config` va boshqalar) |
+> | Backend unit testlar | 43 | **175** |
+> | Backend e2e testlar | 14 | **278** |
+> | Frontend testlar | 29 | **186** |
+> | Integratsiya testi (`integratsiya-test.py`) | 37 | **174/174** (2 marta ketma-ket, toza bazada) |
+>
+> Batafsil: `PROBLEM_FIX_27_10_2026.md` (25 vazifaning har biri qanday bajarilgani
+> va qaysi test tasdiqlagani), `docs/NUQSONLAR-REGISTRI.md` (ko'rik jarayonida
+> topilgan real nuqsonlar — poyga holatlari, maxfiylik teshiklari, soliq xatosi),
+> `docs/ISHGA-TUSHIRISH.md` (production checklist), `docs/KELGUSI-BOSQICH.md`
+> (ACCEPTANCE talab qilmagan, lekin aniqlangan backlog).
+
+---
+
+## Noldan o'rnatish (amalda sinalgan ketma-ketlik)
+
+> SXEMA bo'limida (2026-11-15) `01-schema.sql` boshidagi `search_path` nuqsoni
+> tuzatilgan (qarang: `docs/NUQSONLAR-REGISTRI.md` 4.1-band) — quyidagi retsept
+> shu tuzatilgan fayl bilan **0 xato** ishlaganligi yangi `binokor_sxema_sinov`
+> bazasida tasdiqlangan.
+
+```bash
+# 1) Baza yaratish
+createdb -h 127.0.0.1 -U postgres binokor_db
+
+# 2) Sxema, indeks, ko'rinish — asosiy skelet
+psql -h 127.0.0.1 -U postgres -d binokor_db -f 04-database/sql/01-schema.sql
+psql -h 127.0.0.1 -U postgres -d binokor_db -f 04-database/sql/02-indexes.sql
+psql -h 127.0.0.1 -U postgres -d binokor_db -f 04-database/sql/03-views.sql
+
+# 3) 25-vazifa evolyutsiyasi davomida qo'shilgan 22 ta migratsiya — RAQAM
+#    TARTIBIDA, birortasi o'tkazib yuborilmasin (04 dan 25 gacha)
+for f in 04-database/sql/0[4-9]-*.sql 04-database/sql/1[0-9]-*.sql 04-database/sql/2[0-5]-*.sql; do
+  psql -h 127.0.0.1 -U postgres -d binokor_db -f "$f"
+done
+
+# 4) Backend
+cd 03-backend
+cp .env.example .env   # DB parolingizni va boshqa qiymatlarni to'ldiring
+npm install
+npm run build
+npm run seed -- --force   # demo ma'lumotlar: 48 mahsulot / 18 mijoz / 109 sotuv
+
+# 5) Frontend
+cd ../02-frontend
+cp .env.example .env   # VITE_USE_MOCK=false — real backendga ulanish
+npm install
+npm run dev
+```
+
+Tekshirish: `npm run build && npm run test:e2e` (backend, `binokor_test` bazasida)
+— 21 fayl / 278 test yashil bo'lishi kerak. Production uchun qo'shimcha qadamlar
+`docs/ISHGA-TUSHIRISH.md`da.
+
 ---
 
 ## Hujjatlar
 
+- [`PROBLEM_FIX_27_10_2026.md`](PROBLEM_FIX_27_10_2026.md) — 25 ta SEC/DAT/RET/POS/SYS
+  vazifasining **holati, qanday bajarilgani va qaysi test tasdiqlagani**
+- [`docs/NUQSONLAR-REGISTRI.md`](docs/NUQSONLAR-REGISTRI.md) — ko'rik jarayonida
+  topilgan real nuqsonlar (maxfiylik teshiklari, poyga holatlari, soliq xatosi) —
+  qanday topilgani va o'lchangan dalili bilan
+- [`docs/ISHGA-TUSHIRISH.md`](docs/ISHGA-TUSHIRISH.md) — production'ga chiqarish checklisti
+- [`docs/KELGUSI-BOSQICH.md`](docs/KELGUSI-BOSQICH.md) — ACCEPTANCE talab qilmagan,
+  lekin aniqlangan backlog
 - [`docs/tahlil/00-XULOSA-VA-YOL-XARITASI.md`](docs/tahlil/00-XULOSA-VA-YOL-XARITASI.md) —
   **bozor va mahsulot tahlili:** tizim real do'konda ishlaydimi, nima yetishmaydi,
-  qanday ketma-ketlikda rivojlantirish kerak
+  qanday ketma-ketlikda rivojlantirish kerak (2026-10-17 holatiga — keyin ko'p
+  band bajarilgan, hujjat boshida yangilanish eslatmasi bor)
 
 - [`docs/LOYIHA-BRIEF.md`](docs/LOYIHA-BRIEF.md) — **texnik topshiriq va yagona haqiqat manbasi**:
   ma'lumotlar modeli, biznes-qoidalar, API shartnomasi, dizayn tokenlari, demo ma'lumotlar
@@ -86,8 +158,16 @@ Loyihaning dastlabki prototipdan yakuniy ishlaydigan versiyagacha bo'lgan yo'li 
 qayd etilgan. Teglar bosqichlarga mos keladi:
 
 ```
-v0.1-figma  →  v0.2-frontend  →  v0.3-backend  →  v1.0-integratsiya
+v0.1-figma  →  v0.2-frontend  →  v0.3-backend  →  v1.0-integratsiya  →  v1.1-sifat  →  v1.2-tuzatish
 ```
 
+`v1.2-tuzatish`dan keyingi **25 ta SEC/DAT/RET/POS/SYS vazifasi** (xavfsizlik,
+ma'lumot/algoritm, savdo jarayonlari, POS/fiskal — `PROBLEM_FIX_27_10_2026.md`)
+loyiha qoidasiga ko'ra ("Git commit/push qilinmaydi — hamma narsa ishchi
+daraxtda qoladi", `docs/ishlar/HOLAT.md`) **hali commit qilinmagan**, faqat
+ishchi daraxtda mavjud. `git status`da ko'p fayl `M` (modified) sifatida
+ko'rinishi shu sababdan — bu holat o'zgarmaguncha yangi teg qo'yilmaydi.
+
 Har bir bosqichda nima o'zgargani va nima uchun shunday qaror qabul qilingani
-`docs/EVOLYUTSIYA-HISOBOTI.md` faylida yozib boriladi.
+`docs/EVOLYUTSIYA-HISOBOTI.md` faylida yozib boriladi (3-bosqichdan keyingi
+ikkinchi evolyutsiya davri ham o'sha faylga qo'shilgan).
