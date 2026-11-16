@@ -2,6 +2,11 @@
    BINOKOR — uslublar kirish nuqtasi
 
    Tartib muhim:
+   0. @fontsource/inter — Inter shrifti O'ZIDA joylangan (self-host). Google
+      Fonts <link> ATAYLAB ishlatilmaydi: ilova mahalliy do'kon serverida
+      ishlaydi (ISHGA-TUSHIRISH.md), internet yo'q/sekin bo'lsa tashqi CDN
+      yuklanmay, --font-sans fallback (system-ui) ga tushib qolardi. Paket
+      build ichiga kiradi va oflayn ishlaydi, tashqi domenga so'rov yubormaydi.
    1. tokens.css  — 1-bosqichdagi dizayn tokenlari (rang, shrift, spacing...)
    2. shell.css   — 1-bosqichdagi komponent uslublari + responsiv qatlam
    3. tailwind    — faqat layout yordamchilari uchun (grid, flex, gap, hidden...)
@@ -10,6 +15,12 @@
    tailwind esa faqat sahifa ichidagi joylashuv uchun ishlatiladi. Shu sababli
    maketdagi ko'rinish dasturda ham aynan saqlanadi.
    ========================================================================== */
+
+/* Brief 8-bo'lim: Inter 400/500/600/700 — aynan shu og'irliklar ishlatiladi. */
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/500.css';
+@import '@fontsource/inter/600.css';
+@import '@fontsource/inter/700.css';
 
 @import './styles/tokens.css';
 @import './styles/shell.css';

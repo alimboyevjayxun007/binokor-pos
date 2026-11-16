@@ -42,6 +42,29 @@ type TopProductItem = SalesReport['top_products'][number];
 type TopCustomerItem = SalesReport['top_customers'][number];
 
 /**
+ * "Oylar kesimida tushum va foyda" grafigining legendasi — maketga
+ * (11-hisobotlar.html:223-225) mos "Tushum → Foyda" tartibida statik
+ * ko'rsatiladi. Recharts'ning o'z `<Legend>` kontekst-payload'i bu tartibni
+ * kafolatlamaydi (ko'ra: FIGMA-FIX 7.1 izohi pastda), shuning uchun
+ * `Legend`ga `content` sifatida beriladi — kiruvchi propslar ataylab
+ * e'tiborga olinmaydi.
+ */
+function RevenueProfitLegend() {
+  return (
+    <ul className="flex items-center gap-5 t-small muted" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+      <li className="flex items-center gap-1.5">
+        <span className="inline-block" style={{ width: 10, height: 10, borderRadius: 2, background: 'var(--brand-500)' }} aria-hidden />
+        Tushum
+      </li>
+      <li className="flex items-center gap-1.5">
+        <span className="inline-block" style={{ width: 10, height: 10, borderRadius: 2, background: 'var(--success-500)' }} aria-hidden />
+        Foyda
+      </li>
+    </ul>
+  );
+}
+
+/**
  * Pul qiymatlari CSV ga BUTUN son sifatida yoziladi. So'mda tiyin yo'q, va
  * hisobotdagi tushum chegirmaga mutanosib taqsimlanganda kasrli chiqadi
  * (masalan 400277867.963743) — Excel da bu xunuk ko'rinadi.
@@ -138,12 +161,9 @@ export default function ReportsPage() {
             >
               Mijozlar CSV
             </Button>
-            <div className="flex items-center gap-1.5">
-              <Button variant="secondary" icon={<Download size={16} />} disabled>
-                PDF
-              </Button>
-              <span className="t-caption muted">PDF keyingi versiyada</span>
-            </div>
+            {/* FIGMA-FIX 4: mavjud bo'lmagan PDF eksportni UI da reklama
+                qilmaslik uchun tugma olib tashlandi (backlog:
+                docs/KELGUSI-BOSQICH.md). CSV eksportlari o'z joyida qoladi. */}
             <Button variant="primary" icon={<FileText size={16} />} onClick={handleGenerateReport}>
               Hisobot yaratish
             </Button>
@@ -202,8 +222,14 @@ export default function ReportsPage() {
           <EmptyState title="Tanlangan davrda sotuv topilmadi" />
         ) : (
           <>
-            {/* XULOSA QATORI */}
-            <div className="grid grid-cols-2 lg:grid-cols-6 gap-5">
+            {/* XULOSA QATORI — FIGMA-FIX 7.2: qat'iy `lg:grid-cols-6` 4-6
+                shartli StatBox (pul qiymatlari uzun, masalan
+                "2 721 160 400 so'm") bilan 1440px va 1280px'da ham siqilib,
+                matn karta chetidan chiqib ketardi (o'lchandi: 35px tashqariga
+                toshib chiqish). `auto-fit`/`minmax` har bir kartaga eng kamida
+                190px kafolatlaydi — yetmasa qator avtomatik ko'payadi
+                (kolonka soni emas, qatorlar soni o'zgaradi). */}
+            <div className="grid gap-5" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))' }}>
               <StatBox label="Jami tushum" value={data.total_revenue} kind="money" />
               <StatBox label="Sotuvlar soni" value={data.order_count} kind="number" unit="ta" />
               <StatBox label="O'rtacha chek" value={data.average_check} kind="money" />
@@ -255,7 +281,16 @@ export default function ReportsPage() {
                       formatter={(value, name) => [formatMoney(Number(value)), name]}
                       contentStyle={{ borderRadius: 8, border: '1px solid var(--border)', fontSize: 13 }}
                     />
-                    <Legend verticalAlign="top" align="left" height={32} />
+                    {/* FIGMA-FIX 7.1: Recharts v3 Legend payloadni kontekstdan
+                        (`useLegendPayload`) oladi — `payload` prop'i butunlay
+                        e'tiborga olinmaydi (`component/Legend.js` da
+                        `contextPayload` har doim ishlatiladi), shuning uchun
+                        u amalda `<Bar>` e'lon tartibiga teskari (Foyda,
+                        Tushum) chiqadi — jonli sahifada tasdiqlangan. Maketda
+                        "Tushum → Foyda" (11-hisobotlar.html:223-225) bo'lgani
+                        uchun `content` orqali statik legenda beriladi — u
+                        kontekst payload'ini butunlay e'tiborsiz qoldiradi. */}
+                    <Legend verticalAlign="top" align="left" height={32} content={<RevenueProfitLegend />} />
                     <Bar dataKey="revenue" name="Tushum" fill="var(--brand-500)" radius={[4, 4, 0, 0]} />
                     <Bar dataKey="profit" name="Foyda" fill="var(--success-500)" radius={[4, 4, 0, 0]} />
                   </BarChart>

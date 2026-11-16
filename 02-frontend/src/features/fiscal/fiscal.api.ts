@@ -30,12 +30,22 @@ export interface FiscalStatusResponse {
   receipts: FiscalReceipt[];
 }
 
-/** `GET /fiscal/orders/:id` — joriy holat + urinishlar tarixi. */
-export function useFiscalStatus(orderId: number) {
+/**
+ * `GET /fiscal/orders/:id` — joriy holat + urinishlar tarixi.
+ *
+ * UX-2-FIX (🔵 5-band) — backend `@Roles(ADMIN, MENEJER, SOTUVCHI)` bilan
+ * himoyalangan (OMBORCHI uchun 403). Ilgari bu so'rov ORDER SAHIFASI
+ * ochilganda rolga qaramay HAR DOIM yuborilardi — OMBORCHI uchun har safar
+ * "jim" 403 (konsolda shovqin, foydasiz so'rov). `enabled` ikkinchi
+ * parametr orqali chaqiruvchi (`OrderDetailPage.tsx`) rolni hisobga olib
+ * o'chiradi — standart `true` (regress yo'q, eski chaqiruvchilar
+ * o'zgarishsiz ishlaydi).
+ */
+export function useFiscalStatus(orderId: number, enabled = true) {
   return useQuery({
     queryKey: qk.fiscal.status(orderId),
     queryFn: () => getItem<FiscalStatusResponse>(`/fiscal/orders/${orderId}`),
-    enabled: Number.isFinite(orderId) && orderId > 0,
+    enabled: enabled && Number.isFinite(orderId) && orderId > 0,
   });
 }
 

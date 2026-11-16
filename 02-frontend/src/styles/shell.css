@@ -7,11 +7,15 @@
    Rang/o'lcham qiymatlari faqat tokens.css dagi CSS o'zgaruvchilaridan
    olinadi — hardcode HEX yoki piksel qiymat ishlatilmaydi.
 
-   HTML faylda quyidagilar bo'lishi kerak (bu faylda emas, chunki bu --
-   faqat uslub kutubxonasi):
-   <link rel="preconnect" href="https://fonts.googleapis.com">
-   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+   SHRIFT (FIGMA-FIX, 2026-11-16): 1-bosqich maketi (yuqoridagi izoh) Google
+   Fonts `<link>` orqali Inter yuklashni ko'rsatgan edi, lekin bu HECH QACHON
+   `index.html`ga qo'shilmagan edi — ilova fallback shriftda ishlab turgan edi.
+   Manager qarori: Google Fonts EMAS, `@fontsource/inter` orqali O'ZIDA
+   joylash (self-host) — ilova mahalliy do'kon serverida ishlaydi
+   (ISHGA-TUSHIRISH.md), internet yo'q/sekin bo'lsa tashqi CDN yuklanmay
+   qolishi mumkin edi; shuningdek tashqi domenga so'rov maxfiylik nuqtai
+   nazaridan ham keraksiz. Shrift importlari: `src/index.css` boshida
+   (400/500/600/700 og'irliklar), `index.html`ga tashqi `<link>` qo'shilmaydi.
    ========================================================================== */
 
 
@@ -717,6 +721,19 @@ input, select, textarea {
 
 .table tbody tr:last-child td {
   border-bottom: none;
+}
+
+/* NUQSON (FIGMA-FIX 2): Dashboard mini-jadvali (03-boshqaruv-paneli.html:50-51
+   dagi .dash-table) uchun zich qator — standart .table (52px qator) o'rniga.
+   Qiymatlar maketdan AYNAN ko'chirildi, faqat shu klass bilan ishlatilgan
+   joyga ta'sir qiladi, boshqa jadvallar .table balandligida qoladi. */
+.dash-table td {
+  height: 28px;
+  padding: 4px var(--sp-4);
+}
+
+.dash-table th {
+  padding: 4px var(--sp-4);
 }
 
 .table__num {

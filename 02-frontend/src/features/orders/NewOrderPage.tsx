@@ -36,6 +36,16 @@ import {
   extractBarcode, isScannerSequence, type ScanKeystroke,
 } from './barcode-scanner.util';
 
+/**
+ * UX-2-FIX (🟡 3-band) — qurilish mollari do'konida xaridorlarning katta
+ * qismi bir martalik ("ko'cha xaridori") bo'ladi, har safar ro'yxatdan
+ * o'tkazish amaliy emas. `seed.ts`da shu nom bilan standart mijoz bor
+ * (faqat YANGI o'rnatishlar uchun — `docs/ISHGA-TUSHIRISH.md` 8b-band);
+ * mavjud nomi topilsa POS'da bir bosishda tanlash tugmasi ko'rinadi,
+ * topilmasa (eski o'rnatish) tugma oddiygina ko'rinmaydi.
+ */
+const UNKNOWN_CUSTOMER_NAME = "Noma'lum xaridor";
+
 interface NewOrderBody {
   customer_id: number;
   warehouse_id: number;
@@ -152,6 +162,9 @@ export default function NewOrderPage() {
   const products = productsQuery.data?.data ?? [];
 
   const selectedCustomer = customers.find((c) => c.id === customerId) ?? null;
+  // UX-2-FIX (🟡 3-band) — mavjud bo'lsa, bir bosishda tanlanadigan standart
+  // "ko'cha xaridori" mijozi (`seed.ts`, faqat yangi o'rnatishlarda bor).
+  const unknownCustomer = customers.find((c) => c.full_name === UNKNOWN_CUSTOMER_NAME) ?? null;
   const selectedWarehouseName = warehouses.find((w) => w.id === effectiveWarehouseId)?.name ?? '—';
 
   // RET-01/RET-02 — har bir qatorning HAQIQIY narxi: kassir qo'lda
@@ -309,6 +322,18 @@ export default function NewOrderPage() {
   }
 
   const submitDisabled = cart.lines.length === 0 || !customerId || createOrder.isPending;
+  // UX-2-FIX (🟡 3-band) — tugma o'chiq bo'lsa SABABI aniq yozilsin (ilgari
+  // hech qanday izoh yo'q edi: savat to'liq, pul kiritilgan, tugma kulrang —
+  // kassir nega ishlamayotganini tushunmasdi). Bir nechta sabab bo'lsa, ENG
+  // ASOSIYSI ko'rsatiladi (savat bo'sh — mijozni tanlashdan oldin hal qilinishi
+  // kerak bo'lgan sabab).
+  const submitDisabledReason = createOrder.isPending
+    ? null
+    : cart.lines.length === 0
+      ? "Savat bo'sh — chapdan mahsulot tanlang"
+      : !customerId
+        ? 'Mijoz tanlanmagan — sotuvni yakunlab bo\'lmaydi'
+        : null;
 
   /**
    * POS-01 — tezkor klaviatura (ACCEPTANCE.md): `F2` qidiruv fokusi, `F4`
@@ -497,8 +522,13 @@ export default function NewOrderPage() {
           />
           <CardBody className="flex flex-col gap-4 flex-1 min-h-0">
             <div className="col gap-1">
+              {/* UX-2-FIX (🟡 3-band) — maydon MAJBURIY ekani yulduzcha bilan ko'rinadi. */}
+              <label className="label" htmlFor="new-order-customer">
+                Mijoz <span style={{ color: 'var(--danger-500)' }}>*</span>
+              </label>
               <div className="row items-center gap-2">
                 <Select
+                  id="new-order-customer"
                   value={customerId}
                   onChange={(e) => setCustomerId(e.target.value ? Number(e.target.value) : '')}
                   className="flex-1"
@@ -509,6 +539,16 @@ export default function NewOrderPage() {
                     <option key={c.id} value={c.id}>{c.full_name}</option>
                   ))}
                 </Select>
+                {unknownCustomer ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setCustomerId(unknownCustomer.id)}
+                  >
+                    Noma'lum xaridor
+                  </Button>
+                ) : null}
                 <button
                   type="button"
                   className="icon-btn"
@@ -683,9 +723,15 @@ export default function NewOrderPage() {
               disabled={submitDisabled}
               loading={createOrder.isPending}
               onClick={handleSubmit}
+              title={submitDisabledReason ?? undefined}
             >
               {`Sotuvni yakunlash · ${formatMoney(total)}`}
             </Button>
+            {/* UX-2-FIX (🟡 3-band) — tugma nega o'chiq ekani ANIQ yoziladi
+                (ilgari hech qanday izoh yo'q edi). */}
+            {submitDisabledReason ? (
+              <span className="t-small" style={{ color: 'var(--danger-500)' }}>{submitDisabledReason}</span>
+            ) : null}
           </CardBody>
         </Card>
       </div>

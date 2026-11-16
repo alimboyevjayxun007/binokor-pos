@@ -211,6 +211,50 @@ describe('OrderDetailPage — OMBORCHI', () => {
     expect(screen.queryByText("To'lov qo'shish")).not.toBeInTheDocument();
     expect(screen.queryByText('Chek (80mm)')).not.toBeInTheDocument();
   });
+
+  /**
+   * UX-2-FIX (🔵 5-band) — `GET /fiscal/orders/:id` backend
+   * `@Roles(ADMIN, MENEJER, SOTUVCHI)` bilan himoyalangan (OMBORCHI uchun
+   * 403). Ilgari `useFiscalStatus(orderId)` rolga qaramay HAR DOIM
+   * chaqirilardi — har order sahifasida OMBORCHI uchun "jim" 403.
+   */
+  it("OMBORCHI uchun GET /fiscal/orders/1 so'rovi UMUMAN yuborilmaydi", async () => {
+    setRole('OMBORCHI');
+    renderPage();
+
+    expect(await screen.findByRole('heading', { name: 'SOT-2026-000001' })).toBeInTheDocument();
+    const fiscalCalls = getItemMock.mock.calls.filter(([url]) => url === '/fiscal/orders/1');
+    expect(fiscalCalls).toHaveLength(0);
+  });
+
+  it("SOTUVCHI uchun esa GET /fiscal/orders/1 so'raladi (ruxsati bor)", async () => {
+    setRole('SOTUVCHI');
+    renderPage();
+
+    expect(await screen.findByRole('heading', { name: 'SOT-2026-000001' })).toBeInTheDocument();
+    await vi.waitFor(() => {
+      const fiscalCalls = getItemMock.mock.calls.filter(([url]) => url === '/fiscal/orders/1');
+      expect(fiscalCalls.length).toBeGreaterThan(0);
+    });
+  });
+});
+
+/**
+ * UX-2-FIX (🟡 4-band) — "Sotuv tarkibi" jadvali wrapper'siz 768px'da sahifa
+ * darajasida gorizontal skroll yaratardi (`760px` jadval, `679px` konteyner).
+ * `TableWrap` (`.table-wrap`, `styles/shell.css`) 768px'da skrollni shu
+ * konteyner ICHIDA ushlab qoladi.
+ */
+describe('OrderDetailPage — UX-2-FIX band 4 (jadval overflow konteyneri)', () => {
+  it('"Sotuv tarkibi" jadvali `.table-wrap` konteyner ICHIDA render qilinadi', async () => {
+    setRole('ADMIN');
+    renderPage();
+
+    expect(await screen.findByRole('heading', { name: 'SOT-2026-000001' })).toBeInTheDocument();
+    const table = document.querySelector('table.table');
+    expect(table).toBeInTheDocument();
+    expect(table?.closest('.table-wrap')).toBeInTheDocument();
+  });
 });
 
 /**

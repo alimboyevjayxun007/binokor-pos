@@ -118,7 +118,19 @@ describe('CashShiftPage — POS-03', () => {
     expect(screen.queryByText('Smenalar tarixi')).not.toBeInTheDocument();
   });
 
-  it("ADMIN uchun tarix ko'rinadi, majburan yopish tugmasi ochiq smenada bor", async () => {
+  /**
+   * UX-2-FIX (🔵 5-band) — `GET /cash-shifts` ADMIN/MENEJER-only (backend),
+   * SOTUVCHI uchun ilgari bu so'rov BARIBIR yuborilib "jim" 403 qaytarardi.
+   */
+  it("SOTUVCHI uchun GET /cash-shifts so'rovi UMUMAN yuborilmaydi", async () => {
+    renderPage();
+    await screen.findByText("Ochiq smena yo'q");
+
+    const historyCalls = getListMock.mock.calls.filter(([url]) => url === '/cash-shifts');
+    expect(historyCalls).toHaveLength(0);
+  });
+
+  it("ADMIN uchun tarix ko'rinadi, majburan yopish tugmasi ochiq smenada bor va GET /cash-shifts so'raladi", async () => {
     setRole('ADMIN');
     getItemMock.mockImplementation(async () => ({
       id: 5, warehouse_id: 1, opened_by: 2, opened_at: '', starting_cash: 0, closed_by: null,
@@ -128,6 +140,9 @@ describe('CashShiftPage — POS-03', () => {
 
     await screen.findByText('Smenalar tarixi');
     expect(await screen.findByText(/Majburan yopish/)).toBeInTheDocument();
+
+    const historyCalls = getListMock.mock.calls.filter(([url]) => url === '/cash-shifts');
+    expect(historyCalls.length).toBeGreaterThan(0);
   });
 
   it('MENEJER uchun majburan yopish tugmasi KO\'RINMAYDI (faqat ADMIN)', async () => {

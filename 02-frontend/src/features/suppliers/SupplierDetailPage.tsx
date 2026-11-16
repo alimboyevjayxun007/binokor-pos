@@ -14,7 +14,7 @@ import axios from 'axios';
 import { Plus } from 'lucide-react';
 import {
   Badge, Breadcrumb, Button, Card, CardHeader, EmptyState, ErrorBlock, Field, Input,
-  LoadingBlock, Modal, Num, PageHeader, Table, Textarea, toast,
+  LoadingBlock, Modal, Num, PageHeader, Table, TableWrap, Textarea, toast,
 } from '@/shared/ui';
 import { apiErrorMessage, getItem, getList, postItem } from '@/shared/lib/api';
 import { formatDate, formatMoney } from '@/shared/lib/format';
@@ -133,6 +133,7 @@ export default function SupplierDetailPage() {
             {supplyRows.length === 0 ? (
               <EmptyState title="Faktura yo'q" description="Bu ta'minotchi uchun hali faktura kiritilmagan." />
             ) : (
+              <TableWrap>
               <Table>
                 <thead>
                   <tr>
@@ -157,6 +158,7 @@ export default function SupplierDetailPage() {
                   ))}
                 </tbody>
               </Table>
+              </TableWrap>
             )}
           </Card>
 
@@ -165,6 +167,7 @@ export default function SupplierDetailPage() {
             {!statementQuery.data || statementQuery.data.lines.length === 0 ? (
               <EmptyState title="Harakat yo'q" description="Bu ta'minotchi bo'yicha hali faktura/to'lov yo'q." />
             ) : (
+              <TableWrap>
               <Table>
                 <thead>
                   <tr>
@@ -191,6 +194,7 @@ export default function SupplierDetailPage() {
                   ))}
                 </tbody>
               </Table>
+              </TableWrap>
             )}
           </Card>
         </div>

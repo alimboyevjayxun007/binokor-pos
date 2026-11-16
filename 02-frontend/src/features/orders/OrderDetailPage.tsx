@@ -20,7 +20,7 @@ import { canSell, hasRole, isManager, useAuth } from '@/features/auth/auth.store
 import {
   Badge, Breadcrumb, Button, Card, CardBody, CardHeader, ConfirmModal, EmptyState, ErrorBlock,
   Field, FiscalStatusBadge, Input, LoadingBlock, Modal, Num, OrderStatusBadge, PageHeader,
-  PaymentStatusBadge, Select, Table, Textarea, toast,
+  PaymentStatusBadge, Select, Table, TableWrap, Textarea, toast,
 } from '@/shared/ui';
 // POS-05 (E2) / E1 — fiskal holat ushbu sahifaga ulanadi (`fiscal.api.ts`
 // ATAYLAB alohida modulda, `docs/ishlar/HOLAT.md` izolyatsiya qoidasi).
@@ -73,8 +73,12 @@ export default function OrderDetailPage() {
   });
 
   // E1 — POS-05: fiskal holat + urinishlar tarixi (chek shablonidagi
-  // QR/fiskal belgi aynan shu so'rovdan keladi).
-  const fiscalQuery = useFiscalStatus(orderId);
+  // QR/fiskal belgi aynan shu so'rovdan keladi). UX-2-FIX (🔵 5-band) —
+  // backend `@Roles(ADMIN, MENEJER, SOTUVCHI)` (OMBORCHI uchun 403) bilan
+  // BIR XIL `canHandlePayment` (=`canSell`) shart qilib qo'yiladi — OMBORCHI
+  // uchun bu so'rov umuman yuborilmaydi (ilgari har order sahifasida "jim"
+  // 403 bo'lardi).
+  const fiscalQuery = useFiscalStatus(orderId, canHandlePayment);
   const retryFiscal = useRetryFiscal();
 
   // D3 — faqat ADMIN/MENEJER uchun yuklanadi: `GET /orders/delivery-candidates`
@@ -286,6 +290,16 @@ export default function OrderDetailPage() {
           <Card>
             <CardHeader title="Sotuv tarkibi" />
             <CardBody className="flex flex-col gap-4">
+              {/*
+                UX-2-FIX (🟡 4-band) — `TableWrap` (`StockPage.tsx`/
+                `ProductsPage.tsx`dagi mavjud naqsh, `styles/shell.css`
+                `.table-wrap`) 768px va undan kichik ekranda jadvalni
+                O'Z ICHIDA gorizontal aylantiradi (`.table { min-width:
+                760px }` shu konteyner ICHIDA, SAHIFA darajasida EMAS).
+                Wrapper'siz 760px jadval 679px konteynerdan 81px chiqib,
+                `main` darajasida gorizontal skroll yaratardi (o'lchangan).
+              */}
+              <TableWrap>
               <Table>
                 <thead>
                   <tr>
@@ -334,6 +348,7 @@ export default function OrderDetailPage() {
                   })}
                 </tbody>
               </Table>
+              </TableWrap>
 
               <div className="col gap-2" style={{ alignSelf: 'flex-end', width: 260 }}>
                 <DetailRow label="Oraliq summa" value={<Num>{formatMoney(order.subtotal)}</Num>} />
@@ -350,6 +365,7 @@ export default function OrderDetailPage() {
               {(order.payments ?? []).length === 0 ? (
                 <EmptyState title="To'lov qilinmagan" description="Bu sotuv uchun hali to'lov kiritilmagan." />
               ) : (
+                <TableWrap>
                 <Table>
                   <thead>
                     <tr>
@@ -377,6 +393,7 @@ export default function OrderDetailPage() {
                     ))}
                   </tbody>
                 </Table>
+                </TableWrap>
               )}
             </CardBody>
           </Card>

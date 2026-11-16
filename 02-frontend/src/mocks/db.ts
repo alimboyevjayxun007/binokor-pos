@@ -231,7 +231,7 @@ export const stock: Stock[] = [];
 
 /* ===== 8. Mijozlar ===== */
 
-const CUSTOMER_SEED: [string, CustomerType, string, string | null][] = [
+const CUSTOMER_SEED: [string, CustomerType, string | null, string | null][] = [
   ['"Mega Qurilish" MChJ', 'YURIDIK', '+998712001455', '302154876'],
   ['"Baraka Bild" MChJ', 'YURIDIK', '+998712150820', '305887412'],
   ['"Yangi Avlod" MChJ', 'YURIDIK', '+998712347109', '309441253'],
@@ -250,6 +250,10 @@ const CUSTOMER_SEED: [string, CustomerType, string, string | null][] = [
   ['To‘rayev Sanjar', 'JISMONIY', '+998971854206', null],
   ['Ismoilova Shahnoza', 'JISMONIY', '+998912603748', null],
   ['Ochilov Farrux', 'JISMONIY', '+998905129634', null],
+  // UX-2-FIX (band 3) -- standart "ko'cha xaridori" mijozi, `seed.ts`
+  // (backend) bilan BIR XIL -- POS (`NewOrderPage.tsx`) uni bir bosishda
+  // tanlaydi. Mock rejimda ham sinab ko'rish mumkin bo'lishi uchun.
+  ["Noma'lum xaridor", 'JISMONIY', null, null],
 ];
 
 export const customers: Customer[] = CUSTOMER_SEED.map(([name, type, phone, inn], i) => ({

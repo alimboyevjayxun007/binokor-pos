@@ -16,7 +16,7 @@ import type { Warehouse } from '@/shared/types/domain';
 import { isAdmin, isManager, useAuth } from '@/features/auth/auth.store';
 import {
   Badge, Breadcrumb, Button, Card, CardBody, CardHeader, EmptyState, Field, Input, LoadingBlock,
-  Num, PageHeader, Select, Table,
+  Num, PageHeader, Select, Table, TableWrap,
 } from '@/shared/ui';
 import {
   useCashShifts, useCloseCashShift, useCurrentCashShift, useForceCloseCashShift, useOpenCashShift,
@@ -42,7 +42,9 @@ export default function CashShiftPage() {
   const openShift = useOpenCashShift();
   const closeShift = useCloseCashShift();
   const forceClose = useForceCloseCashShift();
-  const historyQuery = useCashShifts({ limit: 20 });
+  // UX-2-FIX (🔵 5-band) — SOTUVCHI uchun bu so'rov umuman yuborilmaydi
+  // (backend ADMIN/MENEJER-only, `canSeeHistory` bilan BIR XIL rol to'plami).
+  const historyQuery = useCashShifts({ limit: 20 }, canSeeHistory);
 
   const notFound = axios.isAxiosError(currentQuery.error) && currentQuery.error.response?.status === 404;
   const current = currentQuery.data;
@@ -157,6 +159,10 @@ export default function CashShiftPage() {
               {(historyQuery.data?.data.length ?? 0) === 0 ? (
                 <EmptyState title="Tarix bo'sh" description="Hali birorta smena yopilmagan." />
               ) : (
+                /* UX-2-FIX (🟡 4-band) — `TableWrap` 768px'da jadvalni sahifa
+                   emas, shu konteyner ICHIDA aylantiradi (`OrderDetailPage.tsx`
+                   bilan bir xil naqsh). */
+                <TableWrap>
                 <Table>
                   <thead>
                     <tr>
@@ -188,6 +194,7 @@ export default function CashShiftPage() {
                     ))}
                   </tbody>
                 </Table>
+                </TableWrap>
               )}
             </CardBody>
           </Card>

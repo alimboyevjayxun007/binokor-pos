@@ -103,8 +103,14 @@ const { getListMock, postItemMock, getItemMock } = vi.hoisted(() => ({
             id: 2, full_name: 'E2E mijoz (ulgurji)', type: 'YURIDIK', phone: '+998901234568', email: null,
             address: null, inn: null, debt: 0, price_type: 'ULGURJI', created_at: '', updated_at: '',
           },
+          // UX-2-FIX (🟡 3-band) — `seed.ts`dagi standart "ko'cha xaridori"
+          // mijozi bilan BIR XIL nom, POS'dagi bir bosishli tugmani sinash uchun.
+          {
+            id: 3, full_name: "Noma'lum xaridor", type: 'JISMONIY', phone: null, email: null,
+            address: null, inn: null, debt: 0, price_type: 'CHAKANA', created_at: '', updated_at: '',
+          },
         ],
-        meta: { page: 1, limit: 200, total: 2, totalPages: 1 },
+        meta: { page: 1, limit: 200, total: 3, totalPages: 1 },
       };
     }
     if (url === '/warehouses') {
@@ -511,5 +517,78 @@ describe("NewOrderPage — DE-FIX band 4 (qarz limiti override)", () => {
 
     // Qayta urinish YO'Q — SOTUVCHI ikkinchi so'rov yubormaydi.
     expect(postItemMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * UX-2-FIX (🟡 3-band, 2-tur audit) — "Sotuvni yakunlash" tugmasi izohsiz
+ * o'chiq turmasligi kerak: mijoz tanlanmagan/savat bo'sh bo'lsa SABAB aniq
+ * yozilishi va "Noma'lum xaridor" (seed'dagi standart ko'cha xaridori
+ * mijozi) bir bosishda tanlanishi kerak.
+ */
+describe("NewOrderPage — UX-2-FIX band 3 (submit sababi va 'Noma'lum xaridor')", () => {
+  // `Mahsulot 1` (va boshqa `buildProduct(id)` mahsulotlari) `STOCK_BY_WAREHOUSE`da
+  // qoldig'i YO'Q (standart 0) -- karta "disabled" bo'lib, bosilganda savatga
+  // qo'shilmaydi. Shu sabab savatni to'ldirish uchun qoldig'i bor RET0102
+  // mahsuloti ishlatiladi (boshqa testlardagi addRet0102ToCart bilan BIR XIL naqsh).
+  async function addProductToCart() {
+    renderPage();
+    await screen.findByText('Mahsulot 1');
+
+    const searchInput = screen.getByPlaceholderText("Mahsulot nomi, SKU yoki shtrix-kod");
+    fireEvent.change(searchInput, { target: { value: 'RET0102' } });
+    await waitFor(() => expect(screen.getByText('RET0102 Sement')).toBeInTheDocument());
+    fireEvent.click(screen.getByText('RET0102 Sement'));
+    await waitFor(() => expect(screen.getByLabelText('RET0102 Sement — miqdor')).toBeInTheDocument());
+  }
+
+  it("savat bo'sh bo'lsa, tugma ostida 'Savat bo'sh' sababi ko'rinadi", async () => {
+    renderPage();
+    await screen.findByText('Mahsulot 1');
+
+    // `getByText(/Savat bo'sh/)` ikkita moslik topardi (bo'sh savat
+    // `EmptyState` SARLAVHASI HAM, tugma ostidagi SABAB matni HAM) --
+    // sabab matnining o'ziga xos qolgan qismi bilan nishonlanadi.
+    expect(await screen.findByText(/chapdan mahsulot tanlang/)).toBeInTheDocument();
+    const submitButton = screen.getByText(/Sotuvni yakunlash/).closest('button');
+    expect(submitButton).toBeDisabled();
+  });
+
+  it("savat to'liq, lekin mijoz tanlanmagan bo'lsa, tugma ostida aniq sabab ko'rinadi", async () => {
+    await addProductToCart();
+
+    expect(await screen.findByText(/Mijoz tanlanmagan — sotuvni yakunlab bo'lmaydi/)).toBeInTheDocument();
+    const submitButton = screen.getByText(/Sotuvni yakunlash/).closest('button');
+    expect(submitButton).toBeDisabled();
+    expect(submitButton).toHaveAttribute('title', expect.stringContaining('Mijoz tanlanmagan'));
+  });
+
+  it("'Mijoz' maydoni yulduzcha bilan majburiy ekani ko'rsatiladi", async () => {
+    renderPage();
+    await screen.findByText('Mahsulot 1');
+    // Matn ikki qismga bo'lingan ("Mijoz " matn tuguni + `*` ichki `<span>`da)
+    // -- `getByText` standart holatda buni topolmaydi ("broken up by
+    // multiple elements"), shuning uchun to'g'ridan-to'g'ri `<label>`ning
+    // to'liq matniga qaraladi.
+    const label = document.querySelector('label[for="new-order-customer"]');
+    expect(label).toBeInTheDocument();
+    expect(label?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Mijoz *');
+  });
+
+  it("'Noma'lum xaridor' tugmasi bosilganda mijoz avtomatik tanlanadi va tugma faollashadi", async () => {
+    await addProductToCart();
+
+    const submitButton = screen.getByText(/Sotuvni yakunlash/).closest('button');
+    expect(submitButton).toBeDisabled();
+
+    // `getByText` ikkita moslik topardi (dropdown `<option>` HAM, tugma
+    // ichidagi `<span>` HAM bir xil matnga ega) — `getByRole('button', ...)`
+    // faqat haqiqiy tugmani nishonga oladi.
+    fireEvent.click(screen.getByRole('button', { name: "Noma'lum xaridor" }));
+
+    const customerSelect = screen.getByLabelText('Mijoz tanlang') as HTMLSelectElement;
+    await waitFor(() => expect(customerSelect.value).toBe('3'));
+    await waitFor(() => expect(submitButton).not.toBeDisabled());
+    expect(screen.queryByText(/Mijoz tanlanmagan/)).not.toBeInTheDocument();
   });
 });

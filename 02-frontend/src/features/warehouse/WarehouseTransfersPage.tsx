@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import {
   Badge, Breadcrumb, Button, Card, CardHeader, ConfirmModal, EmptyState, ErrorBlock,
-  Modal, PageHeader, Pagination, Select, Table, TableSkeleton, toast,
+  Modal, PageHeader, Pagination, Select, Table, TableSkeleton, TableWrap, toast,
 } from '@/shared/ui';
 import { getList, patchItem, apiErrorMessage } from '@/shared/lib/api';
 import { formatDateTime } from '@/shared/lib/format';
@@ -104,6 +104,9 @@ export default function WarehouseTransfersPage() {
           <ErrorBlock message={apiErrorMessage(transfersQuery.error)} onRetry={() => transfersQuery.refetch()} />
         ) : (
           <>
+            {/* UX-2-FIX (🟡 4-band) — `TableWrap` 768px'da jadvalni sahifa
+                emas, shu konteyner ICHIDA aylantiradi. */}
+            <TableWrap>
             <Table>
               <thead>
                 <tr>
@@ -149,6 +152,7 @@ export default function WarehouseTransfersPage() {
                 </tbody>
               )}
             </Table>
+            </TableWrap>
 
             {meta ? (
               <Pagination

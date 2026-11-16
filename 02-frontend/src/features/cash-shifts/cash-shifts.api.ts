@@ -24,11 +24,20 @@ export function useCurrentCashShift(warehouseId: number | '') {
   });
 }
 
-/** `GET /cash-shifts` — tarix (ADMIN/MENEJER). */
-export function useCashShifts(params?: ListParams) {
+/**
+ * `GET /cash-shifts` — tarix (ADMIN/MENEJER).
+ *
+ * UX-2-FIX (🔵 5-band) — backend `@Roles(ADMIN, MENEJER)` bilan
+ * himoyalangan (OMBORCHI/SOTUVCHI uchun 403). Ilgari `enabled` yo'q edi —
+ * `CashShiftPage.tsx` sahifasini SOTUVCHI ochganda ham bu so'rov yuborilib,
+ * har safar "jim" 403 (foydasiz so'rov, konsol shovqini) qaytardi.
+ * `CashShiftPage.tsx` endi `canSeeHistory` (`isManager`) bilan o'chiradi.
+ */
+export function useCashShifts(params?: ListParams, enabled = true) {
   return useQuery({
     queryKey: qk.cashShifts.list(params),
     queryFn: () => getList<CashShift>('/cash-shifts', params),
+    enabled,
   });
 }
 

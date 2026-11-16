@@ -5,7 +5,7 @@ import { AlertTriangle, Download, Package, Pencil, Trash2 } from 'lucide-react';
 import { Line, LineChart, ResponsiveContainer } from 'recharts';
 import {
   Breadcrumb, Button, Card, CardBody, CardHeader, ConfirmModal, EmptyState,
-  ErrorBlock, LoadingBlock, MovementTypeBadge, Num, PageHeader, StockLevelBadge, Table,
+  ErrorBlock, LoadingBlock, MovementTypeBadge, Num, PageHeader, StockLevelBadge, Table, TableWrap,
 } from '@/shared/ui';
 import { apiErrorMessage } from '@/shared/lib/api';
 import { formatDate, formatMoney, formatQuantity } from '@/shared/lib/format';
@@ -202,6 +202,10 @@ export default function ProductDetailPage() {
           <Card>
             <CardHeader title="Omborlar bo'yicha qoldiq" />
             <CardBody>
+              {/* UX-2-FIX (🟡 4-band) — `TableWrap` sahifa darajasidagi
+                  gorizontal skrollning oldini oladi (`OrderDetailPage.tsx`
+                  bilan bir xil naqsh). */}
+              <TableWrap>
               <Table>
                 <thead>
                   <tr>
@@ -229,6 +233,7 @@ export default function ProductDetailPage() {
                   })}
                 </tbody>
               </Table>
+              </TableWrap>
               <div className="row flex-between" style={{ borderTop: '1px solid var(--border)', paddingTop: 'var(--sp-3)' }}>
                 <span className="t-small strong">Jami</span>
                 <span className="t-small strong"><Num value={stockRow?.total} suffix={product.unit?.short_name} /></span>
@@ -239,6 +244,7 @@ export default function ProductDetailPage() {
           <Card>
             <CardHeader title="Oxirgi harakatlar" />
             <CardBody>
+              <TableWrap>
               <Table>
                 <thead>
                   <tr>
@@ -266,6 +272,7 @@ export default function ProductDetailPage() {
                   ))}
                 </tbody>
               </Table>
+              </TableWrap>
             </CardBody>
           </Card>
 

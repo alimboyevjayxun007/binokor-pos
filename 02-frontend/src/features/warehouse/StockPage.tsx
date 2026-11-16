@@ -135,7 +135,13 @@ export default function StockPage() {
               </div>
               <div className="flex flex-col text-right">
                 <span className="t-caption muted">Qiymat</span>
-                <span className="t-body-strong">{summary ? formatMoneyShort(summary.total_value) : '—'}</span>
+                <span
+                  className="t-body-strong"
+                  title={summary ? formatMoney(summary.total_value) : undefined}
+                  aria-label={summary ? `Qiymat: ${formatMoney(summary.total_value)}` : undefined}
+                >
+                  {summary ? formatMoneyShort(summary.total_value) : '—'}
+                </span>
               </div>
             </div>
           </button>
@@ -159,7 +165,13 @@ export default function StockPage() {
                 </div>
                 <div className="flex flex-col text-right">
                   <span className="t-caption muted">Qiymat</span>
-                  <span className="t-body-strong">{formatMoneyShort(w.value)}</span>
+                  <span
+                    className="t-body-strong"
+                    title={formatMoney(w.value)}
+                    aria-label={`Qiymat: ${formatMoney(w.value)}`}
+                  >
+                    {formatMoneyShort(w.value)}
+                  </span>
                 </div>
               </div>
             </button>

@@ -256,7 +256,7 @@ export default function DashboardPage() {
                 <Skeleton height={240} />
               ) : (
                 <div className="table-wrap" style={{ boxShadow: 'none' }}>
-                  <Table>
+                  <Table className="dash-table">
                     <thead>
                       <tr>
                         <th>Raqam</th>
