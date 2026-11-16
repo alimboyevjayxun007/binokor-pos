@@ -1034,3 +1034,365 @@ Raqamlar barcha hujjatlarda izchil: 175 unit / 278 e2e / 186 frontend / 174/174 
 ### Yagona qolgan qaror: git commit
 BRIEF qoidasi bo'yicha hech bir agent commit qilmadi — barcha o'zgarishlar ishchi daraxtda
 (221 fayl o'zgargan, 124 yangi). Commit qilish yoki qilmaslik — **foydalanuvchining qarori**.
+
+---
+
+# 2-BOSQICH: SUPERADMIN PANELI VA KO'P DO'KONLILIK (2026-11-15 dan)
+
+Foydalanuvchi yangi talab berdi: **superadmin paneli** — alohida qurilish mollari
+do'konlarini yaratish, foydalanuvchilarni yaratish, ularning **to'liq ruxsatlarini**
+boshqarish, do'konga biriktirish va **to'liq auditni** ko'rish. Shu bilan birga
+**frontenddagi barcha buglarni** to'liq hal qilish.
+
+## Commit holati (2026-11-15, 15:20)
+1-bosqich ishi **4 ta commit** bilan lokal saqlandi (ishchi daraxt toza):
+`db(sxema)` → `backend` → `frontend` → `docs`.
+**Push qilinmadi — git remote sozlanmagan** (`git remote -v` bo'sh). Foydalanuvchidan
+remote manzili so'raldi.
+
+## Bosqich jadvali
+| Bo'lim | Mazmun | Holati |
+|---|---|---|
+| **QM-2** | Qabul mezonlari hujjati `ACCEPTANCE-2.md` (1343 qator, 33 vazifa ID) | 🟢 tayyor |
+| **UX-2** | Frontend 2-tur auditi | 🟢 tugadi (2🔴 + 2🟡 + 2🔵) |
+| **MT** | 1-bosqich: tenant backbone, RLS, izolyatsiya testlari (MT-01..10 + AUD-01) | 🟡 ishchi agent ishlayapti |
+| **PRM-SPEC** | Ruxsat kodlari katalogi (`PRM-RUXSATLAR.md`) | 🟢 tayyor — **78 endpoint / 49 ruxsat kodi** |
+| **PRM** | Ruxsatlar (permission) modeli — amalga oshirish | 🔴 MT va PRM-SPEC ni kutadi |
+| **SA-SPEC** | Superadmin panel UI spetsifikatsiyasi (`SA-PANEL-SPEC.md`, 580 qator) | 🟢 tayyor — 6 sahifa |
+| **SA** | Superadmin paneli (backend + frontend) | 🔴 navbatda |
+| **UX-2-FIX** | 2-tur auditdan chiqqan 6 nuqson | 🟢 hammasi tuzatildi |
+
+## Managerning asosiy xavotiri (foydalanuvchiga aytilgan)
+Ko'p do'konlilikka o'tish — **loyihadagi eng xavfli o'zgarish**: 23 jadval va ~40
+endpointga `store_id` izolyatsiyasi retroaktiv qo'shiladi, va **bitta unutilgan filtr
+boshqa do'konning ma'lumotini jimgina oshkor qiladi**. Shu sababli avval qabul mezonlari
+yozildi — ayniqsa "A do'koni foydalanuvchisi B do'koni ma'lumotini ko'ra olmaydi" degan
+**izolyatsiya test matritsasi** majburiy talab qilib qo'yildi, va `store_id` ning
+so'rov tanasidan emas, **faqat tokendan** olinishi sharti (avvalgi ko'riklarda shu turdagi
+xatolar topilgan edi).
+
+
+## QM-2 — `ACCEPTANCE-2.md` tayyor (2026-11-15, 18:50)
+Agent hisobot bermay uzilgan, lekin **hujjat to'liq**: arxitektura tahlili (A.1-A.7),
+qabul mezonlari (**MT** ko'p do'konlilik, **PRM** ruxsatlar, **SA** superadmin,
+**AUD** audit — jami **33 vazifa ID**), xavflar va 5 bosqichli reja.
+
+### Asosiy arxitektura qarorlari (manager qabul qildi)
+**Izolyatsiya — qatlamli himoya (a)+(c)+(d), (b) rad etildi.** Agent loyihaning
+**o'z tarixiga** tayandi: `canSeePurchasePrice` naqshi ("qoida bitta joyda, chaqiruv
+hamma joyda") **6 marta** teshilgan — tenant uchun bu qabul qilinmaydi. Shuning uchun:
+- (a) `storeId` **faqat tokendan** (`JwtStrategy.validate` DB dan o'qiydi, JWT payload'ga
+  ishonilmaydi — ruxsat o'zgarishi keyingi so'rovda darhol kuchga kirishi uchun);
+- (c) **PostgreSQL RLS** `FORCE ROW LEVEL SECURITY` bilan — xato rejimi "sizish" dan
+  "bo'sh natija" ga aylanadi; superadmin uchun RLS ni aylanib o'tish **aniq
+  annotatsiyalangan** `withSuperadminContext()` orqali, hech qachon "unutilgan" yo'l bilan emas;
+- (d) servis darajasidagi filtr **ikkinchi** himoya chizig'i sifatida saqlanadi.
+- (b) TypeORM subscriber **rad etildi** — asos: loyihada `createQueryBuilder` 15+ joyda
+  ishlatiladi, subscriber ularni ko'rmaydi; `afterLoad` esa qatorni bazadan **olib
+  kelgandan keyin** filtrlaydi, ya'ni boshqa do'kon qatori xotiraga chiqib ketadi.
+- **Strukturaviy CI testi (MT-09):** `pg_policies` dagi RLS yoqilgan jadvallar bilan
+  `store_id` ustuni bor jadvallar solishtiriladi — farq bo'lsa test qulaydi. Ya'ni yangi
+  jadval qo'shib RLS ni yoqish unutilsa, inson ko'rigiga qolmaydi.
+
+**Agent topgan muhim ziddiyat:** `orders.order_number` **global UNIQUE**, lekin
+hisoblagich endi `(store_id, year)` bo'yicha mustaqil bo'ladi → ikki do'kon bir xil
+`SOT-2026-000001` ishlab chiqarib UNIQUE ni buzadi. Yechim: `UNIQUE(store_id, order_number)`.
+Ikkinchi ogohlantirish: `warehouses` (filial) va `stores` (do'kon) atamalari aralashmasligi
+— kod/API/UI da "do'kon" so'zi `warehouse` o'rnida **hech qachon** ishlatilmaydi.
+
+**SUPERADMIN** — `UserRole` enumiga 5-qiymat (alohida login-realm emas), chunki mavjud
+`RolesGuard` yangi qiymat bilan o'zgarishsiz to'g'ri ishlaydi; lekin O'RQ-547 bo'yicha
+SUPERADMIN do'kon-skopli endpointlarga **umuman kira olmaydi** (controller darajasida
+erta rad etish) — "cross-store ko'rish" va "ichkariga kirish" aniq ajratiladi.
+
+### 5 bosqichli reja
+1. **Tenant backbone + izolyatsiya testlari** (MT-01..10) — birinchi, chunki PRM va SA
+   ikkisi ham `store_id` ga muhtoj. Tugash mezoni: `tenancy-isolation.e2e-spec.ts` (44+
+   holat) **3 marta ketma-ket** yashil + mavjud 278 e2e / 186 frontend **regressiyasiz**.
+2. **Ruxsatlar modeli** (PRM) — SUPERADMIN enumga shu bosqichda qo'shiladi, barcha
+   `UserRole` ishlatilishi grep bilan tekshiriladi (639 test buzilmasligi uchun).
+3. **Superadmin backend** (SA-01..07, 09).
+4. **Audit kengaytmasi** (AUD) — lekin AUD-01 (ADMIN faqat o'z do'koni auditini ko'rishi)
+   **1-bosqich bilan birga**, chunki bu yangi funksiya emas, mavjud endpointning
+   xavfsizlik tuzatishi.
+5. **Frontend** (SA-08 + UI qismlari) + yangi panel uchun alohida UI/UX auditi.
+
+
+## Frontend 2-tur auditi (2026-11-15, 19:30)
+### 🔴 1. Filiallararo ko'chirishda "qisman qabul" BUTUNLAY ishlamaydi
+`GET /warehouse-transfers` (ro'yxat) javobida `items` **yo'q** (faqat `item_count`), modal
+esa `transfer.items` ni kutadi → birorta miqdor-input render qilinmaydi va tasdiqlashda
+`{"items":[]}` yuboriladi, backend **to'liq** miqdorni qabul qiladi. Ya'ni **omborchi
+hech qachon kam kelgan tovarni qayd eta olmaydi** — RET-06 ning asosiy maqsadi (yo'lda
+yo'qolgan tovar uchun javobgarlik) amalda ishlamaydi. Backend to'g'ri, frontend imkon bermaydi.
+
+### 🔴 2. "Kritik qoldiq" signali ishonchsiz — shovqinga aylangan
+`stock_level` **eng kam zaxirali ombor** bo'yicha hisoblanadi, lekin ro'yxatda **umumiy**
+qoldiq ko'rsatiladi → ekranda "997 dona" va qizil "Kritik" yonma-yon; sarlavhada
+"123 ta mahsulot · **123 tasi** kritik" (100%). Production'da ham mahsulot bitta filialda
+tugasa butun ro'yxat "Kritik" bo'ladi → xodimlar signalni e'tiborsiz qoldirishni o'rganadi
+va **haqiqiy tanqislik yashirinadi**.
+**Manager qarori:** `stock_level` ko'rilayotgan doiraga mos bo'lsin — global ro'yxatda
+`total_stock` bo'yicha, `warehouseId` filtri bilan esa **aynan o'sha ombor** bo'yicha;
+dashboard bilan bir xil ta'rif.
+
+### 🟡 3-4
+- POS da "Sotuvni yakunlash" **izohsiz** o'chiq turadi (mijoz tanlanmagani sababli) —
+  kassir nega ishlamayotganini tushunmaydi. Qo'shimcha: qurilish mollarida xaridorlarning
+  katta qismi bir martalik, lekin **standart "Noma'lum xaridor"** mijozi yo'q.
+- Sotuv tafsiloti jadvali 768px da **81px** chiqib ketadi va sahifa darajasida gorizontal
+  skroll paydo bo'ladi (o'lchangan: 760px jadval / 679px konteyner).
+
+### 🔵 5-6
+- `useFiscalStatus` va kassa smenasi tarixi **rolga qaramay** so'raladi → har safar
+  konsolda 403 (xavfsizlik muammosi yo'q, behuda so'rov).
+- `assignDelivery()` da `is_active` tekshirilmaydi — dropdown xavfsiz, lekin to'g'ridan-
+  to'g'ri so'rov bilan **bloklangan xodimga** yetkazish tayinlash mumkin (D3 da qayd etilgan ochiq band).
+
+### ✅ Tasdiqlangan (nuqson yo'q)
+Kassa smenasi (X/Z, farq −5 000 aniq, majburan yopish faqat ADMIN), termal chek
+(`@media print`, 58/80mm, "FISKAL CHEK EMAS", soxta qiymat yo'q), fiskal "Qayta urinish"
+(hech qachon soxta "muvaffaqiyatli" bermaydi), **yetkazish PII chegarasi to'liq ishlaydi**
+(tayinlangan omborchi ko'radi → "Yetkazildi" dan keyin yo'qoladi), ta'minotchi tafsiloti
+rol himoyasi, narx-override ko'rinishi faqat ADMIN/MENEJER uchun, **SEC-05 ning 9 qatori
+regressiyasiz**. Barcha sahifalarda kutilmagan JS xatosi, `undefined`/`NaN` yoki oq ekran
+**topilmadi**.
+
+Portlar to'xtatilgan; `binokor_db` ga **birorta so'rov yuborilmagan** (bitta tasodifiy
+urinish ruxsat tizimi tomonidan bloklangan).
+
+## UX-2-FIX bajarildi (2026-11-15, 20:15)
+
+Yuqoridagi "Frontend 2-tur auditi" bo'limining barcha 6 bandi tuzatildi:
+
+- **1 (🔴):** `ReceiveTransferModal.tsx` endi modal ochilganda `GET
+  /warehouse-transfers/:id` (tafsilot, `items` bilan) alohida so'raydi
+  (`enabled: !!transfer`, yuklanish holati bilan), so'ng har bir qator uchun
+  miqdor inputi render qilinadi (standart -- yuborilgan miqdor, oshirish
+  mumkin emas) va "Yo'qotish: N dona" ko'rinadi. `ReceiveTransferModal.test.tsx`
+  (yangi fayl, 5 test).
+- **2 (🔴):** `stock_level` endi `warehouseId` filtrisiz (global ro'yxat,
+  dashboard) **umumiy qoldiq** (`sa.total`) bo'yicha, filtr bilan esa **aynan
+  shu ombordagi** qoldiq bo'yicha hisoblanadi ("eng yomon ombor" o'rniga) --
+  `common/stock-level.util.ts`dagi yangi `levelSql()` SQL shablon funksiyasi,
+  `ProductsService.levelSqlFor()`. Dashboard "Kritik qoldiq" (`low_stock_count`)
+  xuddi shu ta'rifga o'tkazildi (`ReportsService.countCriticalProducts()`,
+  `is_active` filtri bilan ham moslashtirildi) -- ro'yxat va dashboard soni
+  endi izchil. `products.e2e-spec.ts`ga yangi describe bo'limi (4 test, shu
+  jumladan dashboard-ro'yxat izchillik tekshiruvi).
+- **3 (🟡):** "Sotuvni yakunlash" tugmasi o'chiq bo'lsa ANIQ sabab yoziladi
+  (tugma ostida + `title`), "Mijoz" maydoni yulduzcha bilan majburiy
+  ko'rsatiladi. `seed.ts`ga (faqat YANGI o'rnatishlar uchun) standart
+  "Noma'lum xaridor" mijozi qo'shildi, POS'da bir bosishda tanlanadi.
+  Mavjud o'rnatishlar uchun eslatma `ISHGA-TUSHIRISH.md` 8b-bandida.
+  `NewOrderPage.test.tsx`ga 4 yangi test.
+- **4 (🟡):** "Sotuv tarkibi" (va "To'lovlar tarixi") jadvallari `TableWrap`
+  (mavjud `.table-wrap` naqshi) bilan o'raldi -- 768px'da jadval SAHIFA
+  emas, shu konteyner ICHIDA aylanadi. Qidiruv natijasida **yana 4 sahifada**
+  xuddi shu nuqson topildi (`CashShiftPage.tsx`, `WarehouseTransfersPage.tsx`,
+  `ProductDetailPage.tsx` -- 2 jadval, `SupplierDetailPage.tsx` -- 2 jadval) --
+  ularning hammasi ham tuzatildi. (`ReportsPage.tsx`/`DashboardPage.tsx`
+  tekshirildi -- ular allaqachon xom `className="table-wrap"` bilan to'g'ri
+  edi, o'zgarish kerak emas edi.)
+- **5 (🔵):** `useFiscalStatus(orderId, canHandlePayment)` va
+  `useCashShifts(params, canSeeHistory)` -- ikkisi ham endi ruxsati yo'q
+  rol uchun so'rov umuman yubormaydi (`enabled` parametri, backend
+  `@Roles` bilan bir xil to'plam).
+- **6 (🔵):** `assignDelivery()` endi `is_active`ni tekshiradi, nofaol
+  xodimga tayinlash `400` bilan rad etiladi ("Yetkazuvchi xodim bloklangan
+  (nofaol)...").
+
+**Test natijalari (oldin -> keyin):** backend unit 175 -> 175 (o'zgarmagan);
+backend e2e 278 -> 283 (+5); frontend 186 -> 199 (+13). Barcha `tsc`/`lint`/
+`build` (backend va frontend) toza. `binokor_db`ga tegilmagan, migratsiya
+kerak emas edi (sxema o'zgarishi yo'q).
+
+
+
+## UX-2-FIX bajarildi (2026-11-15, 20:15) — manager tasdig'i
+1. **Qisman qabul ishlaydi:** modal endi `GET /warehouse-transfers/:id` ni alohida so'raydi
+   (`OrderDetailPage` naqshi), miqdor inputlari render bo'ladi, **"Yo'qotish: N dona"**
+   qizil rangda ko'rinadi, ortiqcha miqdorga yo'l qo'yilmaydi. 5 yangi test.
+2. **`stock_level` yangi ta'rifi:** yangi `common/stock-level.util.ts`; global ro'yxat va
+   dashboard **umumiy qoldiq** bo'yicha, `warehouseId` filtri bilan **aynan o'sha ombor**
+   bo'yicha. `ReportsService.countCriticalProducts()` ham shu ta'rifga o'tkazildi — dashboard
+   soni va `/products/low-stock` soni endi **bir xil asosdan**. Per-ombor ko'rinishlar
+   (`findOne`, StockPage, dashboard pastki ro'yxati) ataylab eski mantiqda qoldirildi —
+   ular operatsion maqsadga xizmat qiladi (qaysi filialda tugagan), headline KPI emas.
+3. **POS:** mijoz maydoni yulduzcha bilan majburiy, tugma o'chiq bo'lsa **aniq sabab**
+   ko'rsatiladi; `seed.ts` ga standart **"Noma'lum xaridor"** mijozi va POS da bir bosishli
+   tugma qo'shildi (faqat yangi o'rnatishlar uchun; mavjudlari uchun `ISHGA-TUSHIRISH.md`
+   8b-bandida eslatma). MSW mock ham yangilandi.
+4. **Jadval overflow:** 6 sahifada 8 jadval `TableWrap` ga o'raldi; `ReportsPage`/`DashboardPage`
+   allaqachon to'g'ri edi.
+5. **Behuda 403 so'rovlari:** `useFiscalStatus` va kassa smenasi tarixi endi `enabled` sharti
+   bilan rolga qarab yuboriladi.
+6. **`assignDelivery`** nofaol xodimga tayinlashni 400 bilan rad etadi (D3 ochiq bandi yopildi).
+
+O'lchov: backend unit 175 (o'zgarmagan), e2e **278 → 283**, frontend **186 → 199**;
+`tsc`/lint/build toza. Migratsiya kerak bo'lmadi, `binokor_db` ga tegilmadi.
+
+
+## Ketma-ket tekshiruv darvozasi va maksimal parallellik (2026-11-16, 00:10)
+Foydalanuvchi **ketma-ket takroriy tekshiruvlar** va maksimal agent parallelligini talab qildi.
+
+### MT agentiga kuchaytirilgan darvoza berildi
+E2e **5 marta**, `tenancy-isolation` yolg'iz **5 marta**, frontend **3 marta**, unit **2 marta**,
+integratsiya skripti **2 marta**, toza o'rnatish sinovida ham e2e **2 marta** — barchasi
+ketma-ket va har safar yashil. Har progondan keyin **strukturaviy invariantlar** qayta
+tekshiriladi: `store_id` jadvallari = RLS jadvallari, indekssiz FK = 0, `.skip`/`.only` yo'q,
+`binokor_db` 48/18/109/93, `dist/` da mock yo'q.
+
+### Parallel ishlayotgan 5 agent (fayl doiralari kesishmaydi)
+| Agent | Doira |
+|---|---|
+| **MT** (1-bosqich) | `03-backend/src/**`, `03-backend/test/**`, `04-database/sql/**`, `04-database/testlar/**` |
+| **TEKSHIRUV** ✅ | `tekshiruvlar.sh` tayyor va o'zi sinaldi (7 bosqich) |
+| **PRM-SPEC** | faqat `docs/ishlar/PRM-RUXSATLAR.md` (o'qish + bitta hujjat) |
+| **SA-SPEC** | faqat `docs/ishlar/SA-PANEL-SPEC.md` (o'qish + bitta hujjat) |
+| **FIGMA** ✅ | 12 freym token darajasida solishtirildi — **1🔴 + 5🟡 topildi**; **FIGMA-FIX** tuzatayapti |
+
+### Manager o'zi topgan nuqson (MT ga topshirildi)
+`store_id` ustuni **15** jadvalda, RLS esa **14** tasida — farq **`audit_logs`**. Bu aynan
+MT-09 strukturaviy testi ushlashi kerak bo'lgan holat, lekin test hali yozilmagani uchun
+qo'lda topildi. MT ga: yoki RLS yoqilsin (AUD-01 bilan izchil), yoki MT-09 da **aniq
+istisno** sifatida belgilanib sababi izohlansin — yarim holat qolmasin.
+
+
+## PRM-SPEC tayyor (2026-11-16, 00:40)
+`docs/ishlar/PRM-RUXSATLAR.md` — **78 HTTP endpoint**, **18 controller** to'liq
+inventarizatsiya qilindi (har biri `fayl:qator` bilan), **49 ruxsat kodi** taklif qilindi:
+45 tasi mavjud `@Roles` matritsasidan **aynan** chiqarilgan (jim xatti-harakat o'zgarishi
+bo'lmasligi uchun), 4 tasi SUPERADMIN-only platforma kodlari (`platform.stores.manage`,
+`platform.users.manage`, `platform.permissions.manage`, `platform.audit.read`).
+
+**Maydon darajasidagi niqoblash bo'yicha qaror (men qabul qildim):** tannarx/PII/moliyaviy
+KPI uchun ruxsat kodi **qilinmadi** — `pricing.util`/`customer-pii.util`/`financial-kpi.util`
+alohida mexanizm sifatida qoladi. Asos: guard arxitekturasi "hammasi yoki hech narsa" 403
+beradi, bu util'lar esa **bitta javob ichida qisman** maydon olib tashlaydi — bu ikki xil
+muammo. Kelajakda ularni ruxsat formulasiga ulash **aniq backlog** (PRM-09) sifatida
+qoldirildi.
+
+**`role-permissions-consistency.spec.ts` tamoyili:** AST tahlili emas, Nest'ning o'z
+`Reflector`/`SetMetadata` mexanizmi orqali (metod `@Roles` klassni override qilishi
+`roles.guard.ts:17` bilan bir xil hisobga olinadi) + statik `route-permission-map.ts`.
+**Ikki tomonlama to'liqlik:** xaritada yo'q yangi endpoint ham, controllerda o'chirilgan
+metodga ishora qiladigan "osilib qolgan" yozuv ham ushlanadi.
+
+**Xavflar:** (1) matritsaning jim o'zgarishi → konsistentlik testi merge'ni bloklaydi;
+(2) `deny` override tufayli xodim tushunmay qolishi → audit yozuvi + keshsiz qayta hisoblash
++ 403 dan keyin `/auth/me` ni qayta so'rab tushunarli xabar; (3) **ADMIN o'ziga ruxsat
+qo'shib olishi** → ikki qatlam: `@Roles(SUPERADMIN)` qattiq guard **va** seed darajasida
+`platform.permissions.manage` hech qachon ADMIN qatoriga yozilmasligi ("default deny"),
+ikkinchisi ham konsistentlik testi bilan tasdiqlanadi.
+
+
+## SA-SPEC tayyor (2026-11-16, 00:55)
+`docs/ishlar/SA-PANEL-SPEC.md` — **6 sahifa** spetsifikatsiya qilindi: do'konlar ro'yxati,
+do'kon tafsiloti, foydalanuvchilar, foydalanuvchi tafsiloti (Do'konlar + Ruxsatlar tab'lari),
+audit (barcha do'konlar), va ixtiyoriy superadmin dashboard.
+
+### Dizayner qarori — **alohida `SuperadminLayout`** (mavjud `AppLayout` emas)
+Asos juda yaxshi: `AppLayout.tsx` ichida `useLowStockProducts(5)` (topbar bildirishnomasi)
+va `useGlobalSearch` (`/products`, `/customers`, `/orders` ga so'rov) **shartsiz** chaqiriladi
+— SUPERADMIN tokeni bilan bular SA-09 bo'yicha **har doim 403** beradi. Buni "shartli
+o'chirish" bilan tuzatish mumkin edi, lekin bu aynan nuqsonlar registridagi "bitta komponent
+ichida ikki rol uchun shartli mantiq" xatosi naqshini takrorlardi. Alohida layout bilan
+do'kon-skopli so'rovlar **strukturaviy ravishda mavjud emas** (chaqirish joyi yo'q) va SA-09
+xavfi kod darajasida yo'qoladi. CSS klasslari o'zgarishsiz qayta ishlatiladi — faqat yangi JSX.
+
+### Boshqa qarorlar
+- **Do'kon tanlash (SA-06):** alohida sahifa emas, `LoginPage` ichida **ikkinchi qadam modali**;
+  `auth.store.ts` buni `register()` dagi `pending` javob naqshi bilan bir xil uslubda
+  qayta ishlaydi. Bitta do'konli foydalanuvchi uchun oqim **o'zgarmaydi** (regress yo'q).
+- **Ruxsatlar UI si (PRM-02) — uch aniq holat:** "Roldan" (kulrang, passiv), "Qo'lda
+  berilgan" (rangli), "Qo'lda taqiqlangan" (qizil). **Beshta xavfli ruxsat** (tannarx
+  ko'rish, moliyaviy hisobot, to'lov qabul qilish, auditni ko'rish, mijoz kontakti) alohida
+  bo'limda va yoqishdan oldin `ConfirmModal` bilan.
+- **Yangi komponent o'ylab chiqarilmadi** — 20+ mavjud komponent qayta ishlatiladi
+  (`fayl:qator` bilan ko'rsatilgan), namuna sifatida `UsersPage`, `AuditLogsPage`,
+  `SupplierDetailPage` naqshlari olingan.
+- **Oldindan shart qayd etildi:** `domain.ts` dagi `UserRole` ittifoqiga `SUPERADMIN`
+  qo'shilishi kerak (PRM bosqichida bajariladi).
+
+
+## TEKSHIRUV darvozasi tayyor (2026-11-16, 01:30)
+`tekshiruvlar.sh` (repo ildizi, 7 bosqich): statik → unit ×N → e2e ×N → frontend ×N →
+buildlar → **strukturaviy invariantlar** → ixtiyoriy integratsiya (jonli serverni o'zi
+ko'taradi va `trap` bilan **albatta** to'xtatadi).
+Bayroqlar: `--e2e N`, `--unit N`, `--front N`, `--integratsiya [N]`, `--tez`,
+`--rls-istisno`, `--db-kutilgan`, `--json`, `--yordam`. DB paroli `.env` dan o'qiladi va
+hech qayerda chiqarilmaydi. `README.md` va `docs/ISHGA-TUSHIRISH.md` ga qo'shildi
+(chiqarishdan oldin `./tekshiruvlar.sh --integratsiya 2` tavsiyasi).
+
+### 🔴 Skript o'zini sinaganda IKKI HAQIQIY NUQSON topdi (va tuzatdi)
+1. **Eng muhimi — yolg'on "OK":** `if ! cmd; then rc=$?; fi` naqshi bash semantikasi bo'yicha
+   **har doim `rc=0`** qaytaradi. Natijada **e2e 22 ta test yiqilganda ham skript "✅ OK"
+   deb ko'rsatardi** — ya'ni darvozaning o'zi ishonchsiz bo'lardi. `if cmd; then rc=0;
+   else rc=$?; fi` ga almashtirildi va "N yiqildi" sonini o'qiydigan **ikkinchi himoya
+   chizig'i** qo'shildi.
+2. Parametr kengaytirish ichidagi apostrof butun faylni sintaksis xatosiga olib kelardi.
+3. (kosmetik) `comm` tartib ogohlantirishi — `LC_ALL=C` bilan tuzatildi.
+
+Bu — "tekshiruvchini ham tekshirish kerak" degan qoidaning amaliy tasdig'i: agar skript
+o'zi sinalmaganda, u butun loyihani **yashil deb yolg'on ko'rsatib** turardi.
+
+### Skript o'lchagan hozirgi holat (MT ishi davom etmoqda)
+- backend unit **3 yiqilgan**, e2e **22 yiqilgan** (3 progonda bir xil → flaky emas,
+  barqaror regress), integratsiya **171/174** (3 POS-03 testi);
+- frontend **199/199 yashil** (2 progon), buildlar ✅;
+- **strukturaviy invariantlar hammasi yashil:** `store_id`/RLS mos (`audit_logs` istisnosi),
+  indekssiz FK **0**, `.skip`/`.only` yo'q, `dist/` toza, migratsiyalar **01-26 uzluksiz**,
+  `ALL_ENTITIES` **24 = 24**, `binokor_db` **48/18/109/93**.
+
+Bu raqamlar MT agentiga aniq ro'yxat sifatida uzatildi: yakunlashdan oldin
+**3 unit + 22 e2e + 3 integratsiya** testi yashil bo'lishi shart.
+
+
+## Dizayn-moslik auditi (2026-11-16, 05:50) — 12 freym token darajasida
+**Yaxshi xabar:** `01-figma-dizayn/tokens/tokens.css` va `02-frontend/src/styles/tokens.css`
+— **bayt-baytiga bir xil** (106 CSS o'zgaruvchi, 0 farq). Sarlavha/subtitle/tugma/karta/
+jadval/badge tokenlari **aynan mos** (o'lchangan: 24px/700/lh32, 40px tugma, r12px karta,
+52px jadval qatori, barcha badge ranglari) — umumiy qatlamda **drift yo'q**.
+
+### 🔴 Inter shrifti HECH QACHON yuklanmaydi (butun ilovaga ta'sir qiladi)
+`02-frontend/index.html` da Google Fonts `<link>` lari **umuman yo'q**, `package.json` da
+shrift paketi ham yo'q. Brauzerda tasdiqlangan: **`document.fonts` bo'sh massiv**. Ya'ni
+`--font-sans: "Inter", ...` e'lon qilingan, lekin Inter hech qanday yo'l bilan yuklanmaydi
+va ilova **12+ sahifada** fallback shriftda chiqadi. Sinov mashinasida OS da Inter o'rnatilgan
+bo'lsa bu **sezilmay qoladi** — aynan shuning uchun hech kim payqamagan.
+
+**Manager qarori: Google Fonts `<link>` EMAS, `@fontsource/inter` bilan o'zida joylash.**
+Sabab: bu **lokal serverda** ishlaydigan do'kon ERP si — internet sekin yoki yo'q bo'lsa
+tashqi shrift yuklanmaydi va ilova baribir fallback'ga tushadi; bundan tashqari tashqi
+domenga so'rov maxfiylik jihatidan ham keraksiz. `@fontsource` bundle ichiga kiradi va
+**oflayn ishlaydi**.
+
+### 🟡 Qolgan 5 band va qarorlar
+- **Dashboard mini-jadvali:** maketda `.dash-table` (td 28px / padding 4px), amalda oddiy
+  `.table` (**52px / 12px**) — +24px balandlik, kartada kamroq qator. Qoida `shell.css` ga
+  ko'chiriladi va qo'llanadi.
+- **Ombor "Qiymat" formati:** maketda to'liq ("712 300 000 so'm"), amalda qisqartirilgan
+  ("783,9 mln") — `LOYIHA-BRIEF` 8-bandiga zid. **Murosa:** tor kartada qisqartirilgan
+  qoladi, lekin to'liq qiymat `title`/`aria-label` da **majburiy**, va chetlanish brief
+  moslik jadvalida **hujjatlashtiriladi** (jim qolmaydi).
+- **PDF eksport** `disabled` holatda turadi → **olib tashlanadi** (mavjud bo'lmagan
+  funksiyani UI da reklama qilmaslik), backlog'ga yoziladi.
+- **Register'da Rol/Ombor yo'qligi** — SEC-01 bo'yicha **ataylab** (mijoz o'ziga ADMIN
+  rolini tanlab olmasligi uchun). Kod o'zgarmaydi, faqat brief va nuqsonlar registrida
+  izohlanadi.
+- **Profilda "Ombor" selecti** — `users` da bunday maydon bo'lmasa, bu ma'lumot modeliga
+  yangi maydon talab qiladi → doiradan tashqari, backlog'ga.
+- Kosmetik: grafik legendasi tartibi, 5-KPI grid moslashuvi, ustun sarlavhalari uzunligi.
+
+### Yangi 5 sahifa (maketi yo'q) — dizayn izchilligi ✅
+`CashShiftPage`, `WarehouseTransfersPage`, `SupplierDetailPage`, `AuditLogsPage`,
+`PrivacyPage` — hammasi mavjud `Card`/`Badge`/`Table` komponentlari va `shell.css`
+utility klasslarini ishlatadi, **birorta "o'zidan o'ylab topilgan" CSS klass yo'q**.
+Kassa smenasi holati mavjud `badge--yangi`/`badge--tolangan` semantikasini oqilona
+qayta ishlatgan.
+
+### Auditorning halol cheklovi
+Brauzer paneli 1440px da to'liq screenshot ololmagan (~500px dan keyin kesadi), shuning
+uchun dalillar **`getComputedStyle`/`getBoundingClientRect` orqali o'lchangan raqamlar**
+— sof piksel solishtiruv emas, lekin "aniq raqamlar" talabini qondiradi.

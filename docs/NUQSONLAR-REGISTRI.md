@@ -365,6 +365,39 @@ migratsiyalar **25 ta**; `binokor_db` indekssiz FK **0**; `binokor_db`
 
 ---
 
+## 7. Dizayn-moslik audit (FIGMA-FIX, 2026-11-16) — ataylab chetlanish, nuqson emas
+
+### 7.1 Ro'yxatdan o'tish sahifasida "Rol" va "Ombor" maydonlari yo'q
+- **Qayerda:** dizayn-moslik auditi, 2026-11-16 — 12 freymni amaldagi frontend
+  bilan token darajasida solishtirish.
+- **Qanday topildi:** `02-royxatdan-otish.html` maketi (1-bosqich) va
+  `LOYIHA-BRIEF.md` 7-bo'lim (02-sahifa izohi: "F.I.Sh, email, telefon, parol,
+  rol") bilan `RegisterPage.tsx` solishtirildi — "Rol" va "Ombor" maydonlari
+  kodda yo'qligi aniqlandi.
+- **Bu nuqson EMAS:** SEC-01 bo'yicha ataylab olib tashlangan — mijoz
+  ro'yxatdan o'tishda o'ziga rol tanlab (masalan ADMIN) ololmasligi uchun; rol
+  har doim serverda belgilanadi va production muhitda yangi hisob ADMIN
+  tasdig'ini kutadi. Xuddi shu xavfsizlik qarori oldinroq ham (SEC-01 vazifasi
+  doirasida) qabul qilingan va qayta tasdiqlangan.
+- **Qaror:** kod **o'zgartirilmadi** (xavfsizlik qarori to'g'ri), freym fayli
+  (1-bosqich tarixiy deliverable) **o'zgartirilmadi** — faqat shu yozuv va
+  `docs/LOYIHA-BRIEF.md` 12.1-bo'limida hujjatlashtirildi.
+
+### 7.2 Profil sahifasida xodimning "Ombor" (uy-ombori) selecti yo'q
+- **Qayerda:** dizayn-moslik auditi, 2026-11-16.
+- **Qanday topildi:** `03-backend/src/database/entities/user.entity.ts`
+  tekshirildi — `users` jadvalida xodimning "uy-ombori"ni bildiradigan
+  maydon **umuman yo'q** (faqat teskari bog'lanish `managed_warehouses` —
+  ombor qaysi foydalanuvchi tomonidan boshqarilishini bildiradi, aksincha
+  emas).
+- **Nega kod o'zgartirilmadi:** yangi maydon ma'lumotlar modeliga o'zgarish
+  (yangi ustun/migratsiya) talab qiladi — bu FIGMA-FIX doirasidan
+  (`02-frontend/**`, `docs/**`) tashqarida va ayni paytda MT agenti
+  backend/DB'da faol ishlagani uchun **tegilmadi**.
+- **Qaror:** backlog sifatida `docs/KELGUSI-BOSQICH.md`ga qo'shildi.
+
+---
+
 ## Xulosa — nima bu ro'yxat ko'rsatadi
 
 25 ta rejalashtirilgan vazifadan tashqari, **ko'p-bosqichli ko'rik jarayonining o'zi**

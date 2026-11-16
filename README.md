@@ -130,6 +130,30 @@ Tekshirish: `npm run build && npm run test:e2e` (backend, `binokor_test` bazasid
 
 ---
 
+## Tekshiruv darvozasi
+
+Har bir bo'lim oxirida qo'lda yurgiziladigan bir xil tekshiruvlar (tsc, lint, unit,
+e2e, build, strukturaviy invariantlar, integratsiya skripti) **bitta buyruq**qa
+jamlangan — repo ildizidagi `tekshiruvlar.sh`:
+
+```bash
+./tekshiruvlar.sh                    # standart: unit x2, e2e x3, frontend x2, buildlar, struktura
+./tekshiruvlar.sh --tez              # tezkor: faqat statik tahlil + har testdan bir progon
+./tekshiruvlar.sh --integratsiya 2   # + 04-database/testlar/integratsiya-test.py 2 marta
+./tekshiruvlar.sh --yordam           # barcha bayroqlar
+```
+
+Nimani tekshiradi: backend `tsc --noEmit`/lint, frontend `tsc -b`/lint, backend
+unit va e2e testlar (`binokor_test`da, ketma-ket bir necha marta — flaky holatlarni
+ushlash uchun), frontend `vitest`, ikkala build, hamda strukturaviy invariantlar
+(`store_id`/RLS mosligi, indekssiz tashqi kalit yo'qligi, test fayllarida
+`.skip`/`.only` yo'qligi, prod buildda MSW yo'qligi, migratsiya raqamlari
+uzluksizligi, `ALL_ENTITIES` ro'yxati mosligi, `binokor_db` qator sonlari) — **faqat
+o'qish**, `binokor_db`ga hech narsa yozilmaydi. Oxirida ✅/❌ jadval va umumiy
+`PASS`/`FAIL` (chiqish kodi 0/1) chiqadi.
+
+---
+
 ## Hujjatlar
 
 - [`PROBLEM_FIX_27_10_2026.md`](PROBLEM_FIX_27_10_2026.md) — 25 ta SEC/DAT/RET/POS/SYS

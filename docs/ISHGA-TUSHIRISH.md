@@ -10,6 +10,23 @@
 
 ---
 
+## 0. Har bir chiqarishdan oldin — tekshiruv darvozasi
+
+Quyidagi 1-10 bandlarga o'tishdan **oldin**, repo ildizida:
+
+```bash
+./tekshiruvlar.sh --integratsiya 2
+```
+
+ishga tushirilishi tavsiya etiladi — bu statik tahlil (`tsc`/lint), backend
+unit/e2e va frontend testlarni bir necha marta ketma-ket, ikkala buildni,
+strukturaviy invariantlarni (`store_id`/RLS mosligi, indekssiz tashqi kalit
+yo'qligi va h.k.) va to'liq `04-database/testlar/integratsiya-test.py` ni
+(2 marta, `binokor_test`da) bitta buyruqda tekshiradi. `binokor_db`ga hech narsa
+yozilmaydi. Oxirida chiqqan `PASS`/`FAIL` jadvali — chiqarishga tayyorlik
+bo'yicha birinchi signal (batafsil: repo ildizidagi `README.md`, "Tekshiruv
+darvozasi" bo'limi).
+
 ## 1. `NODE_ENV=production` — yagona eng muhim kalit
 
 `NODE_ENV=production` butun production himoyalar to'plamini (DB_SYNCHRONIZE taqiqi,
@@ -157,6 +174,20 @@ Shuning uchun quyidagi cron namunalari endi serverga o'rnatilishi mumkin:
   migratsiya fayli qo'lda yozilishi va qo'llanishi shart (bu loyihadagi
   mavjud konventsiya — `04-...sql` dan `25-...sql`gacha barchasi shunday
   yozilgan).
+
+## 8b. "Noma'lum xaridor" standart mijozi (UX-2-FIX, faqat MAVJUD o'rnatishlar uchun)
+
+- [ ] `seed.ts`ga qo'shilgan "Noma'lum xaridor" (ko'cha xaridori uchun bir
+  bosishda tanlanadigan standart mijoz, `NewOrderPage.tsx` POS ekrani) FAQAT
+  **yangi** o'rnatishlarda (`npm run seed`) avtomatik yaratiladi — mavjud
+  `binokor_db`ga BRIEF.md 3-band bo'yicha qo'lda yozilmagan (mavjud 18 mijoz
+  o'zgarmagan).
+- [ ] Mavjud (produksion) o'rnatishda bu tugma ishlashi uchun **bitta martalik**
+  qo'lda qadam kerak: ADMIN sifatida `/customers` sahifasida (yoki
+  `POST /customers`) nomi aynan **"Noma'lum xaridor"** bo'lgan JISMONIY mijoz
+  qo'shiladi (telefon/INN shart emas) — `NewOrderPage.tsx` bu nomni ro'yxatdan
+  topib tugmani ko'rsatadi, topilmasa tugma oddiygina ko'rinmaydi (funksional
+  regress yo'q, faqat qisqartirilgan yo'l yo'q bo'ladi).
 
 ## 9. MXIK kodlarini to'ldirish (operatsion yuk, API yo'q)
 

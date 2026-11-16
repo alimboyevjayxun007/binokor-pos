@@ -438,3 +438,22 @@ konvertatsiyasi, narx darajalari, qarz nazorati, ta'minotchi balansi,
 filiallararo ko'chirish, kassa smenasi). Bularning barchasi
 `PROBLEM_FIX_27_10_2026.md`dan kelib chiqqan — bu hujjat ularni talab
 qilmagan, chunki ular 2026-10-27dagi qo'shimcha auditdan keyin aniqlangan.
+
+### 12.1 Dizayn-moslik audit natijalari (FIGMA-FIX, 2026-11-16)
+
+> 12 freymni amaldagi frontend bilan token darajasida solishtirgan dizayn-moslik
+> auditidan keyin **manager qarori bilan qasddan qoldirilgan/moslashtirilgan**
+> chetlanishlar — qoida 12-bo'limning yuqoridagi muqaddimasiga ko'ra bu yerda
+> hujjatlashtiriladi, jim qoldirilmaydi.
+
+| Soha | Maketda | Amalda | Qaror va sabab |
+|---|---|---|---|
+| 8-band: narx formati (tor KPI kartalar) | To'liq format (`712 300 000 so'm`) | `StockPage.tsx` ombor-summary kartalarida qisqartirilgan (`formatMoneyShort`, masalan `783,9 mln`) | **Murosa:** tor kartada qisqartirilgan ko'rinish qoladi (funksional asos bor — joy yetarli emas), lekin endi `title` va `aria-label` orqali **to'liq qiymat** majburiy ko'rsatiladi (hover/ekran o'quvchi uchun) |
+| 6-band/7-band (02-sahifa): ro'yxatdan o'tish — "Rol", "Ombor" maydonlari | Bor | Yo'q | **Ataylab olib tashlangan (SEC-01):** mijoz o'ziga rol tanlab ADMIN bo'lib ololmasligi uchun; rol serverda belgilanadi, prod ADMIN tasdig'ini kutadi. Freym fayli (1-bosqich tarixiy deliverable) o'zgartirilmagan, kod ham o'zgartirilmagan — faqat shu yerda izohlangan |
+| Profil sahifasi: "Ombor" (uy-ombori) selecti | Bor | Yo'q | **Doiradan tashqari:** `users` jadvalida/entity'sida xodimning "uy-ombori" maydoni **umuman yo'q** (faqat teskari `managed_warehouses` — ombor menejerni ko'rsatadi, aksincha emas). Yangi ustun ma'lumotlar modeliga tegishli o'zgarish talab qiladi → backlog: `docs/KELGUSI-BOSQICH.md` |
+| Mahsulotlar sahifasi filtri | Ombor bo'yicha filtr | Stok-daraja (KRITIK/KAM/YETARLI) bo'yicha filtr | **Oqilona almashtirish:** ikkinchi evolyutsiya davrida qo'shilgan, ombor emas — qoldiq holati bo'yicha nazorat ustuvor ko'rildi |
+| Sotuvlar sahifasi filtri | Xodim (sotuvchi) bo'yicha filtr | To'lov holati bo'yicha filtr + ustunda "Sotuvchi" bor | **Oqilona almashtirish:** to'lov holati RET-04/08 uchun operatsion jihatdan muhimroq; xodim ma'lumoti jadval ustunida saqlanib qoldi |
+| Mijozlar sahifasi | — | Qo'shimcha "Narx turi" ustuni | **Yangi funksiya (RET-02):** mijoz toifasiga qarab narx darajasi — maketda yo'q edi, chunki RET-02 2026-10-27dagi qo'shimcha auditdan keyin aniqlangan |
+| Kirim-chiqim sahifasi | 2 tugma (Kirim/Chiqim) | 3-chi "Korreksiya" tugmasi qo'shilgan | **Yangi funksiya (RET-07):** inventarizatsiya farqini qayd etish uchun — biznes-qoida 4-band/RET-07ga bog'liq |
+| Mahsulot tafsiloti | — | MXIK/IKPU kodi va QQS stavkasi bloki | **Yangi funksiya (POS-04):** O'zbekiston soliq talablari — maketda yo'q edi, qonunchilik talabi sifatida ikkinchi evolyutsiya davrida qo'shildi |
+| Boshqaruv paneli: "Kritik qoldiqlar" ro'yxatida ombor nomi | Qisqa nom ("MARKAZIY") | To'liq nom ("Markaziy ombor" va h.k.) | **Kuzatuv, tuzatish shart emas:** ustun allaqachon `truncate` (overflow:hidden + ellipsis) bilan himoyalangan — uzun nom jadval kengligini buzmaydi, faqat vizual farq |

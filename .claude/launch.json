@@ -6,6 +6,18 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev", "--prefix", "02-frontend"],
       "port": 5173
+    },
+    {
+      "name": "binokor-frontend-mock-audit",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-c", "cd 02-frontend && VITE_USE_MOCK=true npm run dev"],
+      "port": 5173
+    },
+    {
+      "name": "binokor-figma-frames-audit",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["-m", "http.server", "8899", "--directory", "01-figma-dizayn"],
+      "port": 8899
     }
   ]
 }

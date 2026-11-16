@@ -143,6 +143,48 @@ xodimlar uchun qulaylik — past ustuvorlik, funksional ahamiyati yo'q.
 
 ---
 
+## 7. Hisobotlarni PDF formatida eksport qilish
+
+**Nima:** `/reports` sahifasida CSV'dan tashqari, hisobotni to'g'ridan-to'g'ri
+PDF faylga (chop etish/elektron pochtaga biriktirish uchun qulay) eksport
+qilish.
+
+**Hozir:** faqat "Mahsulotlar CSV" va "Mijozlar CSV" ishlaydi; PDF tugmasi
+yo'q — dizayn-moslik auditi (2026-11-16) ishlamaydigan `disabled` PDF
+tugmasini aniqladi ("PDF keyingi versiyada" yozuvi bilan), bu mavjud bo'lmagan
+funksiyani UI'da reklama qilgani uchun olib tashlandi
+(`02-frontend/src/features/reports/ReportsPage.tsx`).
+
+**Sabab nega hozir qilinmagan:** PDF generatsiyasi (jadval+grafik render qilib
+faylga chiqarish) alohida kutubxona/server-side render yondashuvini talab
+qiladi — ACCEPTANCE/LOYIHA-BRIEF hech birida PDF eksport majburiy deb
+talab qilinmagan, CSV yetarli bo'lgan.
+
+**Taxminiy foyda:** rasmiy hisobotni (masalan rahbariyatga) tezroq, tayyor
+ko'rinishda yuborish imkoniyati.
+
+---
+
+## 8. Profilda xodimning "uy-ombori" selecti
+
+**Nima:** `/profile` sahifasida xodim qaysi omborga biriktirilganini
+ko'rsatish/tanlash (maketda bor — `02-figma-dizayn` profil freymi).
+
+**Hozir:** `users` jadvalida/entity'sida bunday maydon **umuman yo'q** —
+faqat teskari bog'lanish bor (`warehouses.manager_id → users.id`, ya'ni ombor
+menejerni bildiradi, aksincha emas). Dizayn-moslik auditi (2026-11-16) buni
+aniqladi (`docs/NUQSONLAR-REGISTRI.md` 7.2-band).
+
+**Sabab nega hozir qilinmagan:** yangi ustun ma'lumotlar modeliga o'zgarish
+(migratsiya + entity + DTO + frontend) talab qiladi — bu FIGMA-FIX ishi
+doirasidan (`02-frontend/**`, `docs/**`) tashqarida, va ayni paytda boshqa
+agent backend/DB'da faol ishlagani uchun ushbu bosqichda amalga oshirilmadi.
+
+**Taxminiy foyda:** omborchi xodimlarni o'z omboriga avtomatik filtrlash/
+ko'rsatish (hisobotlar, harakatlar) qulayroq bo'lardi.
+
+---
+
 ## Qo'shimcha (D/E qabul auditida ko'rilgan, lekin alohida band sifatida
 ajratilmagan) ochiq kuzatuvlar
 
