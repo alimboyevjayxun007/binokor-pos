@@ -460,6 +460,36 @@ describe("SEC-04 — OMBORCHI kassa/sotuv qila olmaydi (e2e)", () => {
       expect(res.body.message).toContain('OMBORCHI');
     });
 
+    /**
+     * UX-2-FIX (band 6, HOLAT.md D3 ochiq bandi) - deliveryCandidates()
+     * ro'yxati nofaol xodimlarni oldindan filtrlaydi (dropdown xavfsiz),
+     * lekin to'g'ridan-to'g'ri PATCH /orders/:id/delivery so'rovida bu
+     * tekshiruv YO'Q edi -- bloklangan xodimga API orqali baribir tayinlash
+     * mumkin edi.
+     */
+    it("bloklangan (nofaol) xodimga yetkazuvchi tayinlanmaydi -> 400", async () => {
+      const orderId = await freshOrder();
+      const blocked = await createRoleSession(app, dataSource, UserRole.OMBORCHI, `${SUFFIX}-blocked`);
+      await dataSource.getRepository(User).update(blocked.id, { is_active: false });
+
+      try {
+        const res = await request(app.getHttpServer())
+          .patch(`/api/v1/orders/${orderId}/delivery`)
+          .set('Authorization', `Bearer ${tokenFor(UserRole.ADMIN)}`)
+          .send({ delivery_user_id: blocked.id })
+          .expect(400);
+        expect(res.body.message).toContain('bloklangan');
+
+        const after = await request(app.getHttpServer())
+          .get(`/api/v1/orders/${orderId}`)
+          .set('Authorization', `Bearer ${tokenFor(UserRole.ADMIN)}`)
+          .expect(200);
+        expect(after.body.data.delivery_status).toBe('TAYINLANMAGAN');
+      } finally {
+        await dataSource.getRepository(User).delete(blocked.id);
+      }
+    });
+
     it("OMBORCHI o'zi yetkazuvchi tayinlay olmaydi (faqat ADMIN/MENEJER) -> 403", async () => {
       const orderId = await freshOrder();
       await request(app.getHttpServer())

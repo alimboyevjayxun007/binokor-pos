@@ -7,6 +7,7 @@ import { Warehouse } from './warehouse.entity.js';
 import { User } from './user.entity.js';
 import type { SupplyItem } from './supply-item.entity.js';
 import { numericTransformer } from './numeric.transformer.js';
+import { Store } from './store.entity.js';
 
 /**
  * RET-05 — ta'minotchidan kelgan faktura (nakladnoy).
@@ -15,6 +16,8 @@ import { numericTransformer } from './numeric.transformer.js';
  * har bir qatori uchun `stock_movements`ga `KIRIM` (`reference_type='SUPPLY'`)
  * yoziladi. Faktura HECH QACHON o'chirilmaydi — faqat `status` o'zgaradi
  * (ACCEPTANCE.md RET-05, "chekka holatlar").
+ *
+ * MT-01 (A.1 band 17) — `store_id` to'g'ridan-to'g'ri.
  */
 @Entity('supplies')
 @Check('"total_amount" >= 0')
@@ -22,6 +25,14 @@ import { numericTransformer } from './numeric.transformer.js';
 export class Supply {
   @PrimaryGeneratedColumn()
   id: number;
+
+  @Index()
+  @Column({ type: 'int' })
+  store_id: number;
+
+  @ManyToOne(() => Store, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'store_id' })
+  store: Store;
 
   @Column({ type: 'int' })
   supplier_id: number;

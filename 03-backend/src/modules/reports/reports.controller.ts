@@ -20,7 +20,7 @@ export class ReportsController {
   @Get('dashboard')
   @ApiOperation({ summary: 'Boshqaruv paneli statistikasi' })
   dashboard(@CurrentUser() user: AuthUser) {
-    return this.reports.dashboard(user.role, user.id);
+    return this.reports.dashboard(user.role, user.id, user.storeId);
   }
 
   /**
@@ -30,8 +30,8 @@ export class ReportsController {
   @Get('sales')
   @Roles(UserRole.ADMIN, UserRole.MENEJER)
   @ApiOperation({ summary: "Sotuv hisoboti (sana oralig'i)" })
-  sales(@Query() dto: SalesQueryDto) {
-    return this.reports.sales(dto);
+  sales(@Query() dto: SalesQueryDto, @CurrentUser() user: AuthUser) {
+    return this.reports.sales(dto, user.storeId);
   }
 
   /**
@@ -41,8 +41,8 @@ export class ReportsController {
   @Get('stock')
   @Roles(UserRole.ADMIN, UserRole.MENEJER)
   @ApiOperation({ summary: 'Ombor hisoboti' })
-  stock() {
-    return this.reports.stock();
+  stock(@CurrentUser() user: AuthUser) {
+    return this.reports.stock(user.storeId);
   }
 
   /**
@@ -53,7 +53,7 @@ export class ReportsController {
   @Get('top-products')
   @Roles(UserRole.ADMIN, UserRole.MENEJER)
   @ApiOperation({ summary: "Eng ko'p sotilgan mahsulotlar (davr bo'yicha)" })
-  topProducts(@Query() dto: TopProductsQueryDto) {
-    return this.reports.topProducts(dto);
+  topProducts(@Query() dto: TopProductsQueryDto, @CurrentUser() user: AuthUser) {
+    return this.reports.topProducts(dto, user.storeId);
   }
 }

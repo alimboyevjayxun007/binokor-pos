@@ -4,6 +4,7 @@ import {
 import { Order } from './order.entity.js';
 import { FiscalStatus } from './enums.js';
 import { numericTransformer } from './numeric.transformer.js';
+import { Store } from './store.entity.js';
 
 /**
  * POS-05 (ACCEPTANCE.md, E-bo'lim) — fiskal (onlayn-NKM) urinishlari
@@ -12,11 +13,23 @@ import { numericTransformer } from './numeric.transformer.js';
  * urinish (`FiscalService.retry`) yangi qator qo'shadi, eski urinishlar
  * tarix sifatida qoladi. Sotuvning JORIY holati `orders.fiscal_status`da
  * (eng so'nggi urinish natijasi bilan sinxron).
+ *
+ * MT-01 (A.1 band 22) — `store_id` to'g'ridan-to'g'ri: mustaqil `GET
+ * /fiscal/offline-warnings` ro'yxati bor, fon-job (`fiscal-retry.ts`) ham
+ * do'kon bo'yicha ishlaydi.
  */
 @Entity('fiscal_receipts')
 export class FiscalReceipt {
   @PrimaryGeneratedColumn()
   id: number;
+
+  @Index()
+  @Column({ type: 'int' })
+  store_id: number;
+
+  @ManyToOne(() => Store, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'store_id' })
+  store: Store;
 
   @Index()
   @Column({ type: 'int' })

@@ -142,8 +142,17 @@ export default (): AppConfig => {
     database: {
       host: process.env.DB_HOST ?? '127.0.0.1',
       port: Number(process.env.DB_PORT ?? 5432),
-      username: process.env.DB_USER ?? 'postgres',
-      password: process.env.DB_PASSWORD ?? '',
+      // MT-06 (ACCEPTANCE-2.md, nachalnik ko'rigi) — ILOVANING O'ZI
+      // `DB_USER` (odatda `postgres`, SUPERUSER — migratsiya/`psql`
+      // vositalari UCHUN) BILAN EMAS, ALOHIDA, CHEKLANGAN `DB_APP_USER`
+      // (`binokor_app`, `27-rls-enforcement-role.sql`) bilan ulanadi —
+      // aks holda RLS (MT-06) AMALDA hech narsani bloklamaydi (superuser
+      // RLS'ni SO'ZSIZ chetlab o'tadi). `DB_APP_USER` berilmagan eski
+      // `.env` (yoki boshqa muhit) uchun — orqaga moslik — `DB_USER`ga
+      // qaytadi (ILGARIGI xulq-atvor, lekin bu holda RLS baribir
+      // ishlamaydi, shuning uchun bu FAQAT vaqtinchalik moslik).
+      username: process.env.DB_APP_USER ?? process.env.DB_USER ?? 'postgres',
+      password: process.env.DB_APP_PASSWORD ?? process.env.DB_PASSWORD ?? '',
       database: process.env.DB_NAME ?? 'binokor_db',
       synchronize: process.env.DB_SYNCHRONIZE === 'true',
       logging: process.env.DB_LOGGING === 'true',

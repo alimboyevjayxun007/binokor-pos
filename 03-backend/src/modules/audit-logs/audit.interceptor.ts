@@ -389,6 +389,10 @@ export class AuditInterceptor implements NestInterceptor {
     await this.auditLogs.record({
       user_id: actor?.id ?? null,
       user_role: actor?.role ?? null,
+      // AUD-01/A.7 — `req.user` (agar bor bo'lsa, JWT'dan DB orqali
+      // hisoblangan) storeId'si yoziladi; autentifikatsiyasiz hodisalar
+      // (login/register) uchun `null` (platforma darajasidagi yozuv).
+      store_id: req.user?.storeId ?? null,
       action,
       entity,
       entity_id: entityId,

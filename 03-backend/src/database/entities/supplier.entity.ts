@@ -1,13 +1,24 @@
-import { Column, CreateDateColumn, Entity, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
+import {
+  Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, OneToMany, PrimaryGeneratedColumn,
+} from 'typeorm';
 import type { Product } from './product.entity.js';
 import type { Supply } from './supply.entity.js';
 import type { SupplierPayment } from './supplier-payment.entity.js';
+import { Store } from './store.entity.js';
 
-/** Brief 4.4 — yetkazib beruvchilar */
+/** Brief 4.4 — yetkazib beruvchilar. MT-01 (A.1 band 4) — `store_id` to'g'ridan-to'g'ri. */
 @Entity('suppliers')
 export class Supplier {
   @PrimaryGeneratedColumn()
   id: number;
+
+  @Index()
+  @Column({ type: 'int' })
+  store_id: number;
+
+  @ManyToOne(() => Store, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'store_id' })
+  store: Store;
 
   @Column({ type: 'varchar', length: 150 })
   name: string;

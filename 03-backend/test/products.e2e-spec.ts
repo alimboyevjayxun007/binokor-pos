@@ -299,6 +299,171 @@ describe('GET /products — warehouseId -> warehouse_stock (DAT-04, e2e)', () =>
 });
 
 /**
+ * UX-2-FIX (🔴 2-band, 2-tur audit) — `stock_level` global ro'yxatda
+ * (`warehouseId` filtrisiz) UMUMIY qoldiq (`total_stock`) bo'yicha
+ * hisoblanadi, `warehouseId` filtri berilganda esa AYNAN shu ombordagi
+ * qoldiq bo'yicha ("eng yomon ombor" EMAS). Ilgari global ro'yxatda ham
+ * "eng yomon ombor" ishlatilardi — ekranda umumiy qoldiq ko'rsatilsa-da
+ * (masalan "997 dona"), daraja bitta boshqa ombordagi tanqislik tufayli
+ * "Kritik" chiqib qolardi (signal 100% hollarda ishga tushib shovqinga
+ * aylanardi).
+ */
+describe('GET /products — stock_level: umumiy vs aniq ombor (UX-2-FIX, e2e)', () => {
+  let app: INestApplication;
+  let dataSource: DataSource;
+  let sessions: Record<UserRole, RoleSession>;
+
+  let categoryId: number;
+  let unitId: number;
+  let warehouseAId: number;
+  let warehouseBId: number;
+  /** A=200 (ko'p), B=0 (bo'sh) — umumiy 200 >> min_stock(50), lekin B omborida 0. */
+  let healthyProductId: number;
+  /** A=30, B=20 — umumiy 50 <= min_stock(100) — haqiqatan ham kritik. */
+  let criticalProductId: number;
+
+  const SUFFIX3 = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-lvl`;
+
+  beforeAll(async () => {
+    const moduleRef: TestingModule = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication();
+    app.setGlobalPrefix('api/v1', { exclude: ['api/docs'] });
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    app.useGlobalInterceptors(new ClassSerializerInterceptor(app.get(Reflector)));
+    await app.init();
+    dataSource = app.get(DataSource);
+
+    sessions = await createAllRoleSessions(app, dataSource, SUFFIX3);
+    const adminToken = sessions[UserRole.ADMIN].token;
+
+    categoryId = await createCategory(app, adminToken, SUFFIX3);
+    unitId = await createUnit(dataSource, SUFFIX3);
+    warehouseAId = await createWarehouse(dataSource, `${SUFFIX3}-A`);
+    warehouseBId = await createWarehouse(dataSource, `${SUFFIX3}-B`);
+
+    const healthyRes = await request(app.getHttpServer())
+      .post('/api/v1/products')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        sku: `E2E-LVL-OK-${SUFFIX3}`,
+        name: `E2E stock_level sog'lom ${SUFFIX3}`,
+        category_id: categoryId,
+        unit_id: unitId,
+        purchase_price: 1000,
+        sale_price: 2000,
+        min_stock: 50,
+      })
+      .expect(201);
+    healthyProductId = healthyRes.body.data.id;
+    // Faqat A omborga — B omborda 0 qolib, umumiy qoldiq baribir yetarli.
+    await addStock(app, adminToken, { productId: healthyProductId, warehouseId: warehouseAId, quantity: 200 });
+
+    const criticalRes = await request(app.getHttpServer())
+      .post('/api/v1/products')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        sku: `E2E-LVL-CRIT-${SUFFIX3}`,
+        name: `E2E stock_level kritik ${SUFFIX3}`,
+        category_id: categoryId,
+        unit_id: unitId,
+        purchase_price: 1000,
+        sale_price: 2000,
+        min_stock: 100,
+      })
+      .expect(201);
+    criticalProductId = criticalRes.body.data.id;
+    await addStock(app, adminToken, { productId: criticalProductId, warehouseId: warehouseAId, quantity: 30 });
+    await addStock(app, adminToken, { productId: criticalProductId, warehouseId: warehouseBId, quantity: 20 });
+  }, 60_000);
+
+  afterAll(async () => {
+    await dataSource.getRepository(StockMovement).delete({ product_id: In([healthyProductId, criticalProductId]) });
+    await dataSource.getRepository(Product).delete([healthyProductId, criticalProductId]);
+    await dataSource.getRepository(Warehouse).delete([warehouseAId, warehouseBId]);
+    await dataSource.getRepository(Category).delete(categoryId);
+    await dataSource.getRepository(Unit).delete(unitId);
+    await deleteRoleSessions(dataSource, sessions);
+    await app.close();
+  });
+
+  function authed3(path: string, role: UserRole = UserRole.ADMIN) {
+    return request(app.getHttpServer()).get(path).set('Authorization', `Bearer ${sessions[role].token}`);
+  }
+
+  it('(a) umumiy qoldiq yetarli, bitta ombor bo\'sh -> global ro\'yxatda KRITIK EMAS', async () => {
+    const res = await authed3(`/api/v1/products?search=E2E-LVL-OK-${SUFFIX3}`).expect(200);
+    const item = res.body.data.find((p: { id: number }) => p.id === healthyProductId);
+    expect(item).toBeDefined();
+    expect(item.total_stock).toBe(200);
+    expect(item.stock_level).toBe('YETARLI');
+  });
+
+  it('(b) umumiy qoldiq min_stock dan past -> KRITIK', async () => {
+    const res = await authed3(`/api/v1/products?search=E2E-LVL-CRIT-${SUFFIX3}`).expect(200);
+    const item = res.body.data.find((p: { id: number }) => p.id === criticalProductId);
+    expect(item).toBeDefined();
+    expect(item.total_stock).toBe(50);
+    expect(item.stock_level).toBe('KRITIK');
+  });
+
+  it('(c) warehouseId filtri bilan — aynan o\'sha ombor qoldig\'i bo\'yicha, "eng yomon ombor" EMAS', async () => {
+    // Sog'lom mahsulot, lekin B omborida 0 — B bo'yicha filtrlansa shu
+    // ombor uchun KRITIK chiqishi kerak (A bo'yicha esa YETARLI).
+    const resA = await authed3(
+      `/api/v1/products?search=E2E-LVL-OK-${SUFFIX3}&warehouseId=${warehouseAId}`,
+    ).expect(200);
+    const itemA = resA.body.data.find((p: { id: number }) => p.id === healthyProductId);
+    expect(itemA.warehouse_stock).toBe(200);
+    expect(itemA.stock_level).toBe('YETARLI');
+
+    const resB = await authed3(
+      `/api/v1/products?search=E2E-LVL-OK-${SUFFIX3}&warehouseId=${warehouseBId}`,
+    ).expect(200);
+    const itemB = resB.body.data.find((p: { id: number }) => p.id === healthyProductId);
+    expect(itemB.warehouse_stock).toBe(0);
+    expect(itemB.stock_level).toBe('KRITIK');
+  });
+
+  it('Dashboard "Kritik qoldiq" soni (low_stock_count) ro\'yxatdagi ta\'rif bilan mos keladi', async () => {
+    const before = await authed3('/api/v1/reports/dashboard').expect(200);
+    const baseline = before.body.data.low_stock_count as number;
+
+    // Yangi, izolyatsiyalangan kritik mahsulot qo'shiladi — son aynan 1ga oshishi kerak.
+    const extraRes = await request(app.getHttpServer())
+      .post('/api/v1/products')
+      .set('Authorization', `Bearer ${sessions[UserRole.ADMIN].token}`)
+      .send({
+        sku: `E2E-LVL-DASH-${SUFFIX3}`,
+        name: `E2E dashboard izchillik ${SUFFIX3}`,
+        category_id: categoryId,
+        unit_id: unitId,
+        purchase_price: 1000,
+        sale_price: 2000,
+        min_stock: 100,
+      })
+      .expect(201);
+    const extraProductId = extraRes.body.data.id;
+    await addStock(app, sessions[UserRole.ADMIN].token, { productId: extraProductId, warehouseId: warehouseAId, quantity: 10 });
+
+    try {
+      const after = await authed3('/api/v1/reports/dashboard').expect(200);
+      expect(after.body.data.low_stock_count).toBe(baseline + 1);
+
+      // `/products/low-stock` dagi son bilan ham bir xil ta'rif ishlatilishi
+      // (ProductsPage.tsx sarlavhasi shu endpointdan keladi).
+      const lowStock = await authed3('/api/v1/products/low-stock?limit=1').expect(200);
+      expect(lowStock.body.meta.total).toBe(after.body.data.low_stock_count);
+    } finally {
+      await dataSource.getRepository(StockMovement).delete({ product_id: extraProductId });
+      await dataSource.getRepository(Product).delete(extraProductId);
+    }
+
+    const restored = await authed3('/api/v1/reports/dashboard').expect(200);
+    expect(restored.body.data.low_stock_count).toBe(baseline);
+  });
+});
+
+/**
  * Qo'shimcha (soha mutaxassisi auditi, ACCEPTANCE.md C-bo'lim) —
  * `sortBy=purchase_price` SEC-02 bilan bir xil qoidaga bo'ysunadi: aniq
  * qiymat ko'rinmasa ham, saralash TARTIBI orqali OMBORCHI/SOTUVCHI nisbiy

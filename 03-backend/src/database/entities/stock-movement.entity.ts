@@ -6,18 +6,30 @@ import { Product } from './product.entity.js';
 import { User } from './user.entity.js';
 import { Warehouse } from './warehouse.entity.js';
 import { numericTransformer } from './numeric.transformer.js';
+import { Store } from './store.entity.js';
 
 /**
  * Brief 4.8 — ombor harakatlari jurnali.
  *
  * Bu jadval HECH QACHON tahrirlanmaydi yoki o'chirilmaydi — u qoldiq qanday
  * o'zgarganining tarixi. Xato bo'lsa, teskari `KORREKSIYA` yoziladi.
+ *
+ * MT-01 (A.1 band 8) — `store_id` to'g'ridan-to'g'ri: mustaqil `GET
+ * /stock-movements` ro'yxati bor, to'g'ridan-to'g'ri filtr zarur.
  */
 @Entity('stock_movements')
 @Check('"quantity" > 0')
 export class StockMovement {
   @PrimaryGeneratedColumn()
   id: number;
+
+  @Index()
+  @Column({ type: 'int' })
+  store_id: number;
+
+  @ManyToOne(() => Store, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'store_id' })
+  store: Store;
 
   @Column({ type: 'int' })
   product_id: number;

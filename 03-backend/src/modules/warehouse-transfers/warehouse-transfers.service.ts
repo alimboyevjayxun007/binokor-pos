@@ -137,13 +137,15 @@ export class WarehouseTransfersService {
     @InjectDataSource() private readonly dataSource: DataSource,
   ) {}
 
-  async findAll(query: QueryTransferDto): Promise<{ data: TransferListItem[]; meta: ListMeta }> {
+  async findAll(query: QueryTransferDto, currentUser: AuthUser): Promise<{ data: TransferListItem[]; meta: ListMeta }> {
     const qb = this.transfers
       .createQueryBuilder('t')
       .leftJoinAndSelect('t.from_warehouse', 'from_warehouse')
       .leftJoinAndSelect('t.to_warehouse', 'to_warehouse')
       .leftJoinAndSelect('t.sender', 'sender')
-      .leftJoinAndSelect('t.receiver', 'receiver');
+      .leftJoinAndSelect('t.receiver', 'receiver')
+      // MT-02/MT-03 — `storeId` FAQAT tokendan.
+      .where('t.store_id = :storeId', { storeId: currentUser.storeId });
 
     if (query.fromWarehouseId !== undefined) qb.andWhere('t.from_warehouse_id = :v', { v: query.fromWarehouseId });
     if (query.toWarehouseId !== undefined) qb.andWhere('t.to_warehouse_id = :v', { v: query.toWarehouseId });
@@ -157,8 +159,8 @@ export class WarehouseTransfersService {
     return paginated(data, total, query);
   }
 
-  async findOne(id: number): Promise<TransferDetail> {
-    const transfer = await this.loadDetail(this.dataSource.manager, id);
+  async findOne(id: number, currentUser: AuthUser): Promise<TransferDetail> {
+    const transfer = await this.loadDetail(this.dataSource.manager, id, currentUser.storeId);
     return transfer;
   }
 
@@ -171,16 +173,21 @@ export class WarehouseTransfersService {
       throw new BadRequestException("Bir xil ombordan o'ziga ko'chirish mumkin emas");
     }
 
+    const storeId = actor.storeId!;
     const savedId = await this.dataSource.transaction(async (manager) => {
-      const fromWarehouse = await manager.findOne(Warehouse, { where: { id: dto.from_warehouse_id } });
+      // MT-05 (ACCEPTANCE-2.md) — IKKI tomon HAM so'rov egasining
+      // `storeId`siga tegishli ekani tekshiriladi: ikkisi ham AYNAN SHU
+      // `storeId` bilan izlanadi, shuning uchun bir-biriga ham avtomatik
+      // mos (boshqa do'konga "ko'chirish" tushunchasi UMUMAN yo'q).
+      const fromWarehouse = await manager.findOne(Warehouse, { where: { id: dto.from_warehouse_id, store_id: storeId } });
       if (!fromWarehouse) throw new NotFoundException("Jo'natuvchi ombor topilmadi");
 
-      const toWarehouse = await manager.findOne(Warehouse, { where: { id: dto.to_warehouse_id } });
+      const toWarehouse = await manager.findOne(Warehouse, { where: { id: dto.to_warehouse_id, store_id: storeId } });
       if (!toWarehouse) throw new NotFoundException('Qabul qiluvchi ombor topilmadi');
 
       const prepared: { product: Product; stock: Stock; quantity: number }[] = [];
       for (const item of dto.items) {
-        const product = await manager.findOne(Product, { where: { id: item.product_id } });
+        const product = await manager.findOne(Product, { where: { id: item.product_id, store_id: storeId } });
         if (!product) throw new BadRequestException(`Mahsulot topilmadi: ID ${item.product_id}`);
 
         const stock = await manager
@@ -201,6 +208,7 @@ export class WarehouseTransfersService {
 
       const transfer = await manager.save(
         manager.create(WarehouseTransfer, {
+          store_id: storeId,
           from_warehouse_id: fromWarehouse.id,
           to_warehouse_id: toWarehouse.id,
           status: TransferStatus.YUBORILDI,
@@ -228,6 +236,7 @@ export class WarehouseTransfersService {
         await manager.save(
           StockMovement,
           manager.create(StockMovement, {
+            store_id: storeId,
             product_id: line.product.id,
             warehouse_id: fromWarehouse.id,
             type: MovementType.CHIQIM,
@@ -244,7 +253,7 @@ export class WarehouseTransfersService {
       return transfer.id;
     });
 
-    return this.findOne(savedId);
+    return this.findOne(savedId, actor);
   }
 
   /**
@@ -272,6 +281,7 @@ export class WarehouseTransfersService {
         .createQueryBuilder(WarehouseTransfer, 't')
         .setLock('pessimistic_write')
         .where('t.id = :id', { id })
+        .andWhere('t.store_id = :storeId', { storeId: actor.storeId ?? -1 })
         .getOne();
       if (!transfer) throw new NotFoundException('Ko\'chirish hujjati topilmadi');
 
@@ -307,7 +317,7 @@ export class WarehouseTransfersService {
           if (!stock) {
             stock = await manager.save(
               manager.create(Stock, {
-                product_id: item.product_id, warehouse_id: transfer.to_warehouse_id, quantity: 0,
+                store_id: transfer.store_id, product_id: item.product_id, warehouse_id: transfer.to_warehouse_id, quantity: 0,
               }),
             );
           }
@@ -317,6 +327,7 @@ export class WarehouseTransfersService {
           await manager.save(
             StockMovement,
             manager.create(StockMovement, {
+              store_id: transfer.store_id,
               product_id: item.product_id,
               warehouse_id: transfer.to_warehouse_id,
               type: MovementType.KIRIM,
@@ -337,7 +348,7 @@ export class WarehouseTransfersService {
       await manager.save(transfer);
     });
 
-    return this.findOne(id);
+    return this.findOne(id, actor);
   }
 
   /** `PATCH /warehouse-transfers/:id/cancel` — faqat `YUBORILDI` (yo'lda) holatda. `from`ga ortga KIRIM. */
@@ -352,6 +363,7 @@ export class WarehouseTransfersService {
         .createQueryBuilder(WarehouseTransfer, 't')
         .setLock('pessimistic_write')
         .where('t.id = :id', { id })
+        .andWhere('t.store_id = :storeId', { storeId: actor.storeId ?? -1 })
         .getOne();
       if (!transfer) throw new NotFoundException('Ko\'chirish hujjati topilmadi');
 
@@ -374,7 +386,7 @@ export class WarehouseTransfersService {
         if (!stock) {
           stock = await manager.save(
             manager.create(Stock, {
-              product_id: item.product_id, warehouse_id: transfer.from_warehouse_id, quantity: 0,
+              store_id: transfer.store_id, product_id: item.product_id, warehouse_id: transfer.from_warehouse_id, quantity: 0,
             }),
           );
         }
@@ -384,6 +396,7 @@ export class WarehouseTransfersService {
         await manager.save(
           StockMovement,
           manager.create(StockMovement, {
+            store_id: transfer.store_id,
             product_id: item.product_id,
             warehouse_id: transfer.from_warehouse_id,
             type: MovementType.KIRIM,
@@ -401,12 +414,12 @@ export class WarehouseTransfersService {
       await manager.save(transfer);
     });
 
-    return this.findOne(id);
+    return this.findOne(id, actor);
   }
 
-  private async loadDetail(manager: EntityManager, id: number): Promise<TransferDetail> {
+  private async loadDetail(manager: EntityManager, id: number, storeId: number | null): Promise<TransferDetail> {
     const transfer = await manager.findOne(WarehouseTransfer, {
-      where: { id },
+      where: { id, store_id: storeId ?? -1 },
       relations: {
         from_warehouse: true, to_warehouse: true, sender: true, receiver: true,
         items: { product: { unit: true } },

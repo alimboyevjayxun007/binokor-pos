@@ -1,6 +1,6 @@
 import {
   Check, Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, OneToMany,
-  PrimaryGeneratedColumn, UpdateDateColumn,
+  PrimaryGeneratedColumn, Unique, UpdateDateColumn,
 } from 'typeorm';
 import { Category } from './category.entity.js';
 import { Supplier } from './supplier.entity.js';
@@ -11,16 +11,31 @@ import type { Stock } from './stock.entity.js';
 import type { StockMovement } from './stock-movement.entity.js';
 import type { UnitConversion } from './unit-conversion.entity.js';
 import type { ProductPrice } from './product-price.entity.js';
+import { Store } from './store.entity.js';
 
-/** Brief 4.6 — mahsulotlar (qurilish materiallari) */
+/**
+ * Brief 4.6 — mahsulotlar (qurilish materiallari).
+ *
+ * MT-01 (ACCEPTANCE-2.md, A.1 band 6) — `store_id` to'g'ridan-to'g'ri:
+ * `purchase_price`/`sale_price` eng muhim tijoriy sir (SEC-02), do'konlar
+ * orasida sizish eng og'ir stsenariy.
+ */
 @Entity('products')
 @Check('"sale_price" >= 0 AND "purchase_price" >= 0')
+@Unique('uq_products_store_sku', ['store_id', 'sku'])
 export class Product {
   @PrimaryGeneratedColumn()
   id: number;
 
-  @Index({ unique: true })
-  @Column({ type: 'varchar', length: 40, unique: true })
+  @Index()
+  @Column({ type: 'int' })
+  store_id: number;
+
+  @ManyToOne(() => Store, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'store_id' })
+  store: Store;
+
+  @Column({ type: 'varchar', length: 40 })
   sku: string;
 
   /**

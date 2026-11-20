@@ -16,7 +16,7 @@ import { DataSource } from 'typeorm';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
-import { AuditLog, User, UserRole } from '../src/database/entities/index.js';
+import { AuditLog, Store, User, UserRole, UserStore } from '../src/database/entities/index.js';
 import { createAllRoleSessions, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
 
 const SUFFIX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -51,6 +51,17 @@ describe("SEC-01 — foydalanuvchilar ro'yxati, isActive filtri va RBAC (e2e)", 
       is_active: false,
     }));
     pendingUserId = pending.id;
+
+    // MT-01/A.6 — to'g'ridan-to'g'ri repozitoriy orqali yaratilgan foydalanuvchi
+    // avtomatik `user_stores` olmaydi — ADMIN uning do'koniga tegishli
+    // bo'lmasa `UsersService.findAll`/`findOne` endi uni UMUMAN ko'rmaydi
+    // (MT-03 — boshqa do'kon xodimini "taxmin qilib" ko'rish mumkin emas).
+    // Shu testda ADMIN BILAN BIR XIL do'konga biriktiriladi.
+    const mainStore = await dataSource.getRepository(Store).findOneBy({ name: "Asosiy do'kon" });
+    if (!mainStore) throw new Error("\"Asosiy do'kon\" topilmadi — 26-stores-and-tenancy.sql qo'llanganmi?");
+    await dataSource.getRepository(UserStore).save(
+      dataSource.getRepository(UserStore).create({ user_id: pendingUserId, store_id: mainStore.id }),
+    );
   }, 60_000);
 
   afterAll(async () => {

@@ -73,3 +73,35 @@ export function productStockLevel(quantities: number[], minStock: number): Stock
  * yozilmasligi uchun.
  */
 export const CRITICAL_STOCK_SQL = 'p.min_stock > 0 AND s.quantity <= p.min_stock';
+
+/**
+ * UX-2-FIX (🔴 2-band) — `warehouseStockLevel`ning SQL `CASE` varianti,
+ * LEKIN qaysi ustunga (yoki ifodaga) nisbatan hisoblanishi CHAQIRUVCHIGA
+ * qoldirilgan (`column` — tayyor SQL ifoda, masalan `sa.total`, `sa.worst`,
+ * `ws.quantity`; `COALESCE(..., 0)` FUNKSIYA ICHIDA qo'llanadi, chaqiruvchi
+ * o'zi qo'shimcha `COALESCE` qilishi shart emas).
+ *
+ * Nega bitta `LEVEL_SQL` konstantasi (har doim `sa.worst` — "eng yomon
+ * ombor") YETARLI EMAS: 2-tur audit — `GET /products` global ro'yxatida
+ * (omborsiz) ekranda UMUMIY qoldiq ("997 dona") ko'rsatilardi, lekin daraja
+ * ENG YOMON OMBOR bo'yicha hisoblanardi — natijada "997 dona" yonida qizil
+ * "Kritik" chiqib, signal 100% hollarda ishga tushib shovqinga aylanardi
+ * (xodimlar e'tiborsiz qoldirishni o'rganadi). Qabul qilingan qoida:
+ *   - `warehouseId` filtri YO'Q (global ro'yxat, dashboard) → `sa.total`
+ *     (xuddi shu raqam ekranda ko'rsatiladi — displeyda ko'rinadigan son va
+ *     daraja HAR DOIM bir xil asosdan hisoblanadi).
+ *   - `warehouseId` filtri BOR → o'sha ombordagi aniq qoldiq (`ws.quantity`,
+ *     "eng yomon ombor" EMAS — foydalanuvchi aynan shu omborni so'ragan).
+ * `productStockLevel`/`worstOf` (eng yomon ombor bo'yicha) hamon to'g'ri va
+ * ishlatiladi — FAQAT bitta mahsulotning BARCHA omborlar bo'yicha to'liq
+ * taqsimoti bir ekranda ko'rinadigan joyларда (`ProductsService.findOne()`),
+ * u yerda mos kelmaslik xavfi yo'q.
+ */
+export function levelSql(column: string): string {
+  return `CASE
+  WHEN p.min_stock <= 0 THEN 'YETARLI'
+  WHEN COALESCE(${column}, 0) <= p.min_stock THEN 'KRITIK'
+  WHEN COALESCE(${column}, 0) <= p.min_stock * ${LOW_STOCK_FACTOR} THEN 'KAM'
+  ELSE 'YETARLI'
+END`;
+}

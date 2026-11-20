@@ -135,12 +135,14 @@ export class SuppliesService {
     private readonly productsService: ProductsService,
   ) {}
 
-  async findAll(query: QuerySupplyDto): Promise<{ data: SupplyListItem[]; meta: ListMeta }> {
+  async findAll(query: QuerySupplyDto, currentUser: AuthUser): Promise<{ data: SupplyListItem[]; meta: ListMeta }> {
     const qb = this.supplies
       .createQueryBuilder('s')
       .leftJoinAndSelect('s.supplier', 'supplier')
       .leftJoinAndSelect('s.warehouse', 'warehouse')
-      .leftJoinAndSelect('s.created_by_user', 'created_by_user');
+      .leftJoinAndSelect('s.created_by_user', 'created_by_user')
+      // MT-02/MT-03 — `storeId` FAQAT tokendan.
+      .where('s.store_id = :storeId', { storeId: currentUser.storeId });
 
     if (query.supplierId !== undefined) qb.andWhere('s.supplier_id = :supplierId', { supplierId: query.supplierId });
     if (query.warehouseId !== undefined) qb.andWhere('s.warehouse_id = :warehouseId', { warehouseId: query.warehouseId });
@@ -157,9 +159,9 @@ export class SuppliesService {
     return paginated(data, total, query);
   }
 
-  async findOne(id: number): Promise<SupplyDetail> {
+  async findOne(id: number, currentUser: AuthUser): Promise<SupplyDetail> {
     const supply = await this.supplies.findOne({
-      where: { id },
+      where: { id, store_id: currentUser.storeId ?? -1 },
       relations: {
         supplier: true, warehouse: true, created_by_user: true, items: { product: { unit: true } },
       },
@@ -175,15 +177,16 @@ export class SuppliesService {
    * qoldiqni oshirish va `stock_movements`ga `KIRIM` yozish.
    */
   async create(dto: CreateSupplyDto, actor: AuthUser): Promise<SupplyDetail> {
+    const storeId = actor.storeId!;
     const savedId = await this.dataSource.transaction(async (manager) => {
-      const supplier = await manager.findOne(Supplier, { where: { id: dto.supplier_id } });
+      const supplier = await manager.findOne(Supplier, { where: { id: dto.supplier_id, store_id: storeId } });
       if (!supplier) throw new NotFoundException("Ta'minotchi topilmadi");
 
-      const warehouse = await manager.findOne(Warehouse, { where: { id: dto.warehouse_id } });
+      const warehouse = await manager.findOne(Warehouse, { where: { id: dto.warehouse_id, store_id: storeId } });
       if (!warehouse) throw new NotFoundException('Ombor topilmadi');
 
       const existing = await manager.findOne(Supply, {
-        where: { supplier_id: dto.supplier_id, invoice_number: dto.invoice_number },
+        where: { supplier_id: dto.supplier_id, invoice_number: dto.invoice_number, store_id: storeId },
       });
       if (existing) {
         throw new BadRequestException("Bu ta'minotchi uchun shu faktura raqami allaqachon kiritilgan");
@@ -192,7 +195,7 @@ export class SuppliesService {
       const products = new Map<number, Product>();
       for (const item of dto.items) {
         if (products.has(item.product_id)) continue;
-        const product = await manager.findOne(Product, { where: { id: item.product_id } });
+        const product = await manager.findOne(Product, { where: { id: item.product_id, store_id: storeId } });
         if (!product) throw new BadRequestException(`Mahsulot topilmadi: ID ${item.product_id}`);
         products.set(item.product_id, product);
       }
@@ -207,6 +210,7 @@ export class SuppliesService {
 
       const supply = await manager.save(
         manager.create(Supply, {
+          store_id: storeId,
           supplier_id: supplier.id,
           warehouse_id: warehouse.id,
           invoice_number: dto.invoice_number,
@@ -243,7 +247,7 @@ export class SuppliesService {
 
         if (!stock) {
           stock = await manager.save(
-            manager.create(Stock, { product_id: row.product_id, warehouse_id: warehouse.id, quantity: 0 }),
+            manager.create(Stock, { store_id: storeId, product_id: row.product_id, warehouse_id: warehouse.id, quantity: 0 }),
           );
         }
         stock.quantity = Math.round((Number(stock.quantity) + row.quantity) * 1000) / 1000;
@@ -252,6 +256,7 @@ export class SuppliesService {
         await manager.save(
           StockMovement,
           manager.create(StockMovement, {
+            store_id: storeId,
             product_id: row.product_id,
             warehouse_id: warehouse.id,
             type: MovementType.KIRIM,
@@ -268,7 +273,7 @@ export class SuppliesService {
       return supply.id;
     });
 
-    return this.findOne(savedId);
+    return this.findOne(savedId, actor);
   }
 
   private async itemCountsFor(supplyIds: number[]): Promise<Map<number, number>> {

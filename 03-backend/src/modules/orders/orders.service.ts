@@ -6,7 +6,7 @@ import { DataSource, EntityManager, Repository, SelectQueryBuilder } from 'typeo
 import {
   Customer, DeliveryStatus, MovementReference, MovementType, Order, OrderItem, OrderStatus, Payment,
   PaymentMethod, PaymentType, PriceType, Product, ProductPrice, Stock, StockMovement, Unit,
-  UnitConversion, User, UserRole, Warehouse,
+  UnitConversion, User, UserRole, UserStore, Warehouse,
 } from '../../database/entities/index.js';
 import {
   canSeeCustomerContact, canSeeCustomerContactForDelivery, computeLineVat, paginated,
@@ -238,6 +238,7 @@ export class OrdersService {
     @InjectRepository(Order) private readonly orders: Repository<Order>,
     @InjectRepository(OrderItem) private readonly orderItems: Repository<OrderItem>,
     @InjectRepository(User) private readonly users: Repository<User>,
+    @InjectRepository(UserStore) private readonly userStores: Repository<UserStore>,
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly auditLogs: AuditLogsService,
     // POS-05 — `FiscalModule` `@Global()` (`fiscal.module.ts` izohiga
@@ -256,13 +257,16 @@ export class OrdersService {
     private readonly cashShiftsService?: CashShiftsService,
   ) {}
 
-  async findAll(query: OrderQueryDto, role: UserRole): Promise<{ data: OrderListItem[]; meta: ListMeta }> {
+  async findAll(query: OrderQueryDto, currentUser: AuthUser): Promise<{ data: OrderListItem[]; meta: ListMeta }> {
+    const role = currentUser.role;
     const qb = this.orders
       .createQueryBuilder('o')
       .leftJoinAndSelect('o.customer', 'customer')
       .leftJoinAndSelect('o.warehouse', 'warehouse')
       .leftJoinAndSelect('o.user', 'user')
-      .leftJoinAndSelect('o.delivery_user', 'delivery_user');
+      .leftJoinAndSelect('o.delivery_user', 'delivery_user')
+      // MT-02/MT-03 — `storeId` FAQAT tokendan.
+      .where('o.store_id = :storeId', { storeId: currentUser.storeId });
     this.applyFilters(qb, query);
 
     const total = await qb.getCount();
@@ -314,7 +318,7 @@ export class OrdersService {
     // `false` — regress yo'q, boshqa to'lov usullari hech qachon
     // tekshirilmaydi, chunki ular jonli kassa naqd qoldig'iga ta'sir qilmaydi).
     if (dto.payment?.method === PaymentMethod.NAQD) {
-      await this.cashShiftsService?.assertCashSaleAllowed(dto.warehouse_id);
+      await this.cashShiftsService?.assertCashSaleAllowed(dto.warehouse_id, currentUser.storeId);
     }
 
     const detail = await this.dataSource.transaction(async (manager) => {
@@ -332,15 +336,17 @@ export class OrdersService {
       // tasdiqlangan (10 parallel nasiya, limit 100_000, har biri 30_000 —
       // qulflashsiz 10/10 o'tib ketardi, jami qarz 300_000; qulflash bilan
       // faqat limitga sig'adigan sotuvlar o'tadi).
+      const storeId = currentUser.storeId!;
       const customer = await manager
         .getRepository(Customer)
         .createQueryBuilder('c')
         .setLock('pessimistic_write')
         .where('c.id = :id', { id: dto.customer_id })
+        .andWhere('c.store_id = :storeId', { storeId })
         .getOne();
       if (!customer) throw new NotFoundException('Mijoz topilmadi');
 
-      const warehouse = await manager.findOne(Warehouse, { where: { id: dto.warehouse_id } });
+      const warehouse = await manager.findOne(Warehouse, { where: { id: dto.warehouse_id, store_id: storeId } });
       if (!warehouse) throw new NotFoundException('Ombor topilmadi');
 
       const mergedLines = mergeOrderItems(dto.items);
@@ -358,7 +364,7 @@ export class OrdersService {
       // narxiga aylantiriladi (`basePrice * factor`).
       const prepared: PreparedLine[] = [];
       for (const line of mergedLines) {
-        const product = await manager.findOne(Product, { where: { id: line.product_id } });
+        const product = await manager.findOne(Product, { where: { id: line.product_id, store_id: storeId } });
         if (!product) throw new BadRequestException(`Mahsulot topilmadi: ID ${line.product_id}`);
 
         const { unitId, factor } = await this.resolveUnitFactor(manager, product, line.unit_id);
@@ -468,12 +474,16 @@ export class OrdersService {
       // darajasida bitta satr bo'yicha ATOMIK — jadval bo'sh bo'lsa ham
       // (`INSERT` qismi ishga tushadi, `last_seq=1`), parallel so'rovlar esa
       // ketma-ket (hech biri yo'qolmay/takrorlanmay) navbatlanadi.
+      // MT-01 (A.3 ziddiyati) — hisoblagich endi `(store_id, year)` bo'yicha
+      // MUSTAQIL: ikki do'kon bir xil yilda mustaqil ravishda bir xil
+      // "SOT-2026-000001" ishlab chiqarishi mumkin (PK `(store_id, year)`,
+      // `26-stores-and-tenancy.sql`).
       const year = new Date().getFullYear();
       const counterRows: { last_seq: number }[] = await manager.query(
-        `INSERT INTO order_number_counters (year, last_seq) VALUES ($1, 1)
-         ON CONFLICT (year) DO UPDATE SET last_seq = order_number_counters.last_seq + 1
+        `INSERT INTO order_number_counters (store_id, year, last_seq) VALUES ($1, $2, 1)
+         ON CONFLICT (store_id, year) DO UPDATE SET last_seq = order_number_counters.last_seq + 1
          RETURNING last_seq`,
-        [year],
+        [storeId, year],
       );
       const orderNumber = formatOrderNumber(year, counterRows[0]!.last_seq);
 
@@ -535,6 +545,7 @@ export class OrdersService {
 
       const order = await manager.save(
         manager.create(Order, {
+          store_id: storeId,
           order_number: orderNumber,
           customer_id: customer.id,
           warehouse_id: warehouse.id,
@@ -619,6 +630,7 @@ export class OrdersService {
         await manager.save(
           StockMovement,
           manager.create(StockMovement, {
+            store_id: storeId,
             product_id: line.product.id,
             warehouse_id: warehouse.id,
             type: MovementType.CHIQIM,
@@ -686,6 +698,7 @@ export class OrdersService {
         .createQueryBuilder('o')
         .setLock('pessimistic_write')
         .where('o.id = :id', { id })
+        .andWhere('o.store_id = :storeId', { storeId: currentUser.storeId })
         .getOne();
       if (!order) throw new NotFoundException('Sotuv topilmadi');
 
@@ -723,6 +736,7 @@ export class OrdersService {
             await manager.save(
               Stock,
               manager.create(Stock, {
+                store_id: order.store_id,
                 product_id: item.product_id,
                 warehouse_id: order.warehouse_id,
                 quantity: baseQuantity,
@@ -739,6 +753,7 @@ export class OrdersService {
           await manager.save(
             StockMovement,
             manager.create(StockMovement, {
+              store_id: order.store_id,
               product_id: item.product_id,
               warehouse_id: order.warehouse_id,
               type: MovementType.KIRIM,
@@ -814,6 +829,7 @@ export class OrdersService {
         .createQueryBuilder('o')
         .setLock('pessimistic_write')
         .where('o.id = :id', { id })
+        .andWhere('o.store_id = :storeId', { storeId: currentUser.storeId })
         .getOne();
       if (!order) throw new NotFoundException('Sotuv topilmadi');
 
@@ -865,6 +881,7 @@ export class OrdersService {
         .createQueryBuilder('o')
         .setLock('pessimistic_write')
         .where('o.id = :id', { id })
+        .andWhere('o.store_id = :storeId', { storeId: currentUser.storeId })
         .getOne();
       if (!order) throw new NotFoundException('Sotuv topilmadi');
 
@@ -878,6 +895,23 @@ export class OrdersService {
         throw new BadRequestException(
           "Yetkazuvchi faqat OMBORCHI, ADMIN yoki MENEJER rolidagi xodim bo'lishi mumkin",
         );
+      }
+      // MT-04 (ACCEPTANCE-2.md) — yetkazuvchi xodim AYNAN shu do'konga
+      // biriktirilganligi tekshiriladi (boshqa do'kon xodimiga yetkazishni
+      // "topshirib" bo'lmaydi).
+      const deliveryUserBelongs = await manager.getRepository(UserStore).exists({
+        where: { user_id: deliveryUser.id, store_id: currentUser.storeId ?? -1 },
+      });
+      if (!deliveryUserBelongs) {
+        throw new BadRequestException("Bu foydalanuvchi ushbu do'konga biriktirilmagan");
+      }
+      // UX-2-FIX (🔵 6-band, HOLAT.md D3) — `deliveryCandidates()` (pastda)
+      // nofaol xodimlarni ro'yxatdan OLDINDAN filtrlaydi, lekin to'g'ridan-to'g'ri
+      // `PATCH /orders/:id/delivery` so'rovida bu tekshiruv YO'Q edi — frontend
+      // dropdown xavfsiz bo'lsa ham, API orqali bloklangan xodimga baribir
+      // tayinlash mumkin edi.
+      if (!deliveryUser.is_active) {
+        throw new BadRequestException("Yetkazuvchi xodim bloklangan (nofaol) — unga yetkazish tayinlab bo'lmaydi");
       }
 
       const previousUserId = order.delivery_user_id;
@@ -924,6 +958,7 @@ export class OrdersService {
         .createQueryBuilder('o')
         .setLock('pessimistic_write')
         .where('o.id = :id', { id })
+        .andWhere('o.store_id = :storeId', { storeId: currentUser.storeId })
         .getOne();
       if (!order) throw new NotFoundException('Sotuv topilmadi');
 
@@ -973,11 +1008,17 @@ export class OrdersService {
    * uchun alohida, PII'siz (faqat `id`/`full_name`/`role`), tor qamrovli
    * endpoint — `users.controller.ts` ruxsat qoidasi O'ZGARTIRILMAYDI.
    */
-  async deliveryCandidates(): Promise<(UserBrief & { role: UserRole })[]> {
-    const rows = await this.users.find({
-      where: [{ role: UserRole.OMBORCHI }, { role: UserRole.ADMIN }, { role: UserRole.MENEJER }],
-      order: { full_name: 'ASC' },
-    });
+  async deliveryCandidates(currentUser: AuthUser): Promise<(UserBrief & { role: UserRole })[]> {
+    // MT-02/MT-03 — faqat shu DO'KONGA biriktirilgan xodimlar (`users`da
+    // to'g'ridan-to'g'ri `store_id` yo'q — A.1 band 1, `user_stores` orqali).
+    const rows = await this.users
+      .createQueryBuilder('u')
+      .innerJoin('user_stores', 'us', 'us.user_id = u.id AND us.store_id = :storeId', {
+        storeId: currentUser.storeId,
+      })
+      .where('u.role IN (:...roles)', { roles: [UserRole.OMBORCHI, UserRole.ADMIN, UserRole.MENEJER] })
+      .orderBy('u.full_name', 'ASC')
+      .getMany();
     return rows.filter((u) => u.is_active).map((u) => ({ id: u.id, full_name: u.full_name, role: u.role }));
   }
 
@@ -996,7 +1037,8 @@ export class OrdersService {
 
   private async loadDetail(manager: EntityManager, id: number, currentUser: AuthUser): Promise<OrderDetail> {
     const order = await manager.findOne(Order, {
-      where: { id },
+      // MT-03 — boshqa do'kon sotuvini `id` orqali "taxmin qilib" so'rash → 404.
+      where: { id, store_id: currentUser.storeId ?? -1 },
       relations: {
         customer: true,
         warehouse: true,

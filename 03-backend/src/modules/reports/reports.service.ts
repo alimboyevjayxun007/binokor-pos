@@ -3,7 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { canSeeCustomerContact, canSeeFinancialKpi, CRITICAL_STOCK_SQL } from '../../common/index.js';
 import { Not, Repository } from 'typeorm';
 import {
-  Category, Order, OrderItem, OrderStatus, Payment, Stock, UserRole,
+  Category, Order, OrderItem, OrderStatus, Payment, Product, Stock, UserRole,
 } from '../../database/entities/index.js';
 import { averageCheck, netProfit, percentDelta, sharePercent } from './report-math.util.js';
 import type { SalesQueryDto } from './dto/sales-query.dto.js';
@@ -71,7 +71,7 @@ export class ReportsService {
    * do'kon qarzini qaytarardi (bir funksiya ichida himoya darajasi
    * nomuvofiq edi).
    */
-  async dashboard(role: UserRole, userId: number): Promise<DashboardReport> {
+  async dashboard(role: UserRole, userId: number, storeId: number | null): Promise<DashboardReport> {
     const now = new Date();
     const monthStart = startOfMonth(now);
     const nextMonthStart = addMonths(now, 1);
@@ -86,13 +86,13 @@ export class ReportsService {
       salesChart, categoryShare,
       recentOrders,
     ] = await Promise.all([
-      this.sumOrderTotals(monthStart, nextMonthStart, salesOwnerId),
-      this.sumOrderTotals(prevMonthStart, monthStart, salesOwnerId),
-      this.countDistinctCustomers(),
-      this.countDistinctCustomers(monthStart, nextMonthStart),
-      this.countDistinctCustomers(prevMonthStart, monthStart),
-      this.countCriticalProducts(),
-      this.listLowStockItems(5),
+      this.sumOrderTotals(monthStart, nextMonthStart, storeId, salesOwnerId),
+      this.sumOrderTotals(prevMonthStart, monthStart, storeId, salesOwnerId),
+      this.countDistinctCustomers(storeId),
+      this.countDistinctCustomers(storeId, monthStart, nextMonthStart),
+      this.countDistinctCustomers(storeId, prevMonthStart, monthStart),
+      this.countCriticalProducts(storeId),
+      this.listLowStockItems(5, storeId),
       // UX-FIX (2026-11-14) — `unpaid_amount` ilgari `salesOwnerId`siz
       // chaqirilardi: `monthly_sales` SOTUVCHI uchun to'g'ri `o.user_id`
       // bo'yicha chegaralangan bo'lsa-da, `unpaid_amount` BUTUN do'konning
@@ -101,11 +101,11 @@ export class ReportsService {
       // lekin SOTUVCHI qolgan maydon orqali boshqalarning qarzini ko'rardi).
       // Endi SOTUVCHI uchun ham FAQAT shu xodim yaratgan sotuvlar bo'yicha
       // (`monthly_sales` bilan bir xil `ownerId` naqshi) hisoblanadi.
-      this.sumUnpaid(salesOwnerId),
-      this.buildSalesChart(now),
-      this.buildCategoryShare(),
+      this.sumUnpaid(storeId, salesOwnerId),
+      this.buildSalesChart(now, storeId),
+      this.buildCategoryShare(storeId),
       this.orders.find({
-        where: { status: Not(OrderStatus.BEKOR_QILINGAN) },
+        where: { status: Not(OrderStatus.BEKOR_QILINGAN), store_id: storeId ?? -1 },
         relations: { customer: true, warehouse: true, user: true },
         order: { created_at: 'DESC' },
         take: 5,
@@ -193,11 +193,12 @@ export class ReportsService {
   }
 
   /** `ownerId` berilsa — faqat shu foydalanuvchi yaratgan sotuvlar (SOTUVCHI dashboard scoping). */
-  private async sumOrderTotals(start: Date, end: Date, ownerId?: number): Promise<number> {
+  private async sumOrderTotals(start: Date, end: Date, storeId: number | null, ownerId?: number): Promise<number> {
     const qb = this.orders
       .createQueryBuilder('o')
       .select('COALESCE(SUM(o.total_amount), 0)', 'sum')
-      .where('o.status != :cancelled', { cancelled: OrderStatus.BEKOR_QILINGAN })
+      .where('o.store_id = :storeId', { storeId })
+      .andWhere('o.status != :cancelled', { cancelled: OrderStatus.BEKOR_QILINGAN })
       .andWhere('o.created_at >= :start', { start })
       .andWhere('o.created_at < :end', { end });
     if (ownerId !== undefined) qb.andWhere('o.user_id = :ownerId', { ownerId });
@@ -205,11 +206,12 @@ export class ReportsService {
     return num(row?.sum);
   }
 
-  private async countDistinctCustomers(start?: Date, end?: Date): Promise<number> {
+  private async countDistinctCustomers(storeId: number | null, start?: Date, end?: Date): Promise<number> {
     const qb = this.orders
       .createQueryBuilder('o')
       .select('COUNT(DISTINCT o.customer_id)', 'count')
-      .where('o.status != :cancelled', { cancelled: OrderStatus.BEKOR_QILINGAN });
+      .where('o.store_id = :storeId', { storeId })
+      .andWhere('o.status != :cancelled', { cancelled: OrderStatus.BEKOR_QILINGAN });
     if (start) qb.andWhere('o.created_at >= :start', { start });
     if (end) qb.andWhere('o.created_at < :end', { end });
     const row = await qb.getRawOne<{ count: string }>();
@@ -217,30 +219,54 @@ export class ReportsService {
   }
 
   /**
-   * Mahsulot kritik hisoblanadi, agar kamida bitta omborda
-   * `quantity <= min_stock` bo'lsa (brief 5.7). `min_stock <= 0` bo'lsa
-   * chegara belgilanmagan deb hisoblanadi va hech qachon kritik bo'lmaydi —
-   * `low_stock_count` va `low_stock_items` shu MANTIQ bilan hisoblanadi, ikki
-   * xil qoida ishlatilmaydi (2-bosqichda aynan shu nomuvofiqlik xato
-   * sifatida topilgan edi).
+   * `low_stock_count` — Dashboard "Kritik qoldiq" KPI kartasi.
+   *
+   * UX-2-FIX (🔴 2-band) GACHA bu yerda `CRITICAL_STOCK_SQL` (bitta omborda
+   * `quantity <= min_stock` bo'lsa kritik — "eng yomon ombor" mantig'i)
+   * ishlatilardi. `ProductsService.findAll()`dagi GLOBAL ro'yxat esa AYNAN
+   * shu auditda total (umumiy) qoldiqqa o'tkazildi — ikkisi mos kelmasa,
+   * `/products` sahifasida va Dashboardda KO'RSATILGAN "kritik" soni farq
+   * qilib qolardi. Endi bu yerda ham UMUMIY qoldiq (`SUM(quantity)` har bir
+   * mahsulot bo'yicha) `min_stock` bilan solishtiriladi — `ProductsService`
+   * dagi `levelSqlFor(undefined)` (`sa.total` asosida) bilan BIR XIL qoida.
+   * `p.is_active = true` filtri ham `ProductsService.findLowStock()` bilan
+   * BIR XIL — aks holda nofaol mahsulot ikki joyda ikki xil son berardi.
    */
-  private async countCriticalProducts(): Promise<number> {
-    const row = await this.stockRepo
-      .createQueryBuilder('s')
-      .innerJoin('s.product', 'p')
-      .select('COUNT(DISTINCT s.product_id)', 'count')
-      .where(CRITICAL_STOCK_SQL)
+  private async countCriticalProducts(storeId: number | null): Promise<number> {
+    const row = await this.stockRepo.manager
+      .createQueryBuilder()
+      .select('COUNT(*)', 'count')
+      .from(Product, 'p')
+      .leftJoin(
+        '(SELECT product_id, SUM(quantity) AS total FROM stock WHERE store_id = :storeId GROUP BY product_id)',
+        'sa',
+        'sa.product_id = p.id',
+      )
+      .where('p.store_id = :storeId', { storeId })
+      .andWhere('p.is_active = true')
+      .andWhere('p.min_stock > 0')
+      .andWhere('COALESCE(sa.total, 0) <= p.min_stock')
+      .setParameter('storeId', storeId)
       .getRawOne<{ count: string }>();
     return num(row?.count);
   }
 
-  private async listLowStockItems(limit: number): Promise<DashboardReport['low_stock_items']> {
+  /**
+   * Dashboard pastidagi "Kritik qoldiqlar" RO'YXATI (misollar) — ATAYLAB
+   * `countCriticalProducts()`dan FARQLI, PER-WAREHOUSE (`warehouse_name`
+   * maydoni buni talab qiladi — qaysi filialda tugaganini ko'rsatadi).
+   * KPI sondan (global/umumiy qoldiq asosida) farqli bo'lishi normal —
+   * bu yerda maqsad "qaysi filialda harakat kerak" degan amaliy signal,
+   * headline "N ta mahsulot kritik" soni emas.
+   */
+  private async listLowStockItems(limit: number, storeId: number | null): Promise<DashboardReport['low_stock_items']> {
     const rows = await this.stockRepo
       .createQueryBuilder('s')
       .innerJoin('s.product', 'p')
       .innerJoin('s.warehouse', 'w')
       .innerJoin('p.unit', 'unit')
-      .where(CRITICAL_STOCK_SQL)
+      .where('s.store_id = :storeId', { storeId })
+      .andWhere(CRITICAL_STOCK_SQL)
       .select('s.product_id', 'product_id')
       .addSelect('p.name', 'product_name')
       .addSelect('w.name', 'warehouse_name')
@@ -272,11 +298,12 @@ export class ReportsService {
    * bazada MUSBAT saqlanadi (`payments.CHECK(amount>0)`), ishora shu
    * `CASE`da hal qilinadi.
    */
-  private async sumCashFlow(dto: SalesQueryDto): Promise<number> {
+  private async sumCashFlow(dto: SalesQueryDto, storeId: number | null): Promise<number> {
     const qb = this.paymentsRepo
       .createQueryBuilder('pm')
       .innerJoin('pm.order', 'o')
-      .select("COALESCE(SUM(CASE WHEN pm.type = 'TOLOV' THEN pm.amount ELSE -pm.amount END), 0)", 'flow');
+      .select("COALESCE(SUM(CASE WHEN pm.type = 'TOLOV' THEN pm.amount ELSE -pm.amount END), 0)", 'flow')
+      .where('o.store_id = :storeId', { storeId });
 
     if (dto.from) qb.andWhere('pm.paid_at >= :from', { from: `${dto.from}T00:00:00.000Z` });
     if (dto.to) qb.andWhere('pm.paid_at <= :to', { to: `${dto.to}T23:59:59.999Z` });
@@ -287,24 +314,26 @@ export class ReportsService {
   }
 
   /** `ownerId` berilsa — faqat shu foydalanuvchi yaratgan sotuvlar (SOTUVCHI dashboard scoping, `sumOrderTotals` bilan bir xil naqsh). */
-  private async sumUnpaid(ownerId?: number): Promise<number> {
+  private async sumUnpaid(storeId: number | null, ownerId?: number): Promise<number> {
     const qb = this.orders
       .createQueryBuilder('o')
       .select('COALESCE(SUM(o.total_amount - o.paid_amount), 0)', 'sum')
-      .where('o.status != :cancelled', { cancelled: OrderStatus.BEKOR_QILINGAN });
+      .where('o.store_id = :storeId', { storeId })
+      .andWhere('o.status != :cancelled', { cancelled: OrderStatus.BEKOR_QILINGAN });
     if (ownerId !== undefined) qb.andWhere('o.user_id = :ownerId', { ownerId });
     const row = await qb.getRawOne<{ sum: string }>();
     return num(row?.sum);
   }
 
   /** Oxirgi 6 oy (joriy oy bilan birga), bekor qilinganlarsiz. */
-  private async buildSalesChart(now: Date): Promise<DashboardReport['sales_chart']> {
+  private async buildSalesChart(now: Date, storeId: number | null): Promise<DashboardReport['sales_chart']> {
     const chartStart = startOfMonth(addMonths(now, -5));
     const rows = await this.orders
       .createQueryBuilder('o')
       .select("to_char(o.created_at, 'YYYY-MM')", 'month')
       .addSelect('COALESCE(SUM(o.total_amount), 0)', 'amount')
-      .where('o.status != :cancelled', { cancelled: OrderStatus.BEKOR_QILINGAN })
+      .where('o.store_id = :storeId', { storeId })
+      .andWhere('o.status != :cancelled', { cancelled: OrderStatus.BEKOR_QILINGAN })
       .andWhere('o.created_at >= :chartStart', { chartStart })
       .groupBy("to_char(o.created_at, 'YYYY-MM')")
       .getRawMany<{ month: string; amount: string }>();
@@ -319,14 +348,15 @@ export class ReportsService {
   }
 
   /** Ildiz kategoriyalar kesimida ulush, top 5 (brief: "ildiz kategoriyalar"). */
-  private async buildCategoryShare(): Promise<DashboardReport['category_share']> {
+  private async buildCategoryShare(storeId: number | null): Promise<DashboardReport['category_share']> {
     const rows = await this.orderItems
       .createQueryBuilder('oi')
       .innerJoin('oi.order', 'o')
       .innerJoin('oi.product', 'p')
       .innerJoin('p.category', 'c')
       .leftJoin('c.parent', 'parent')
-      .where('o.status != :cancelled', { cancelled: OrderStatus.BEKOR_QILINGAN })
+      .where('o.store_id = :storeId', { storeId })
+      .andWhere('o.status != :cancelled', { cancelled: OrderStatus.BEKOR_QILINGAN })
       .select('COALESCE(parent.id, c.id)', 'root_id')
       .addSelect('COALESCE(parent.name, c.name)', 'root_name')
       .addSelect('SUM(oi.total_price)', 'amount')
@@ -343,21 +373,22 @@ export class ReportsService {
 
   /* =========================== GET /reports/sales ========================== */
 
-  async sales(dto: SalesQueryDto): Promise<SalesReport> {
-    const categoryIds = await this.descendantCategoryIds(dto.categoryId);
+  async sales(dto: SalesQueryDto, storeId: number | null): Promise<SalesReport> {
+    const categoryIds = await this.descendantCategoryIds(dto.categoryId, storeId);
 
     // RET-08 — naqd oqimi `payments` jadvalidan to'g'ridan-to'g'ri, `orders`
     // orqali emas (filtrlar — sana `payments.paid_at`ga, ombor esa
     // `orders.warehouse_id`ga tegishli). `categoryId` bu yerga qo'llanmaydi —
     // to'lov aniq bir mahsulot/kategoriyaga bog'liq emas.
-    const netCashFlow = await this.sumCashFlow(dto);
+    const netCashFlow = await this.sumCashFlow(dto, storeId);
 
     const base = () => {
       const qb = this.orderItems
         .createQueryBuilder('oi')
         .innerJoin('oi.order', 'o')
         .innerJoin('oi.product', 'p')
-        .where('o.status != :cancelled', { cancelled: OrderStatus.BEKOR_QILINGAN });
+        .where('o.store_id = :storeId', { storeId })
+        .andWhere('o.status != :cancelled', { cancelled: OrderStatus.BEKOR_QILINGAN });
 
       if (dto.from) qb.andWhere('o.created_at >= :from', { from: `${dto.from}T00:00:00.000Z` });
       if (dto.to) qb.andWhere('o.created_at <= :to', { to: `${dto.to}T23:59:59.999Z` });
@@ -457,9 +488,9 @@ export class ReportsService {
   }
 
   /** `categoryId` + uning bevosita bolalari (mahsulotlar ro'yxati filtri bilan bir xil mantiq). */
-  private async descendantCategoryIds(categoryId?: number): Promise<number[] | undefined> {
+  private async descendantCategoryIds(categoryId: number | undefined, storeId: number | null): Promise<number[] | undefined> {
     if (!categoryId) return undefined;
-    const children = await this.categories.find({ where: { parent_id: categoryId } });
+    const children = await this.categories.find({ where: { parent_id: categoryId, store_id: storeId ?? -1 } });
     return [categoryId, ...children.map((c) => c.id)];
   }
 
@@ -476,13 +507,14 @@ export class ReportsService {
    * izohga qarang) — top ro'yxat yig'indisi haqiqiy tushumdan oshmasligi
    * uchun.
    */
-  async topProducts(dto: TopProductsQueryDto): Promise<TopProductRow[]> {
+  async topProducts(dto: TopProductsQueryDto, storeId: number | null): Promise<TopProductRow[]> {
     const qb = this.orderItems
       .createQueryBuilder('oi')
       .innerJoin('oi.order', 'o')
       .innerJoin('oi.product', 'p')
       .innerJoin('p.unit', 'unit')
-      .where('o.status != :cancelled', { cancelled: OrderStatus.BEKOR_QILINGAN });
+      .where('o.store_id = :storeId', { storeId })
+      .andWhere('o.status != :cancelled', { cancelled: OrderStatus.BEKOR_QILINGAN });
 
     if (dto.from) qb.andWhere('o.created_at >= :from', { from: `${dto.from}T00:00:00.000Z` });
     if (dto.to) qb.andWhere('o.created_at <= :to', { to: `${dto.to}T23:59:59.999Z` });
@@ -511,17 +543,19 @@ export class ReportsService {
 
   /* =========================== GET /reports/stock =========================== */
 
-  async stock(): Promise<StockReport> {
+  async stock(storeId: number | null): Promise<StockReport> {
     const [totalValueRow, byWarehouseRaw, byCategoryRaw, criticalRaw] = await Promise.all([
       this.stockRepo
         .createQueryBuilder('s')
         .innerJoin('s.product', 'p')
+        .where('s.store_id = :storeId', { storeId })
         .select('COALESCE(SUM(s.quantity * p.purchase_price), 0)', 'value')
         .getRawOne<{ value: string }>(),
       this.stockRepo
         .createQueryBuilder('s')
         .innerJoin('s.product', 'p')
         .innerJoin('s.warehouse', 'w')
+        .where('s.store_id = :storeId', { storeId })
         .select('w.id', 'warehouse_id')
         .addSelect('w.name', 'name')
         .addSelect('COUNT(DISTINCT s.product_id)', 'product_count')
@@ -534,6 +568,7 @@ export class ReportsService {
         .createQueryBuilder('s')
         .innerJoin('s.product', 'p')
         .innerJoin('p.category', 'c')
+        .where('s.store_id = :storeId', { storeId })
         .select('c.id', 'category_id')
         .addSelect('c.name', 'name')
         .addSelect('COUNT(DISTINCT s.product_id)', 'product_count')
@@ -547,7 +582,8 @@ export class ReportsService {
         .innerJoin('s.product', 'p')
         .innerJoin('s.warehouse', 'w')
         .innerJoin('p.unit', 'unit')
-        .where(CRITICAL_STOCK_SQL)
+        .where('s.store_id = :storeId', { storeId })
+        .andWhere(CRITICAL_STOCK_SQL)
         .select('p.id', 'product_id')
         .addSelect('p.name', 'name')
         .addSelect('p.sku', 'sku')

@@ -17,23 +17,18 @@ import { config as loadEnv } from 'dotenv';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DataSource } from 'typeorm';
-import {
-  AuditLog, Category, Customer, Order, OrderItem, Payment, Product, ProductPrice, Stock,
-  StockMovement, Supplier, SupplierPayment, Supply, SupplyItem, Unit, UnitConversion, User,
-  Warehouse, WarehouseTransfer, WarehouseTransferItem,
-} from '../../src/database/entities/index.js';
+// MT-10 (ACCEPTANCE-2.md) — NUQSONLAR-REGISTRI.md 6.2/6.6-band bilan BIR
+// XIL xavf sinfi: bu yerda ILGARI qo'lda yozilgan QISMAN entity ro'yxati
+// bor edi — `Store`/`UserStore` qo'shilgandan keyin (MT-01, `Category`/
+// `Warehouse`/... endi `Store`ga `@ManyToOne`) bu ro'yxat TypeORM metadata
+// qurishda "Entity metadata for Category#store was not found" bilan
+// qulashi aniqlandi. `ALL_ENTITIES` — YAGONA manba, drift endi mumkin emas.
+import { ALL_ENTITIES } from '../../src/database/entities/index.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // `override: false` (dotenv standarti) — allaqachon o'rnatilgan muhit
 // o'zgaruvchilari (masalan CI/shell eksporti) ustidan YOZILMAYDI.
 loadEnv({ path: path.resolve(here, '../../.env') });
-
-const ENTITIES = [
-  User, Category, Unit, Supplier, Warehouse, Product,
-  Stock, StockMovement, Customer, Order, OrderItem, Payment, AuditLog,
-  UnitConversion, ProductPrice,
-  Supply, SupplyItem, SupplierPayment, WarehouseTransfer, WarehouseTransferItem,
-];
 
 export async function createTestDataSource(): Promise<DataSource> {
   const dataSource = new DataSource({
@@ -44,7 +39,7 @@ export async function createTestDataSource(): Promise<DataSource> {
     password: process.env.DB_PASSWORD ?? '',
     // Qattiq yozilgan — yuqoridagi izohga qarang.
     database: 'binokor_test',
-    entities: ENTITIES,
+    entities: ALL_ENTITIES,
     synchronize: false,
     logging: false,
   });

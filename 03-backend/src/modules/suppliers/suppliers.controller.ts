@@ -22,30 +22,30 @@ export class SuppliersController {
   @Get()
   @Roles(UserRole.ADMIN, UserRole.MENEJER)
   @ApiOperation({ summary: "Yetkazib beruvchilar ro'yxati" })
-  findAll(@Query() dto: QuerySupplierDto) {
-    return this.suppliers.findAll(dto);
+  findAll(@Query() dto: QuerySupplierDto, @CurrentUser() user: AuthUser) {
+    return this.suppliers.findAll(dto, user);
   }
 
   @Get(':id')
   @Roles(UserRole.ADMIN, UserRole.MENEJER)
   @ApiOperation({ summary: 'Bitta yetkazib beruvchi' })
   @ApiResponse({ status: 404, description: 'Yetkazib beruvchi topilmadi' })
-  findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.suppliers.findOne(id);
+  findOne(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
+    return this.suppliers.findOne(id, user);
   }
 
   @Post()
   @Roles(UserRole.ADMIN, UserRole.MENEJER)
   @ApiOperation({ summary: "Yangi yetkazib beruvchi qo'shish" })
-  create(@Body() dto: CreateSupplierDto) {
-    return this.suppliers.create(dto);
+  create(@Body() dto: CreateSupplierDto, @CurrentUser() user: AuthUser) {
+    return this.suppliers.create(dto, user);
   }
 
   @Patch(':id')
   @Roles(UserRole.ADMIN, UserRole.MENEJER)
   @ApiOperation({ summary: 'Yetkazib beruvchini tahrirlash' })
-  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateSupplierDto) {
-    return this.suppliers.update(id, dto);
+  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateSupplierDto, @CurrentUser() user: AuthUser) {
+    return this.suppliers.update(id, dto, user);
   }
 
   @Delete(':id')
@@ -53,8 +53,8 @@ export class SuppliersController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Yetkazib beruvchini o'chirish" })
   @ApiResponse({ status: 409, description: 'Bu yetkazib beruvchining mahsulotlari bor' })
-  remove(@Param('id', ParseIntPipe) id: number) {
-    return this.suppliers.remove(id);
+  remove(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
+    return this.suppliers.remove(id, user);
   }
 
   // RET-05 — qarz daftari: to'lov yozish, eng eski OCHIQ fakturalarni FIFO
@@ -75,7 +75,7 @@ export class SuppliersController {
   @Roles(UserRole.ADMIN, UserRole.MENEJER)
   @ApiOperation({ summary: "Akt sverka — davr bo'yicha faktura/to'lov tarixi va qoldiq" })
   @ApiResponse({ status: 404, description: 'Yetkazib beruvchi topilmadi' })
-  statement(@Param('id', ParseIntPipe) id: number, @Query() query: SupplierStatementQueryDto) {
-    return this.suppliers.statement(id, query);
+  statement(@Param('id', ParseIntPipe) id: number, @Query() query: SupplierStatementQueryDto, @CurrentUser() user: AuthUser) {
+    return this.suppliers.statement(id, query, user);
   }
 }

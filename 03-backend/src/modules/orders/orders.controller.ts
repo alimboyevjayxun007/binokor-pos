@@ -23,14 +23,14 @@ export class OrdersController {
   @Get('delivery-candidates')
   @Roles(UserRole.ADMIN, UserRole.MENEJER)
   @ApiOperation({ summary: "Yetkazishga tayinlash uchun xodimlar ro'yxati (OMBORCHI/ADMIN/MENEJER)" })
-  deliveryCandidates() {
-    return this.orders.deliveryCandidates();
+  deliveryCandidates(@CurrentUser() user: AuthUser) {
+    return this.orders.deliveryCandidates(user);
   }
 
   @Get()
   @ApiOperation({ summary: "Sotuvlar ro'yxati" })
   findAll(@Query() query: OrderQueryDto, @CurrentUser() user: AuthUser) {
-    return this.orders.findAll(query, user.role);
+    return this.orders.findAll(query, user);
   }
 
   @Get(':id')

@@ -20,7 +20,7 @@ export class ProductsController {
   @Get('low-stock')
   @ApiOperation({ summary: 'Kritik qoldiqdagi mahsulotlar (eng kritiklari birinchi)' })
   findLowStock(@Query() dto: PaginationDto, @CurrentUser() user: AuthUser) {
-    return this.products.findLowStock(dto, user.role);
+    return this.products.findLowStock(dto, user);
   }
 
   // POS-01 (ACCEPTANCE.md, E-bo'lim) — `'barcode/:code'` ikki segmentli yo'l
@@ -35,35 +35,35 @@ export class ProductsController {
     @Query('warehouseId') warehouseId?: string,
   ) {
     const parsedWarehouseId = warehouseId !== undefined && warehouseId !== '' ? Number(warehouseId) : undefined;
-    return this.products.findByBarcode(code, user.role, parsedWarehouseId);
+    return this.products.findByBarcode(code, user, parsedWarehouseId);
   }
 
   @Get()
   @ApiOperation({ summary: "Mahsulotlar ro'yxati" })
   findAll(@Query() dto: QueryProductDto, @CurrentUser() user: AuthUser) {
-    return this.products.findAll(dto, user.role);
+    return this.products.findAll(dto, user);
   }
 
   @Get(':id')
   @ApiOperation({ summary: "Mahsulot tafsiloti (omborlar bo'yicha qoldiq bilan)" })
   @ApiResponse({ status: 404, description: 'Mahsulot topilmadi' })
   findOne(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
-    return this.products.findOne(id, user.role);
+    return this.products.findOne(id, user);
   }
 
   @Post()
   @Roles(UserRole.ADMIN, UserRole.MENEJER)
   @ApiOperation({ summary: 'Yangi mahsulot yaratish' })
   @ApiResponse({ status: 409, description: 'SKU allaqachon mavjud' })
-  create(@Body() dto: CreateProductDto) {
-    return this.products.create(dto);
+  create(@Body() dto: CreateProductDto, @CurrentUser() user: AuthUser) {
+    return this.products.create(dto, user);
   }
 
   @Patch(':id')
   @Roles(UserRole.ADMIN, UserRole.MENEJER)
   @ApiOperation({ summary: 'Mahsulotni tahrirlash' })
-  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateProductDto) {
-    return this.products.update(id, dto);
+  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateProductDto, @CurrentUser() user: AuthUser) {
+    return this.products.update(id, dto, user);
   }
 
   @Delete(':id')
@@ -71,7 +71,7 @@ export class ProductsController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Mahsulotni o'chirish" })
   @ApiResponse({ status: 409, description: 'Mahsulot sotuvlarda ishtirok etgan' })
-  remove(@Param('id', ParseIntPipe) id: number) {
-    return this.products.remove(id);
+  remove(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
+    return this.products.remove(id, user);
   }
 }

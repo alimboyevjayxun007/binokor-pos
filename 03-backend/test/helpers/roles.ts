@@ -11,7 +11,19 @@ import type { INestApplication } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import bcrypt from 'bcrypt';
 import request from 'supertest';
-import { User, UserRole } from '../../src/database/entities/index.js';
+import { Store, User, UserRole, UserStore } from '../../src/database/entities/index.js';
+import { runWithTenantContext } from '../../src/common/tenancy/tenant-context.js';
+
+/**
+ * MT-01/MT-08 (ACCEPTANCE-2.md) — "Asosiy do'kon"ning ID'si QATTIQ
+ * KODLANMAYDI, nom orqali qidiriladi. Topilmasa ANIQ xato (jim
+ * `undefined`/noto'g'ri do'kon EMAS).
+ */
+async function resolveMainStoreId(dataSource: DataSource): Promise<number> {
+  const store = await dataSource.getRepository(Store).findOneBy({ name: "Asosiy do'kon" });
+  if (!store) throw new Error("\"Asosiy do'kon\" topilmadi — 26-stores-and-tenancy.sql binokor_test'ga qo'llanganmi?");
+  return store.id;
+}
 
 export const TEST_PASSWORD = 'Parol123!';
 
@@ -40,6 +52,24 @@ export async function createRoleSession(
     is_active: true,
   });
   const saved = await usersRepo.save(user);
+
+  // MT-01/A.6 — bu yordamchi `AuthService.register()`/`UsersService.create()`
+  // ORQALI EMAS, to'g'ridan-to'g'ri repozitoriy orqali yaratadi, shuning
+  // uchun avtomatik `user_stores` biriktiruvi YO'Q — qo'lda qo'shiladi, aks
+  // holda `JwtStrategy.validate()` HAR BIR keyingi so'rovda "hali hech
+  // qanday do'kon biriktirilmagan" bilan 401 qaytaradi (login o'zi buni
+  // tekshirmaydi, shuning uchun bu xato faqat BIRINCHI himoyalangan
+  // chaqiruvda ko'rinadi).
+  // MT-06 — bu yordamchi HTTP so'rovdan TASHQARIDA, to'g'ridan-to'g'ri
+  // `dataSource` orqali yozadi, shuning uchun `TenancyInterceptor` hech
+  // qanday RLS kontekst o'rnatmagan (test infratuzilmasi — standalone
+  // skriptlar bilan BIR XIL "tizim darajasidagi" yozuv, A.3/MT-10 naqshi).
+  const storeId = await resolveMainStoreId(dataSource);
+  await runWithTenantContext({ storeId, bypass: false }, () =>
+    dataSource.getRepository(UserStore).save(
+      dataSource.getRepository(UserStore).create({ user_id: saved.id, store_id: storeId }),
+    ),
+  );
 
   const res = await request(app.getHttpServer())
     .post('/api/v1/auth/login')
@@ -74,6 +104,11 @@ export async function deleteRoleSessions(
   dataSource: DataSource,
   sessions: Record<UserRole, RoleSession>,
 ): Promise<void> {
-  const usersRepo = dataSource.getRepository(User);
-  await usersRepo.delete(Object.values(sessions).map((s) => s.id));
+  // MT-06 — `users` o'chirilganda `ON DELETE CASCADE` orqali `user_stores`
+  // qatori HAM o'chadi; `user_stores`da RLS bor, shuning uchun bu cascade
+  // HAM RLS kontekstisiz "ko'rinmas" qolib ketmasligi uchun bypass bilan.
+  await runWithTenantContext({ storeId: null, bypass: true }, async () => {
+    const usersRepo = dataSource.getRepository(User);
+    await usersRepo.delete(Object.values(sessions).map((s) => s.id));
+  });
 }

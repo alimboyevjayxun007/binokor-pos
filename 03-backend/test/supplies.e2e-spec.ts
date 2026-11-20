@@ -16,7 +16,7 @@ import {
   AuditLog, Category, Product, Stock, StockMovement, Supplier, SupplierPayment, Supply, Unit, UserRole, Warehouse,
 } from '../src/database/entities/index.js';
 import { createAllRoleSessions, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
-import { createCategory, createSupplier, createUnit, createWarehouse } from './helpers/fixtures.js';
+import { createCategory, createSupplier, createUnit, createWarehouse, resolveMainStoreId } from './helpers/fixtures.js';
 
 const SUFFIX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const DENIED_ROLES = [UserRole.OMBORCHI, UserRole.SOTUVCHI];
@@ -55,7 +55,9 @@ describe('RET-05 — ta\'minotchi fakturalari va qarz (e2e)', () => {
     // sababli vaqtincha beqaror; bu RET-05 testlarini D1 ishidan
     // mustaqil qiladi, baribir haqiqiy baza yozuvi (soxtalashtirish emas).
     const productRepo = dataSource.getRepository(Product);
+    const storeId = await resolveMainStoreId(dataSource);
     const product = await productRepo.save(productRepo.create({
+      store_id: storeId,
       sku: `E2E-RET05-${SUFFIX}`,
       name: `E2E RET-05 mahsulot ${SUFFIX}`,
       category_id: categoryId,
@@ -272,7 +274,9 @@ describe('RET-05 — ta\'minotchi fakturalari va qarz (e2e)', () => {
 
     beforeAll(async () => {
       const productRepo = dataSource.getRepository(Product);
+      const storeId = await resolveMainStoreId(dataSource);
       const product = await productRepo.save(productRepo.create({
+        store_id: storeId,
         sku: `E2E-WAC-${SUFFIX}`,
         name: `E2E o'rtacha tannarx mahsuloti ${SUFFIX}`,
         category_id: categoryId,

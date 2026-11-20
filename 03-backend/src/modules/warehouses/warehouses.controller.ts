@@ -2,7 +2,7 @@ import {
   Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Patch, Post, Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { Roles } from '../../common/index.js';
+import { CurrentUser, Roles, type AuthUser } from '../../common/index.js';
 import { UserRole } from '../../database/entities/index.js';
 import { WarehousesService } from './warehouses.service.js';
 import { CreateWarehouseDto, UpdateWarehouseDto, WarehouseQueryDto } from './dto/warehouse.dto.js';
@@ -15,30 +15,30 @@ export class WarehousesController {
 
   @Get()
   @ApiOperation({ summary: "Omborlar ro'yxati" })
-  findAll(@Query() query: WarehouseQueryDto) {
-    return this.warehouses.findAll(query);
+  findAll(@Query() query: WarehouseQueryDto, @CurrentUser() user: AuthUser) {
+    return this.warehouses.findAll(query, user);
   }
 
   @Get(':id')
   @ApiOperation({ summary: 'Bitta ombor' })
   @ApiResponse({ status: 404, description: 'Ombor topilmadi' })
-  findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.warehouses.findOne(id);
+  findOne(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
+    return this.warehouses.findOne(id, user);
   }
 
   @Roles(UserRole.ADMIN)
   @Post()
   @ApiOperation({ summary: 'Yangi ombor yaratish (barcha mahsulotlar uchun 0 qoldiq ochiladi)' })
-  create(@Body() dto: CreateWarehouseDto) {
-    return this.warehouses.create(dto);
+  create(@Body() dto: CreateWarehouseDto, @CurrentUser() user: AuthUser) {
+    return this.warehouses.create(dto, user);
   }
 
   @Roles(UserRole.ADMIN)
   @Patch(':id')
   @ApiOperation({ summary: 'Omborni tahrirlash' })
   @ApiResponse({ status: 404, description: 'Ombor topilmadi' })
-  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateWarehouseDto) {
-    return this.warehouses.update(id, dto);
+  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateWarehouseDto, @CurrentUser() user: AuthUser) {
+    return this.warehouses.update(id, dto, user);
   }
 
   @Roles(UserRole.ADMIN)
@@ -46,7 +46,7 @@ export class WarehousesController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: "Omborni o'chirish" })
   @ApiResponse({ status: 409, description: "Omborda qoldiq yoki sotuvlar bor" })
-  async remove(@Param('id', ParseIntPipe) id: number): Promise<void> {
-    await this.warehouses.remove(id);
+  async remove(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser): Promise<void> {
+    await this.warehouses.remove(id, user);
   }
 }

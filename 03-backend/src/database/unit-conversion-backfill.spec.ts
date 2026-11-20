@@ -13,10 +13,17 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DataSource, Repository } from 'typeorm';
-import { Category, Product, Unit } from './entities/index.js';
+import { Category, Product, Store, Unit } from './entities/index.js';
 import { createTestDataSource } from '../../test/helpers/test-datasource.js';
 
 const SUFFIX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+/** MT-01 — "Asosiy do'kon"ning ID'si QATTIQ KODLANMAYDI (MT-08). */
+async function resolveMainStoreId(dataSource: DataSource): Promise<number> {
+  const store = await dataSource.getRepository(Store).findOneBy({ name: "Asosiy do'kon" });
+  if (!store) throw new Error("\"Asosiy do'kon\" topilmadi — 26-stores-and-tenancy.sql qo'llanganmi?");
+  return store.id;
+}
 
 describe('10-unit-conversions.sql — base_unit_id backfill', () => {
   let dataSource: DataSource;
@@ -24,6 +31,7 @@ describe('10-unit-conversions.sql — base_unit_id backfill', () => {
   let categoryRepo: Repository<Category>;
   let unitRepo: Repository<Unit>;
 
+  let storeId: number;
   let categoryId: number;
   let unitId: number;
   let productId: number;
@@ -33,15 +41,17 @@ describe('10-unit-conversions.sql — base_unit_id backfill', () => {
     productRepo = dataSource.getRepository(Product);
     categoryRepo = dataSource.getRepository(Category);
     unitRepo = dataSource.getRepository(Unit);
+    storeId = await resolveMainStoreId(dataSource);
 
     const category = await categoryRepo.save(
-      categoryRepo.create({ name: `Backfill kategoriya ${SUFFIX}`, slug: `backfill-${SUFFIX}` }),
+      categoryRepo.create({ store_id: storeId, name: `Backfill kategoriya ${SUFFIX}`, slug: `backfill-${SUFFIX}` }),
     );
     categoryId = category.id;
     const unit = await unitRepo.save(unitRepo.create({ name: `Backfill birlik ${SUFFIX}`, short_name: `b${SUFFIX}`.slice(0, 12) }));
     unitId = unit.id;
 
     const product = await productRepo.save(productRepo.create({
+      store_id: storeId,
       sku: `BACKFILL-${SUFFIX}`,
       name: `Backfill mahsulot ${SUFFIX}`,
       category_id: categoryId,
@@ -83,8 +93,8 @@ describe('10-unit-conversions.sql — base_unit_id backfill', () => {
 
   it('migratsiyadan keyin base_unit_id NOT NULL cheklovi haqiqatan mavjud (regress nazorati)', async () => {
     await expect(
-      dataSource.query('INSERT INTO products (sku, name, category_id, unit_id, base_unit_id, purchase_price, sale_price, min_stock) VALUES ($1,$2,$3,$4,NULL,0,0,0)', [
-        `BACKFILL-NULL-${SUFFIX}`, 'NULL base_unit_id sinovi', categoryId, unitId,
+      dataSource.query('INSERT INTO products (store_id, sku, name, category_id, unit_id, base_unit_id, purchase_price, sale_price, min_stock) VALUES ($1,$2,$3,$4,$5,NULL,0,0,0)', [
+        storeId, `BACKFILL-NULL-${SUFFIX}`, 'NULL base_unit_id sinovi', categoryId, unitId,
       ]),
     ).rejects.toThrow();
   });

@@ -26,8 +26,27 @@ import {
   User, UserRole, Category, Unit, Supplier, Warehouse, Product, Stock,
   StockMovement, MovementType, MovementReference, Customer, CustomerType,
   Order, OrderStatus, PaymentStatus, OrderItem, Payment, PaymentMethod,
-  ALL_ENTITIES,
+  ALL_ENTITIES, Store, UserStore,
 } from "./entities/index.js";
+import { withSuperadminContext } from "./with-superadmin-context.js";
+
+/**
+ * MT-01/MT-08/MT-10 (ACCEPTANCE-2.md) — Bosqich-1'da BITTA do'kon
+ * ("Asosiy do'kon") bor; seed BARCHA demo ma'lumotni shu do'konga
+ * biriktiradi. ID QATTIQ KODLANMAYDI — nom orqali topiladi/yaratiladi
+ * (`stores` jadvali `TRUNCATE ALL_TABLES`ga KIRMAYDI — tenancy
+ * infratuzilmasi demo-qayta-yozishda SAQLANADI).
+ */
+const MAIN_STORE_NAME = "Asosiy do'kon";
+
+async function resolveOrCreateMainStoreId(manager: EntityManager): Promise<number> {
+  const existing = await manager.getRepository(Store).findOneBy({ name: MAIN_STORE_NAME });
+  if (existing) return existing.id;
+  const created = await manager.getRepository(Store).save(
+    manager.getRepository(Store).create({ name: MAIN_STORE_NAME }),
+  );
+  return created.id;
+}
 
 /* ===================================================================== */
 /* 0. `--force` tasdig'i — bazani tozalashdan oldin MAJBURIY              */
@@ -296,10 +315,10 @@ const PRODUCT_ROWS: ProductRow[] = PRODUCT_SEED.map((seed, i) => ({
 }));
 
 /* ===================================================================== */
-/* 8. Mijozlar — 18 ta (7 yuridik + 11 jismoniy)                          */
+/* 8. Mijozlar — 19 ta (7 yuridik + 12 jismoniy)                          */
 /* ===================================================================== */
 
-interface CustomerSeed { name: string; type: CustomerType; phone: string; inn: string | null }
+interface CustomerSeed { name: string; type: CustomerType; phone: string | null; inn: string | null }
 
 const CUSTOMER_SEED: CustomerSeed[] = [
   { name: '"Mega Qurilish" MChJ', type: CustomerType.YURIDIK, phone: "+998712001455", inn: "302154876" },
@@ -320,6 +339,13 @@ const CUSTOMER_SEED: CustomerSeed[] = [
   { name: "To‘rayev Sanjar", type: CustomerType.JISMONIY, phone: "+998971854206", inn: null },
   { name: "Ismoilova Shahnoza", type: CustomerType.JISMONIY, phone: "+998912603748", inn: null },
   { name: "Ochilov Farrux", type: CustomerType.JISMONIY, phone: "+998905129634", inn: null },
+  // UX-2-FIX (🟡 3-band) — standart "ko'cha xaridori" mijozi. Qurilish
+  // mollari do'konida xaridorlarning katta qismi BIR MARTALIK — har safar
+  // to'liq ro'yxatdan o'tkazish amaliy emas. `NewOrderPage.tsx` bu nomni
+  // ro'yxatdan topib, BIR BOSISHDA tanlaydigan tugma ko'rsatadi. FAQAT YANGI
+  // o'rnatishlar uchun (`seed.ts`) — mavjud `binokor_db`ga qo'lda yozilmaydi
+  // (BRIEF.md 3-band), mavjud o'rnatishlar uchun eslatma `ISHGA-TUSHIRISH.md`da.
+  { name: "Noma'lum xaridor", type: CustomerType.JISMONIY, phone: null, inn: null },
 ];
 
 const CUSTOMER_ADDRESSES = [
@@ -330,7 +356,7 @@ const CUSTOMER_ADDRESSES = [
 ];
 
 interface CustomerRow {
-  id: number; full_name: string; type: CustomerType; phone: string; email: string | null;
+  id: number; full_name: string; type: CustomerType; phone: string | null; email: string | null;
   address: string; inn: string | null; debt: number; created_at: Date; updated_at: Date;
 }
 
@@ -658,36 +684,49 @@ async function truncateAll(manager: EntityManager): Promise<void> {
 
 async function insertAll(
   manager: EntityManager,
+  storeId: number,
   data: {
     users: UserRow[]; stock: StockRow[]; orders: OrderRow[]; orderItems: OrderItemRow[];
     payments: PaymentRow[]; movements: MovementRow[];
   },
 ): Promise<void> {
+  const withStore = <T extends object>(rows: readonly T[]): (T & { store_id: number })[] =>
+    rows.map((row) => ({ ...row, store_id: storeId }));
+
   await manager.getRepository(Unit).insert(UNIT_ROWS as QueryDeepPartialEntity<Unit>[]);
   console.log(`✓ ${UNIT_ROWS.length} ta o'lchov birligi qo'shildi`);
 
-  await manager.getRepository(Category).insert(CATEGORY_ROWS as QueryDeepPartialEntity<Category>[]);
+  await manager.getRepository(Category).insert(withStore(CATEGORY_ROWS) as QueryDeepPartialEntity<Category>[]);
   console.log(`✓ ${CATEGORY_ROWS.length} ta kategoriya qo'shildi (8 ildiz + 23 ichki)`);
 
   await manager.getRepository(User).insert(data.users as QueryDeepPartialEntity<User>[]);
   console.log(`✓ ${data.users.length} ta foydalanuvchi qo'shildi`);
 
-  await manager.getRepository(Warehouse).insert(WAREHOUSE_ROWS as QueryDeepPartialEntity<Warehouse>[]);
+  // MT-01/A.6 — `users`da to'g'ridan-to'g'ri `store_id` YO'Q (M:N ko'prik):
+  // har bir seed qilingan foydalanuvchi "Asosiy do'kon"ga biriktiriladi,
+  // aks holda `JwtStrategy.validate()` ularni "hali hech qanday do'kon
+  // biriktirilmagan" deb rad etadi (login butunlay ishlamay qoladi).
+  await manager.getRepository(UserStore).insert(
+    data.users.map((u) => ({ user_id: u.id, store_id: storeId })) as QueryDeepPartialEntity<UserStore>[],
+  );
+  console.log(`✓ ${data.users.length} ta foydalanuvchi "${MAIN_STORE_NAME}"ga biriktirildi (user_stores)`);
+
+  await manager.getRepository(Warehouse).insert(withStore(WAREHOUSE_ROWS) as QueryDeepPartialEntity<Warehouse>[]);
   console.log(`✓ ${WAREHOUSE_ROWS.length} ta ombor qo'shildi`);
 
-  await manager.getRepository(Supplier).insert(SUPPLIER_ROWS as QueryDeepPartialEntity<Supplier>[]);
+  await manager.getRepository(Supplier).insert(withStore(SUPPLIER_ROWS) as QueryDeepPartialEntity<Supplier>[]);
   console.log(`✓ ${SUPPLIER_ROWS.length} ta yetkazib beruvchi qo'shildi`);
 
-  await manager.getRepository(Product).insert(PRODUCT_ROWS as QueryDeepPartialEntity<Product>[]);
+  await manager.getRepository(Product).insert(withStore(PRODUCT_ROWS) as QueryDeepPartialEntity<Product>[]);
   console.log(`✓ ${PRODUCT_ROWS.length} ta mahsulot qo'shildi`);
 
-  await manager.getRepository(Customer).insert(CUSTOMER_ROWS as QueryDeepPartialEntity<Customer>[]);
+  await manager.getRepository(Customer).insert(withStore(CUSTOMER_ROWS) as QueryDeepPartialEntity<Customer>[]);
   console.log(`✓ ${CUSTOMER_ROWS.length} ta mijoz qo'shildi`);
 
-  await manager.getRepository(Stock).insert(data.stock as QueryDeepPartialEntity<Stock>[]);
+  await manager.getRepository(Stock).insert(withStore(data.stock) as QueryDeepPartialEntity<Stock>[]);
   console.log(`✓ ${data.stock.length} ta qoldiq yozuvi qo'shildi (${PRODUCT_ROWS.length} mahsulot × ${WAREHOUSE_ROWS.length} ombor)`);
 
-  await manager.getRepository(Order).insert(data.orders as QueryDeepPartialEntity<Order>[]);
+  await manager.getRepository(Order).insert(withStore(data.orders) as QueryDeepPartialEntity<Order>[]);
   console.log(`✓ ${data.orders.length} ta sotuv qo'shildi`);
 
   // DAT-03 (2026-11-15, yakuniy jonli sinov, 5-band): `order_number_counters`
@@ -706,9 +745,9 @@ async function insertAll(
   }
   for (const [year, lastSeq] of maxSeqByYear) {
     await manager.query(
-      `INSERT INTO order_number_counters (year, last_seq) VALUES ($1, $2)
-       ON CONFLICT (year) DO UPDATE SET last_seq = EXCLUDED.last_seq`,
-      [year, lastSeq],
+      `INSERT INTO order_number_counters (store_id, year, last_seq) VALUES ($1, $2, $3)
+       ON CONFLICT (store_id, year) DO UPDATE SET last_seq = EXCLUDED.last_seq`,
+      [storeId, year, lastSeq],
     );
   }
   console.log(`✓ order_number_counters sinxronlandi (${[...maxSeqByYear.entries()].map(([y, s]) => `${y}->${s}`).join(", ")})`);
@@ -719,7 +758,7 @@ async function insertAll(
   await manager.getRepository(Payment).insert(data.payments as QueryDeepPartialEntity<Payment>[]);
   console.log(`✓ ${data.payments.length} ta to'lov qo'shildi`);
 
-  await manager.getRepository(StockMovement).insert(data.movements as QueryDeepPartialEntity<StockMovement>[]);
+  await manager.getRepository(StockMovement).insert(withStore(data.movements) as QueryDeepPartialEntity<StockMovement>[]);
   console.log(`✓ ${data.movements.length} ta ombor harakati qo'shildi`);
 
   // Mijozlar qarzini sotuvlardan hisoblash (brief 5.6) — bekor qilinganlar hisobga olinmaydi
@@ -790,8 +829,11 @@ async function main(): Promise<void> {
     type: "postgres",
     host: process.env.DB_HOST ?? "127.0.0.1",
     port: Number(process.env.DB_PORT ?? 5432),
-    username: process.env.DB_USER ?? "postgres",
-    password: process.env.DB_PASSWORD ?? "",
+    // MT-06 — `DB_APP_USER` (cheklangan rol, `configuration.ts`dagi BIR
+    // XIL naqsh) bilan ulanadi, `withSuperadminContext()` orqali bypass
+    // qilinadi (A.3 — "ANIQ chaqiriladigan util", `with-superadmin-context.ts`).
+    username: process.env.DB_APP_USER ?? process.env.DB_USER ?? "postgres",
+    password: process.env.DB_APP_PASSWORD ?? process.env.DB_PASSWORD ?? "",
     database: process.env.DB_NAME ?? "binokor_db",
     // 2026-11-15 (yakuniy jonli sinov, 2-band — drift tuzatish): avval shu
     // yerda qo'lda yozilgan qisman ro'yxat bor edi, `Supply`/`WarehouseTransfer`
@@ -810,14 +852,33 @@ async function main(): Promise<void> {
   try {
     const data = await buildAll();
 
-    await dataSource.transaction(async (manager) => {
-      await truncateAll(manager);
-      await insertAll(manager, data);
+    // MT-10 — `withSuperadminContext()` ORQALI ANIQ: seed TIZIM darajasida
+    // ishlaydi, RLS uni cheklamasligi kerak (joriy muhitda `DB_USER`
+    // superuser bo'lgani uchun allaqachon chetlab o'tadi, lekin bu util
+    // "qayerda bypass qilinadi" savolini ANIQ, qidirib topish oson joyga
+    // bog'laydi — A.3/MT-06 izohiga qarang).
+    await withSuperadminContext(dataSource, async () => {
+      await dataSource.transaction(async (manager) => {
+        await truncateAll(manager);
+        // `stores`/`user_stores` TRUNCATE ro'yxatida YO'Q (tenancy
+        // infratuzilmasi demo-qayta-yozishda saqlanadi) — shuning uchun
+        // "Asosiy do'kon" ID'si QATTIQ KODLANMAYDI (MT-08), har safar nom
+        // orqali topiladi/yo'q bo'lsa yaratiladi.
+        const storeId = await resolveOrCreateMainStoreId(manager);
+        await insertAll(manager, storeId, data);
+      });
+
+      console.log("\n✓ Barcha demo ma'lumotlar bitta tranzaksiya ichida muvaffaqiyatli yuklandi.");
+
+      // MT-10 — `verify()` HAM `withSuperadminContext()` ICHIDA qoladi:
+      // bu funksiya barcha jadvallardan `count(*)` o'qiydi, agar bypass
+      // konteksti blokdan tashqariga chiqib ketsa (ilgari shunday edi),
+      // cheklangan DB-rolida bu o'qishlar RLS tufayli 0 qaytarib,
+      // tekshiruvni NOTO'G'RI "mos keladi" deb yopib qo'yishi mumkin edi
+      // (NUQSONLAR-REGISTRI.md 6.2/6.6/6.7dagi "jim noto'g'ri ishlash"
+      // sinfidagi xato — nachalnik ko'rigida topildi).
+      await verify(dataSource);
     });
-
-    console.log("\n✓ Barcha demo ma'lumotlar bitta tranzaksiya ichida muvaffaqiyatli yuklandi.");
-
-    await verify(dataSource);
   } finally {
     await dataSource.destroy();
   }

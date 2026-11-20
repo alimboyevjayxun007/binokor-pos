@@ -45,6 +45,13 @@ export const envValidationSchema = Joi.object({
   DB_USER: Joi.string().required(),
   DB_PASSWORD: Joi.string().allow('').required(),
   DB_NAME: Joi.string().required(),
+  // MT-06 (ACCEPTANCE-2.md) — ilovaning HAQIQIY (cheklangan, RLS'ga
+  // bo'ysunadigan) ulanish hisobi. Ixtiyoriy — berilmasa `DB_USER`/
+  // `DB_PASSWORD`ga qaytiladi (`configuration.ts`), lekin bu holda RLS
+  // AMALDA ishlamaydi (superuser chetlab o'tadi) — faqat vaqtinchalik
+  // moslik uchun qoldirilgan, production'da MAJBURIY to'ldiriladi.
+  DB_APP_USER: Joi.string().optional(),
+  DB_APP_PASSWORD: Joi.string().allow('').optional(),
   DB_SYNCHRONIZE: Joi.boolean()
     .default(false)
     .when('NODE_ENV', {

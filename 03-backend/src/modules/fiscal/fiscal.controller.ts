@@ -31,16 +31,16 @@ export class FiscalController {
   @ApiOperation({
     summary: "943-son Qaror — belgilangan muddatdan ko'p fiskallanmagan sotuvlar ro'yxati (ADMIN/MENEJER)",
   })
-  offlineWarnings() {
-    return this.fiscal.listOfflineWarnings();
+  offlineWarnings(@CurrentUser() user: AuthUser) {
+    return this.fiscal.listOfflineWarnings(user);
   }
 
   @Get('orders/:id')
   @Roles(UserRole.ADMIN, UserRole.MENEJER, UserRole.SOTUVCHI)
   @ApiOperation({ summary: 'Sotuvning fiskal holati va urinishlar tarixi' })
   @ApiResponse({ status: 404, description: 'Sotuv topilmadi' })
-  getStatus(@Param('id', ParseIntPipe) id: number) {
-    return this.fiscal.getStatus(id);
+  getStatus(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
+    return this.fiscal.getStatus(id, user);
   }
 
   @Post('orders/:id/retry')

@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Category, Product } from '../../database/entities/index.js';
-import { paginated } from '../../common/index.js';
+import { paginated, type AuthUser } from '../../common/index.js';
 import type { CreateCategoryDto } from './dto/create-category.dto.js';
 import type { UpdateCategoryDto } from './dto/update-category.dto.js';
 import type { QueryCategoryDto } from './dto/query-category.dto.js';
@@ -30,8 +30,13 @@ export class CategoriesService {
     @InjectRepository(Product) private readonly productRepo: Repository<Product>,
   ) {}
 
-  async findAll(dto: QueryCategoryDto) {
-    const qb = this.categoryRepo.createQueryBuilder('c').leftJoinAndSelect('c.parent', 'parent');
+  async findAll(dto: QueryCategoryDto, currentUser: AuthUser) {
+    const qb = this.categoryRepo
+      .createQueryBuilder('c')
+      .leftJoinAndSelect('c.parent', 'parent')
+      // MT-02/MT-03 — `storeId` FAQAT tokendan (`@CurrentUser()`), hech
+      // qachon so'rov parametridan.
+      .where('c.store_id = :storeId', { storeId: currentUser.storeId });
 
     if (dto.onlyRoot) qb.andWhere('c.parent_id IS NULL');
     if (dto.search) qb.andWhere('c.name ILIKE :search', { search: `%${dto.search}%` });
@@ -58,11 +63,13 @@ export class CategoriesService {
     return paginated(items, total, dto);
   }
 
-  async create(dto: CreateCategoryDto): Promise<Category> {
-    if (dto.parent_id !== undefined) await this.assertParentExists(dto.parent_id);
+  async create(dto: CreateCategoryDto, currentUser: AuthUser): Promise<Category> {
+    const storeId = currentUser.storeId!;
+    if (dto.parent_id !== undefined) await this.assertParentExists(dto.parent_id, storeId);
 
-    const slug = await this.generateUniqueSlug(dto.name);
+    const slug = await this.generateUniqueSlug(dto.name, storeId);
     const category = this.categoryRepo.create({
+      store_id: storeId,
       name: dto.name,
       slug,
       parent_id: dto.parent_id ?? null,
@@ -71,18 +78,19 @@ export class CategoriesService {
     return this.categoryRepo.save(category);
   }
 
-  async update(id: number, dto: UpdateCategoryDto): Promise<Category> {
-    const category = await this.findOneOrFail(id);
+  async update(id: number, dto: UpdateCategoryDto, currentUser: AuthUser): Promise<Category> {
+    const storeId = currentUser.storeId!;
+    const category = await this.findOneOrFail(id, storeId);
 
     if (dto.parent_id !== undefined) {
-      await this.assertParentExists(dto.parent_id);
-      await this.assertNotSelfOrDescendant(id, dto.parent_id);
+      await this.assertParentExists(dto.parent_id, storeId);
+      await this.assertNotSelfOrDescendant(id, dto.parent_id, storeId);
       category.parent_id = dto.parent_id;
     }
 
     if (dto.name !== undefined && dto.name !== category.name) {
       category.name = dto.name;
-      category.slug = await this.generateUniqueSlug(dto.name, id);
+      category.slug = await this.generateUniqueSlug(dto.name, storeId, id);
     }
 
     if (dto.description !== undefined) category.description = dto.description;
@@ -90,10 +98,11 @@ export class CategoriesService {
     return this.categoryRepo.save(category);
   }
 
-  async remove(id: number): Promise<{ success: true; message: string }> {
-    await this.findOneOrFail(id);
+  async remove(id: number, currentUser: AuthUser): Promise<{ success: true; message: string }> {
+    const storeId = currentUser.storeId!;
+    await this.findOneOrFail(id, storeId);
 
-    const productCount = await this.productRepo.count({ where: { category_id: id } });
+    const productCount = await this.productRepo.count({ where: { category_id: id, store_id: storeId } });
     if (productCount > 0) {
       throw new ConflictException("Bu kategoriyada mahsulotlar bor — avval ularni ko'chiring yoki o'chiring");
     }
@@ -102,41 +111,42 @@ export class CategoriesService {
     return { success: true, message: "Kategoriya o'chirildi" };
   }
 
-  private async findOneOrFail(id: number): Promise<Category> {
-    const category = await this.categoryRepo.findOne({ where: { id } });
+  /** MT-03 — boshqa do'kon kategoriyasini `id` orqali "taxmin qilib" so'rash → 404. */
+  private async findOneOrFail(id: number, storeId: number): Promise<Category> {
+    const category = await this.categoryRepo.findOne({ where: { id, store_id: storeId } });
     if (!category) throw new NotFoundException('Kategoriya topilmadi');
     return category;
   }
 
-  private async assertParentExists(parentId: number): Promise<void> {
-    const parent = await this.categoryRepo.findOne({ where: { id: parentId } });
+  private async assertParentExists(parentId: number, storeId: number): Promise<void> {
+    const parent = await this.categoryRepo.findOne({ where: { id: parentId, store_id: storeId } });
     if (!parent) throw new NotFoundException('Ota kategoriya topilmadi');
   }
 
   /** PATCH da kategoriya o'zini yoki o'z avlodini ota qilib ko'rsatishini oldini oladi. */
-  private async assertNotSelfOrDescendant(categoryId: number, parentId: number): Promise<void> {
+  private async assertNotSelfOrDescendant(categoryId: number, parentId: number, storeId: number): Promise<void> {
     if (parentId === categoryId) {
       throw new BadRequestException("Kategoriya o'zini yoki o'z ichki kategoriyasini ota qilib ololmaydi");
     }
-    const descendantIds = await this.collectDescendantIds(categoryId);
+    const descendantIds = await this.collectDescendantIds(categoryId, storeId);
     if (descendantIds.includes(parentId)) {
       throw new BadRequestException("Kategoriya o'zini yoki o'z ichki kategoriyasini ota qilib ololmaydi");
     }
   }
 
-  private async collectDescendantIds(categoryId: number): Promise<number[]> {
-    const children = await this.categoryRepo.find({ where: { parent_id: categoryId } });
+  private async collectDescendantIds(categoryId: number, storeId: number): Promise<number[]> {
+    const children = await this.categoryRepo.find({ where: { parent_id: categoryId, store_id: storeId } });
     const ids = children.map((child) => child.id);
     for (const child of children) {
-      ids.push(...(await this.collectDescendantIds(child.id)));
+      ids.push(...(await this.collectDescendantIds(child.id, storeId)));
     }
     return ids;
   }
 
-  private async generateUniqueSlug(name: string, excludeId?: number): Promise<string> {
+  private async generateUniqueSlug(name: string, storeId: number, excludeId?: number): Promise<string> {
     const base = slugify(name);
-    const qb = this.categoryRepo.createQueryBuilder('c').select('c.slug', 'slug');
-    if (excludeId !== undefined) qb.where('c.id != :excludeId', { excludeId });
+    const qb = this.categoryRepo.createQueryBuilder('c').select('c.slug', 'slug').where('c.store_id = :storeId', { storeId });
+    if (excludeId !== undefined) qb.andWhere('c.id != :excludeId', { excludeId });
     const rows = await qb.getRawMany<{ slug: string }>();
     return uniqueSlug(base, rows.map((row) => row.slug));
   }

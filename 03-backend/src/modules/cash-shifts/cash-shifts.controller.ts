@@ -23,8 +23,8 @@ export class CashShiftsController {
   @Get()
   @Roles(UserRole.ADMIN, UserRole.MENEJER)
   @ApiOperation({ summary: "Kassa smenalari tarixi (ADMIN/MENEJER)" })
-  findAll(@Query() dto: CashShiftQueryDto) {
-    return this.cashShifts.findAll(dto, dto.warehouseId, dto.status);
+  findAll(@Query() dto: CashShiftQueryDto, @CurrentUser() user: AuthUser) {
+    return this.cashShifts.findAll(dto, user, dto.warehouseId, dto.status);
   }
 
   @Get('current')
@@ -32,8 +32,8 @@ export class CashShiftsController {
   @ApiQuery({ name: 'warehouseId', required: true, type: Number })
   @ApiOperation({ summary: "Joriy ochiq smena — X-hisobot (yopmaydi)" })
   @ApiResponse({ status: 404, description: 'Bu omborda ochiq kassa smenasi topilmadi' })
-  current(@Query('warehouseId', ParseIntPipe) warehouseId: number) {
-    return this.cashShifts.current(warehouseId);
+  current(@Query('warehouseId', ParseIntPipe) warehouseId: number, @CurrentUser() user: AuthUser) {
+    return this.cashShifts.current(warehouseId, user);
   }
 
   @Post()

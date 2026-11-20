@@ -91,8 +91,8 @@ export class FiscalService {
   }
 
   /** `POST /fiscal/orders/:id/retry` — qo'lda qayta urinish. */
-  async retry(orderId: number, actor: Pick<AuthUser, 'id' | 'role'>): Promise<{ fiscal_status: FiscalStatus }> {
-    const order = await this.orders.findOne({ where: { id: orderId } });
+  async retry(orderId: number, actor: AuthUser): Promise<{ fiscal_status: FiscalStatus }> {
+    const order = await this.orders.findOne({ where: { id: orderId, store_id: actor.storeId ?? -1 } });
     if (!order) throw new NotFoundException('Sotuv topilmadi');
 
     await this.attempt(orderId, actor, true);
@@ -110,7 +110,7 @@ export class FiscalService {
    * endpointda ro'yxat" talabining ikkinchi variantini qondiradi — yangi
    * fiskal holat qiymati QO'SHILMAGAN, mavjud holatlar kifoya).
    */
-  async listOfflineWarnings(): Promise<{
+  async listOfflineWarnings(currentUser: AuthUser): Promise<{
     offline_window_hours: number;
     orders: {
       id: number;
@@ -126,6 +126,7 @@ export class FiscalService {
 
     const orders = await this.orders.find({
       where: {
+        store_id: currentUser.storeId ?? -1,
         fiscal_status: Not(In([FiscalStatus.MUVAFFAQIYATLI, FiscalStatus.URINISH_TUGADI])),
         created_at: LessThan(threshold),
       },
@@ -146,16 +147,16 @@ export class FiscalService {
   }
 
   /** `GET /fiscal/orders/:id` — joriy holat + urinishlar tarixi. */
-  async getStatus(orderId: number): Promise<{
+  async getStatus(orderId: number, currentUser: AuthUser): Promise<{
     order_id: number;
     fiscal_status: FiscalStatus;
     receipts: FiscalReceipt[];
   }> {
-    const order = await this.orders.findOne({ where: { id: orderId } });
+    const order = await this.orders.findOne({ where: { id: orderId, store_id: currentUser.storeId ?? -1 } });
     if (!order) throw new NotFoundException('Sotuv topilmadi');
 
     const receipts = await this.receipts.find({
-      where: { order_id: orderId },
+      where: { order_id: orderId, store_id: currentUser.storeId ?? -1 },
       order: { created_at: 'DESC' },
     });
 
@@ -236,6 +237,7 @@ export class FiscalService {
   private async persistOutcome(order: Order, result: FiscalizeResult, attemptCount: number): Promise<void> {
     await this.receipts.save(
       this.receipts.create({
+        store_id: order.store_id,
         order_id: order.id,
         status: result.status,
         fiscal_sign: result.fiscalSign ?? null,

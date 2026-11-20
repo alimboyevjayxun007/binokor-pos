@@ -37,7 +37,8 @@
 import 'reflect-metadata';
 import { fileURLToPath } from 'node:url';
 import { DataSource, In } from 'typeorm';
-import { ALL_ENTITIES, AuditLog, FiscalReceipt, FiscalStatus, Order } from './entities/index.js';
+import { ALL_ENTITIES, AuditLog, FiscalReceipt, FiscalStatus, Order, Store } from './entities/index.js';
+import { withSuperadminContext } from './with-superadmin-context.js';
 import { NullFiscalAdapter } from '../modules/fiscal/null-fiscal.adapter.js';
 import { FiscalTransientError, RealFiscalAdapter } from '../modules/fiscal/real-fiscal.adapter.js';
 import type { FiscalAdapter, FiscalizeOrderInput, FiscalizeResult } from '../modules/fiscal/fiscal-adapter.interface.js';
@@ -97,10 +98,15 @@ const RETRYABLE_STATUSES = [FiscalStatus.SOZLANMAGAN, FiscalStatus.KUTILMOQDA] a
 export async function runFiscalRetry(
   dataSource: DataSource,
   opts: { apiKey: string; baseUrl: string; maxRetries: number; orderIds?: number[] },
-): Promise<{ checked: number; succeeded: number; exhausted: number }> {
-  const adapter: FiscalAdapter = opts.apiKey.length > 0 && opts.baseUrl.length > 0
-    ? new RealFiscalAdapter(opts.baseUrl, opts.apiKey)
-    : new NullFiscalAdapter();
+): Promise<{ checked: number; succeeded: number; exhausted: number; storeCount: number }> {
+  // MT-10 -- withSuperadminContext() orqali aniq: bu fon-job tizim
+  // darajasida, bironta aniq do'konga tegishli emas (RLS uni cheklamasligi kerak).
+  return withSuperadminContext(dataSource, async (manager) => {
+    const storeCount = await manager.getRepository(Store).count();
+    const adapter: FiscalAdapter = opts.apiKey.length > 0 && opts.baseUrl.length > 0
+      ? new RealFiscalAdapter(opts.baseUrl, opts.apiKey)
+      : new NullFiscalAdapter();
+
 
   // Faqat nomzod ID'lar — qulf HAR BIR sotuv uchun ALOHIDA tranzaksiyada
   // olinadi (pastga qarang), shuning uchun bu yerda qulfsiz, yengil so'rov.
@@ -151,6 +157,7 @@ export async function runFiscalRetry(
 
       await manager.getRepository(FiscalReceipt).save(
         manager.getRepository(FiscalReceipt).create({
+          store_id: order.store_id,
           order_id: order.id,
           status: result.status,
           fiscal_sign: result.fiscalSign ?? null,
@@ -196,10 +203,11 @@ export async function runFiscalRetry(
       return true;
     });
 
-    if (processed) checked++;
-  }
+      if (processed) checked++;
+    }
 
-  return { checked, succeeded, exhausted };
+    return { checked, succeeded, exhausted, storeCount };
+  });
 }
 
 async function main(): Promise<void> {
@@ -211,8 +219,10 @@ async function main(): Promise<void> {
     type: 'postgres',
     host: process.env.DB_HOST ?? '127.0.0.1',
     port: Number(process.env.DB_PORT ?? 5432),
-    username: process.env.DB_USER ?? 'postgres',
-    password: process.env.DB_PASSWORD ?? '',
+    // MT-06 — `DB_APP_USER` (cheklangan rol), `configuration.ts`/`seed.ts`
+    // bilan BIR XIL naqsh; `withSuperadminContext()` orqali bypass qilinadi.
+    username: process.env.DB_APP_USER ?? process.env.DB_USER ?? 'postgres',
+    password: process.env.DB_APP_PASSWORD ?? process.env.DB_PASSWORD ?? '',
     database: process.env.DB_NAME ?? 'binokor_db',
     // `audit-prune.ts`dagi kabi — `Order` bog'langan BUTUN entity grafini
     // (TypeORM metadata uchun) talab qiladi. 2026-11-15 (yakuniy jonli
@@ -233,8 +243,8 @@ async function main(): Promise<void> {
   try {
     const result = await runFiscalRetry(dataSource, { apiKey, baseUrl, maxRetries });
     console.log(
-      `✓ fiscal:retry: ${result.checked} ta sotuv tekshirildi, ${result.succeeded} ta MUVAFFAQIYATLI, ` +
-        `${result.exhausted} ta URINISH_TUGADI holatiga o'tdi.`,
+      `✓ fiscal:retry: ${result.storeCount} ta do'kon, jami ${result.checked} ta sotuv tekshirildi, ` +
+        `${result.succeeded} ta MUVAFFAQIYATLI, ${result.exhausted} ta URINISH_TUGADI holatiga o'tdi.`,
     );
   } finally {
     await dataSource.destroy();

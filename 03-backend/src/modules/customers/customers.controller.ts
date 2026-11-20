@@ -19,14 +19,14 @@ export class CustomersController {
   @Get()
   @ApiOperation({ summary: "Mijozlar ro'yxati" })
   findAll(@Query() query: CustomerQueryDto, @CurrentUser() user: AuthUser) {
-    return this.customers.findAll(query, user.role);
+    return this.customers.findAll(query, user);
   }
 
   @Get(':id')
   @ApiOperation({ summary: 'Mijoz tafsiloti' })
   @ApiResponse({ status: 404, description: 'Mijoz topilmadi' })
   findOne(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
-    return this.customers.findOne(id, user.role);
+    return this.customers.findOne(id, user);
   }
 
   // Ruxsat matritsasi (ACCEPTANCE.md B-bo'lim): POST/PATCH /customers →
@@ -35,16 +35,16 @@ export class CustomersController {
   @Post()
   @Roles(UserRole.ADMIN, UserRole.MENEJER, UserRole.SOTUVCHI)
   @ApiOperation({ summary: 'Yangi mijoz yaratish' })
-  create(@Body() dto: CreateCustomerDto) {
-    return this.customers.create(dto);
+  create(@Body() dto: CreateCustomerDto, @CurrentUser() user: AuthUser) {
+    return this.customers.create(dto, user);
   }
 
   @Patch(':id')
   @Roles(UserRole.ADMIN, UserRole.MENEJER, UserRole.SOTUVCHI)
   @ApiOperation({ summary: "Mijoz ma'lumotlarini tahrirlash" })
   @ApiResponse({ status: 404, description: 'Mijoz topilmadi' })
-  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateCustomerDto) {
-    return this.customers.update(id, dto);
+  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateCustomerDto, @CurrentUser() user: AuthUser) {
+    return this.customers.update(id, dto, user);
   }
 
   @Delete(':id')
@@ -53,8 +53,8 @@ export class CustomersController {
   @ApiOperation({ summary: "Mijozni o'chirish" })
   @ApiResponse({ status: 404, description: 'Mijoz topilmadi' })
   @ApiResponse({ status: 409, description: "Bu mijozning sotuvlari bor — o'chirib bo'lmaydi" })
-  async remove(@Param('id', ParseIntPipe) id: number): Promise<void> {
-    await this.customers.remove(id);
+  async remove(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser): Promise<void> {
+    await this.customers.remove(id, user);
   }
 
   // O'RQ-547 (ACCEPTANCE.md): sotuv tarixi bor mijozni jismonan o'chirib

@@ -102,10 +102,17 @@ print("\n=== 2. MA'LUMOTLAR BAZASI ===")
 # `warehouse_transfers`) va 23 ta yangi tashqi kalit — 14->23 jadval, 18->41 FK.
 # `binokor_db` va `binokor_test` ikkisida ham AYNAN BIR XIL (23 jadval/41 FK) —
 # sxema drift YO'Q, faqat bu yerdagi eskirgan kutilgan qiymatlar yangilandi.
-check("23 ta jadval", sql("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'") == "23",
-      "23", sql("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"))
-check("41 ta tashqi kalit", sql("SELECT count(*) FROM information_schema.table_constraints WHERE constraint_type='FOREIGN KEY' AND table_schema='public'") == "41",
-      "41", sql("SELECT count(*) FROM information_schema.table_constraints WHERE constraint_type='FOREIGN KEY' AND table_schema='public'"))
+# Tester (2026-11-16, MT-01..10 ko'p-do'konlilik): `26-stores-and-tenancy.sql`
+# 2 ta yangi jadval qo'shdi (`stores`, `user_stores`) — 23->25 jadval. Tashqi
+# kalitlar 16 taga oshdi (12 ta tenant-jadvalga `store_id`->`stores.id` + 1 ta
+# `audit_logs.store_id`->`stores.id` (nullable) + `order_number_counters.store_id`
+# + `user_stores.user_id`/`user_stores.store_id` — 2 ta) — 41->57 FK.
+# `binokor_db` va `binokor_test` ikkisida ham AYNAN BIR XIL (25 jadval/57 FK) —
+# sxema drift YO'Q, faqat bu yerdagi eskirgan kutilgan qiymatlar yangilandi.
+check("25 ta jadval", sql("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'") == "25",
+      "25", sql("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"))
+check("57 ta tashqi kalit", sql("SELECT count(*) FROM information_schema.table_constraints WHERE constraint_type='FOREIGN KEY' AND table_schema='public'") == "57",
+      "57", sql("SELECT count(*) FROM information_schema.table_constraints WHERE constraint_type='FOREIGN KEY' AND table_schema='public'"))
 fk_siz = sql("""SELECT count(*) FROM pg_constraint c
   JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=ANY(c.conkey)
   WHERE c.contype='f' AND c.connamespace='public'::regnamespace

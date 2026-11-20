@@ -2,13 +2,20 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AuditLog } from '../../database/entities/index.js';
-import { paginated } from '../../common/index.js';
+import { paginated, type AuthUser } from '../../common/index.js';
 import type { QueryAuditLogDto } from './dto/query-audit-log.dto.js';
 
 /** Yangi audit yozuvi yaratish uchun kerakli maydonlar. */
 export interface AuditLogEntry {
   user_id: number | null;
   user_role: string | null;
+  /**
+   * AUD-01/A.7 (ACCEPTANCE-2.md) — do'kon darajasidagi amal uchun
+   * to'ldiriladi (odatda `currentUser.storeId`), platforma darajasidagi
+   * amal (Bosqich-1'da hali mavjud EMAS — SUPERADMIN keyingi bosqichda)
+   * uchun `null`/berilmagan qoladi.
+   */
+  store_id?: number | null;
   action: string;
   entity: string;
   entity_id: string | null;
@@ -90,7 +97,7 @@ export class AuditLogsService {
   async record(entry: AuditLogEntry): Promise<void> {
     try {
       this.enforceFieldLengths(entry);
-      await this.repo.save(this.repo.create(entry));
+      await this.repo.save(this.repo.create({ ...entry, store_id: entry.store_id ?? null }));
     } catch (err) {
       // Xato HECH QACHON jim yutilmaydi — qaysi amal/obyekt uchun yozib
       // bo'lmagani konteksti bilan birga aniq chiqadi (nachalnik topilmasi:
@@ -103,9 +110,17 @@ export class AuditLogsService {
     }
   }
 
-  async findAll(dto: QueryAuditLogDto) {
+  /**
+   * AUD-01 (ACCEPTANCE-2.md) — ENG XAVFLI mavjud endpoint: `store_id` filtri
+   * yo'q bo'lsa, HAR BIR do'kon ADMINi BARCHA boshqa do'konlarning
+   * narx/mijoz/foydalanuvchi o'zgarishlarini ko'radi. `currentUser.storeId`
+   * FAQAT tokendan (MT-02) — mijoz so'rovida `store_id`/`storeId` MAYDONI
+   * UMUMAN YO'Q (`QueryAuditLogDto`).
+   */
+  async findAll(dto: QueryAuditLogDto, currentUser: AuthUser) {
     const qb = this.repo.createQueryBuilder('a').leftJoin('a.user', 'user')
-      .addSelect(['user.id', 'user.full_name', 'user.email']);
+      .addSelect(['user.id', 'user.full_name', 'user.email'])
+      .where('a.store_id = :storeId', { storeId: currentUser.storeId });
 
     if (dto.user_id !== undefined) qb.andWhere('a.user_id = :userId', { userId: dto.user_id });
     if (dto.action) qb.andWhere('a.action = :action', { action: dto.action });

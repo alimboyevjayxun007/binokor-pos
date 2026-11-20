@@ -2,7 +2,7 @@ import { Controller, Get, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuditLogsService } from './audit-logs.service.js';
 import { QueryAuditLogDto } from './dto/query-audit-log.dto.js';
-import { Roles } from '../../common/index.js';
+import { CurrentUser, Roles, type AuthUser } from '../../common/index.js';
 import { UserRole } from '../../database/entities/enums.js';
 
 /** SYS-02 — audit jurnalini ko'rish, faqat ADMIN uchun. */
@@ -15,7 +15,7 @@ export class AuditLogsController {
 
   @Get()
   @ApiOperation({ summary: "Audit jurnali ro'yxati (filtr va sahifalash bilan)" })
-  findAll(@Query() dto: QueryAuditLogDto) {
-    return this.auditLogs.findAll(dto);
+  findAll(@Query() dto: QueryAuditLogDto, @CurrentUser() user: AuthUser) {
+    return this.auditLogs.findAll(dto, user);
   }
 }

@@ -15,8 +15,8 @@ export class StockMovementsController {
 
   @Get()
   @ApiOperation({ summary: 'Kirim/chiqim/korreksiya jurnali' })
-  findAll(@Query() query: StockMovementQueryDto) {
-    return this.movements.findAll(query);
+  findAll(@Query() query: StockMovementQueryDto, @CurrentUser() user: AuthUser) {
+    return this.movements.findAll(query, user);
   }
 
   // SYS-01 (ACCEPTANCE.md): haqiqiy ombor sur'atini to'xtatmaydigan yumshoq limit.

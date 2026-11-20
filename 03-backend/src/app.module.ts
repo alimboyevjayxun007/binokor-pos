@@ -9,7 +9,16 @@ import { envValidationSchema } from './config/validation.js';
 import { ALL_ENTITIES } from './database/entities/index.js';
 
 import { HttpExceptionFilter, ResponseInterceptor, RolesGuard } from './common/index.js';
+import { TenancyInterceptor } from './common/interceptors/tenancy.interceptor.js';
+import { ensurePgRlsPatchApplied } from './common/tenancy/pg-rls.patch.js';
 import { JwtAuthGuard } from './modules/auth/jwt-auth.guard.js';
+
+// MT-06 (ACCEPTANCE-2.md) — `pg.Pool.prototype.connect` patchi MODUL
+// YUKLANGANDA (har qanday DataSource/Pool yaratilishidan OLDIN) bir marta
+// qo'llanadi — shu bilan `TenancyInterceptor` o'rnatgan kontekst HAR bir
+// pool-checkout'da `app.current_store_id`/`app.bypass_rls`ga yoziladi
+// (tafsilot: `common/tenancy/pg-rls.patch.ts`).
+ensurePgRlsPatchApplied();
 
 import { AuthModule } from './modules/auth/auth.module.js';
 import { UsersModule } from './modules/users/users.module.js';
@@ -105,6 +114,11 @@ import { ShopConfigModule } from './modules/shop-config/shop-config.module.js';
     { provide: APP_GUARD, useClass: AuditedThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
+    // MT-06 — BIRINCHI interceptor: RLS kontekstini (`app.current_store_id`)
+    // ResponseInterceptor/AuditInterceptor VA butun controller/servis
+    // zanjiridan OLDIN o'rnatadi (Guard'lar — demak `request.user` —
+    // interceptor'lardan OLDIN ishlagani uchun bu yerda allaqachon mavjud).
+    { provide: APP_INTERCEPTOR, useClass: TenancyInterceptor },
     { provide: APP_INTERCEPTOR, useClass: ResponseInterceptor },
     // AuditInterceptor ResponseInterceptor dan KEYIN — shuning uchun u hali
     // o'ralmagan (xom) javob tanasini ko'radi (`audit.interceptor.ts` izohi).

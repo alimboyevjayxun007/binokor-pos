@@ -9,7 +9,15 @@
 import type { INestApplication } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import request from 'supertest';
-import { Unit, Warehouse } from '../../src/database/entities/index.js';
+import { Store, Unit, Warehouse } from '../../src/database/entities/index.js';
+import { runWithTenantContext } from '../../src/common/tenancy/tenant-context.js';
+
+/** MT-01/MT-08 — "Asosiy do'kon"ning ID'si QATTIQ KODLANMAYDI, nom orqali qidiriladi. */
+export async function resolveMainStoreId(dataSource: DataSource): Promise<number> {
+  const store = await dataSource.getRepository(Store).findOneBy({ name: "Asosiy do'kon" });
+  if (!store) throw new Error("\"Asosiy do'kon\" topilmadi — 26-stores-and-tenancy.sql binokor_test'ga qo'llanganmi?");
+  return store.id;
+}
 
 async function post(app: INestApplication, token: string, path: string, body: object) {
   const res = await request(app.getHttpServer())
@@ -63,7 +71,13 @@ export async function createCategory(app: INestApplication, adminToken: string, 
  */
 export async function createWarehouse(dataSource: DataSource, suffix: string): Promise<number> {
   const warehouseRepo = dataSource.getRepository(Warehouse);
-  const warehouse = await warehouseRepo.save(warehouseRepo.create({ name: `E2E ombor ${suffix}` }));
+  const storeId = await resolveMainStoreId(dataSource);
+  // MT-06 — to'g'ridan-to'g'ri `dataSource` orqali (HTTP'siz) yozuv, RLS
+  // konteksti ANIQ, maqsadli do'kon bilan o'rnatiladi (`roles.ts`/
+  // `two-store.fixture.ts` bilan BIR XIL naqsh).
+  const warehouse = await runWithTenantContext({ storeId, bypass: false }, () =>
+    warehouseRepo.save(warehouseRepo.create({ store_id: storeId, name: `E2E ombor ${suffix}` })),
+  );
   return warehouse.id;
 }
 

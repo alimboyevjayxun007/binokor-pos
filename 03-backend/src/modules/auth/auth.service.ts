@@ -7,7 +7,8 @@ import { ConfigService } from '@nestjs/config';
 import type ms from 'ms';
 import { Repository } from 'typeorm';
 import bcrypt from 'bcrypt';
-import { User, UserRole } from '../../database/entities/index.js';
+import { Store, User, UserRole, UserStore } from '../../database/entities/index.js';
+import { runWithTenantContext } from '../../common/tenancy/tenant-context.js';
 import type { ChangePasswordDto, LoginDto, RegisterDto, UpdateProfileDto } from './dto/auth.dto.js';
 import type { JwtPayload } from './jwt.strategy.js';
 import { LoginAttemptsService } from './login-attempts.service.js';
@@ -47,6 +48,8 @@ export interface MyDataExport {
 export class AuthService {
   constructor(
     @InjectRepository(User) private readonly users: Repository<User>,
+    @InjectRepository(Store) private readonly stores: Repository<Store>,
+    @InjectRepository(UserStore) private readonly userStores: Repository<UserStore>,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
     private readonly loginAttempts: LoginAttemptsService,
@@ -72,6 +75,26 @@ export class AuthService {
       is_active: autoActivate,
     });
     const saved = await this.users.save(user);
+
+    // MT-01/A.6 — Bosqich-1'da ko'p-do'konli ro'yxatdan o'tish oqimi (SA-06)
+    // hali YO'Q, shuning uchun ochiq ro'yxatdan o'tgan foydalanuvchi
+    // "Asosiy do'kon"ga biriktiriladi (MT-08 — ID QATTIQ KODLANMAYDI, nom
+    // orqali qidiriladi). Bir nechta do'kon bo'lsa HAM, bu yagona mavjud
+    // "standart" — ANIQ backlog (SA-06'gacha).
+    const defaultStore = await this.stores.findOne({ where: { name: "Asosiy do'kon" } });
+    if (defaultStore) {
+      // MT-06 — bu so'rov AUTENTIFIKATSIYASIZ (hali `AuthUser`/`storeId`
+      // yo'q), shuning uchun `TenancyInterceptor` hech qanday kontekst
+      // o'rnata olmagan (standart — "hech narsa ko'rinmaydi/yozilmaydi").
+      // `user_stores` jadvalida RLS bor (26-stores-and-tenancy.sql) —
+      // INSERT'ning WITH CHECK qoidasi `store_id = app.current_store_id`ni
+      // talab qiladi. Bu yerda MAQSADLI do'kon ANIQ ma'lum (standart
+      // "Asosiy do'kon") — to'liq bypass EMAS, aynan shu do'kon konteksti
+      // bilan yoziladi (A.3 — "ANIQ chaqiriladigan", eng kichik huquq).
+      await runWithTenantContext({ storeId: defaultStore.id, bypass: false }, () =>
+        this.userStores.save(this.userStores.create({ user_id: saved.id, store_id: defaultStore.id })),
+      );
+    }
 
     if (!autoActivate) {
       return {

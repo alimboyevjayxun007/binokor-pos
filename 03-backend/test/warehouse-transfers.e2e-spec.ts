@@ -15,7 +15,7 @@ import {
   AuditLog, Category, MovementReference, Product, Stock, StockMovement, Unit, UserRole, Warehouse, WarehouseTransfer,
 } from '../src/database/entities/index.js';
 import { createAllRoleSessions, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
-import { createCategory, createUnit, createWarehouse } from './helpers/fixtures.js';
+import { createCategory, createUnit, createWarehouse, resolveMainStoreId } from './helpers/fixtures.js';
 
 const SUFFIX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -52,8 +52,10 @@ describe("RET-06 — filiallararo tovar ko'chirish (e2e)", () => {
     // dagi izohga qarang: `POST /products` D1 agentining RET-01
     // (`base_unit_id`) ishi davom etayotgani sababli vaqtincha beqaror.
     const productRepo = dataSource.getRepository(Product);
+    const storeId = await resolveMainStoreId(dataSource);
     async function makeProduct(tag: string): Promise<number> {
       const product = await productRepo.save(productRepo.create({
+        store_id: storeId,
         sku: `E2E-RET06-${tag}-${SUFFIX}`,
         name: `E2E RET-06 mahsulot ${tag} ${SUFFIX}`,
         category_id: categoryId,

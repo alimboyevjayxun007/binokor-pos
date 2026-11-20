@@ -4,8 +4,12 @@ import {
 import { User } from './user.entity.js';
 import { Warehouse } from './warehouse.entity.js';
 import { numericTransformer } from './numeric.transformer.js';
+import { Store } from './store.entity.js';
 
 /**
+ * MT-01 (A.1 band 23) — `store_id` to'g'ridan-to'g'ri: mustaqil `GET
+ * /cash-shifts` ro'yxati bor.
+ *
  * POS-03 (ACCEPTANCE.md, E-bo'lim) — kassa smenasi (X/Z hisobot).
  *
  * Bir ombor uchun bir vaqtda faqat BITTA `OCHIQ` smena bo'lishi mumkin —
@@ -23,6 +27,14 @@ import { numericTransformer } from './numeric.transformer.js';
 export class CashShift {
   @PrimaryGeneratedColumn()
   id: number;
+
+  @Index()
+  @Column({ type: 'int' })
+  store_id: number;
+
+  @ManyToOne(() => Store, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'store_id' })
+  store: Store;
 
   @Index()
   @Column({ type: 'int' })

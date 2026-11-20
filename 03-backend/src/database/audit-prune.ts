@@ -20,7 +20,8 @@
 import 'reflect-metadata';
 import { fileURLToPath } from 'node:url';
 import { DataSource } from 'typeorm';
-import { ALL_ENTITIES, AuditLog } from './entities/index.js';
+import { ALL_ENTITIES, AuditLog, Store } from './entities/index.js';
+import { withSuperadminContext } from './with-superadmin-context.js';
 
 /**
  * `retentionDays`dan ESKI (`created_at < now() - retentionDays kun`)
@@ -30,18 +31,38 @@ import { ALL_ENTITIES, AuditLog } from './entities/index.js';
  * to'g'ri son qo'shib yozish (`interval '${days} days'`) o'rniga — xavfsizlik
  * va TypeORM konvensiyasiga mosligi uchun.
  */
+export interface PruneAuditLogsResult {
+  deleted: number;
+  storeCount: number;
+  totalChecked: number;
+}
+
+/**
+ * MT-10 — `withSuperadminContext()` ORQALI ANIQ chaqiriladi: bu skript
+ * TIZIM darajasida, bironta aniq do'konga tegishli EMAS (RLS uni
+ * cheklamasligi kerak). Natija ENDI "N ta do'kon, jami M ta yozuv
+ * tekshirildi" ko'rinishida — faqat bitta umumiy son o'rniga — chunki
+ * RLS/kontekst unutilib, skript "0 ta o'chirildi" deb JIM noto'g'ri
+ * ishlashi mumkin edi (NUQSONLAR-REGISTRI.md 6.2-band bilan bir xil xavf
+ * sinfi, endi KO'RINADIGAN qilingan).
+ */
 export async function pruneAuditLogs(
   dataSource: DataSource,
   retentionDays: number,
-): Promise<number> {
-  const result = await dataSource
-    .createQueryBuilder()
-    .delete()
-    .from(AuditLog)
-    .where("created_at < now() - (interval '1 day' * :days)", { days: retentionDays })
-    .execute();
+): Promise<PruneAuditLogsResult> {
+  return withSuperadminContext(dataSource, async (manager) => {
+    const storeCount = await manager.getRepository(Store).count();
+    const totalChecked = await manager.getRepository(AuditLog).count();
 
-  return result.affected ?? 0;
+    const result = await manager
+      .createQueryBuilder()
+      .delete()
+      .from(AuditLog)
+      .where("created_at < now() - (interval '1 day' * :days)", { days: retentionDays })
+      .execute();
+
+    return { deleted: result.affected ?? 0, storeCount, totalChecked };
+  });
 }
 
 async function main(): Promise<void> {
@@ -59,8 +80,10 @@ async function main(): Promise<void> {
     type: 'postgres',
     host: process.env.DB_HOST ?? '127.0.0.1',
     port: Number(process.env.DB_PORT ?? 5432),
-    username: process.env.DB_USER ?? 'postgres',
-    password: process.env.DB_PASSWORD ?? '',
+    // MT-06 — `DB_APP_USER` (cheklangan rol), `configuration.ts`/`seed.ts`
+    // bilan BIR XIL naqsh; `withSuperadminContext()` orqali bypass qilinadi.
+    username: process.env.DB_APP_USER ?? process.env.DB_USER ?? 'postgres',
+    password: process.env.DB_APP_PASSWORD ?? process.env.DB_PASSWORD ?? '',
     database: process.env.DB_NAME ?? 'binokor_db',
     // Faqat `AuditLog`+`User` YETARLI EMAS — bog'langan BUTUN entity grafi
     // (`Order`->`Customer`/`Warehouse`/`OrderItem`/`Payment`->`Product`/
@@ -83,10 +106,10 @@ async function main(): Promise<void> {
   await dataSource.initialize();
 
   try {
-    const deleted = await pruneAuditLogs(dataSource, retentionDays);
+    const { deleted, storeCount, totalChecked } = await pruneAuditLogs(dataSource, retentionDays);
     console.log(
-      `✓ ${deleted} ta eski audit_logs yozuvi o'chirildi ` +
-        `(${retentionDays} kundan eski, O'RQ-547 — saqlash muddati siyosati).`,
+      `✓ ${storeCount} ta do'kon, jami ${totalChecked} ta audit_logs yozuvi tekshirildi — ` +
+        `${deleted} tasi o'chirildi (${retentionDays} kundan eski, O'RQ-547 — saqlash muddati siyosati).`,
     );
   } finally {
     await dataSource.destroy();

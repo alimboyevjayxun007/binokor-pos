@@ -1055,7 +1055,7 @@ remote manzili so'raldi.
 |---|---|---|
 | **QM-2** | Qabul mezonlari hujjati `ACCEPTANCE-2.md` (1343 qator, 33 vazifa ID) | 🟢 tayyor |
 | **UX-2** | Frontend 2-tur auditi | 🟢 tugadi (2🔴 + 2🟡 + 2🔵) |
-| **MT** | 1-bosqich: tenant backbone, RLS, izolyatsiya testlari (MT-01..10 + AUD-01) | 🟡 ishchi agent ishlayapti |
+| **MT** | 1-bosqich: tenant backbone (MT-01..10 + AUD-01) | 🟡 kod bajarildi, **RLS amalda faol emas** — nachalnik ko'rigida |
 | **PRM-SPEC** | Ruxsat kodlari katalogi (`PRM-RUXSATLAR.md`) | 🟢 tayyor — **78 endpoint / 49 ruxsat kodi** |
 | **PRM** | Ruxsatlar (permission) modeli — amalga oshirish | 🔴 MT va PRM-SPEC ni kutadi |
 | **SA-SPEC** | Superadmin panel UI spetsifikatsiyasi (`SA-PANEL-SPEC.md`, 580 qator) | 🟢 tayyor — 6 sahifa |
@@ -1396,3 +1396,54 @@ qayta ishlatgan.
 Brauzer paneli 1440px da to'liq screenshot ololmagan (~500px dan keyin kesadi), shuning
 uchun dalillar **`getComputedStyle`/`getBoundingClientRect` orqali o'lchangan raqamlar**
 — sof piksel solishtiruv emas, lekin "aniq raqamlar" talabini qondiradi.
+
+
+## MT (1-bosqich) — kod bajarildi, manager o'lchadi (2026-11-16, 13:55)
+`./tekshiruvlar.sh --unit 1 --e2e 3 --front 2` → **PASS**: unit **177/177**,
+e2e **336/336 (3 progon)** — boshlang'ich 283 edi, **+53 yangi test**; frontend
+**199/199 ×2**; buildlar ✅; strukturaviy invariantlar hammasi yashil; `binokor_db`
+**48/18/109/93 o'zgarmagan**; migratsiyalar **01..26 uzluksiz**.
+
+**Bajarilgan:** `stores`/`user_stores`, 12 jadvalga `store_id NOT NULL` + backfill
+("Asosiy do'kon", ID qattiq kodlanmagan), `storeId` **faqat tokendan** (`JwtStrategy`
+har so'rovda DB dan o'qiydi, JWT payloadda yo'q), `order_number` → `UNIQUE(store_id,
+order_number)` va hisoblagich `(store_id, year)`, do'konni bloklash → barcha xodim 401,
+MT-08 uchun **statik test** (`store_id = 1` qattiq kodlanmasligi), MT-09 strukturaviy
+test (`audit_logs` istisnosi aniq hujjatlashtirilgan), MT-10 `withSuperadminContext()`
+bilan uchta skript, AUD-01 (`findAll` da **majburiy** `store_id` filtri, ADMIN uchun ham).
+
+**Izolyatsiya matritsasi:** `tenancy-isolation.e2e-spec.ts` — **43 test**, 12 jadval,
+qoida: tenant chegarasida **har doim 404** (mavjudligini oshkor qilmaslik), 403 faqat
+rol tekshiruvida. Ikki do'kon **mustaqil** `SOT-2026-000001` yarata oladi (409 yo'q).
+
+`integratsiya-test.py` dagi eskirgan sonlar tuzatildi (23→**25** jadval, 41→**57** FK,
+ikkala bazada tasdiqlangan) → **174/174 ×2**.
+
+### 🔴 Ishchi agent O'ZI oshkor qilgan kamchilik — RLS amalda ishlamaydi
+Ilova ulanadigan `postgres` roli **SUPERUSER** (`rolbypassrls=t`), PostgreSQL semantikasiga
+ko'ra bunday rol **`FORCE ROW LEVEL SECURITY` ni ham chetlab o'tadi**. Bundan tashqari
+agent `TenancyInterceptor` + `typeorm-transactional` yondashuvini sinab ko'rib
+**qaytargan** (haqiqiy nuqson sababli: `dataSource.transaction()` da kontekst chetlab
+o'tilib `cash-shifts.close()` eski ma'lumot qaytargan) — demak `SET LOCAL
+app.current_store_id` **ham hech qayerda o'rnatilmaydi**.
+
+**Natija:** 14 jadvalda policy yozilgan, lekin **hech qachon qo'llanmaydi**; hozirgi himoya
+**faqat servis darajasidagi filtr** — ya'ni aynan `ACCEPTANCE-2.md` A.3 bandi **ishonchsiz
+deb rad etgan** bir qatlamli yondashuv (bu loyihada xuddi shu naqsh **6 marta** teshilgan).
+
+**Nachalnikka topshirildi:** amalda tasdiqlash (`rolbypassrls`, `app.current_store_id`
+o'rnatilmagan holatda 0 qatormi yoki hammasi), so'ng tuzatish: ilova uchun **alohida
+BYPASSRLS bo'lmagan DB roli** + ishonchli `SET LOCAL` mexanizmi + `rls-policy` ga yangi
+test (rol `bypassrls` emasligi va o'rnatilmagan kontekstda **0 qator**). Doirasidan
+oshsa — aniq reja bilan hisobot berib, alohida **MT-RLS** agentiga topshiriladi.
+
+### Qolgan ochiq bandlar (nachalnikka o'tkazildi)
+- Toza o'rnatish sinovi **321/321** da o'tkazilgan, keyin +15 test qo'shilgan → **yakuniy
+  336 bilan qayta** o'tkazilishi kerak.
+- `assignDelivery()` dagi "boshqa do'kon xodimi" tekshiruvi **test bilan qoplanmagan**.
+- `POST /orders` da HTTP kod ikkilanishi: `product_id` → 400, `customer_id`/`warehouse_id`
+  → 404 (izolyatsiya natijasi bir xil, lekin kod izchil emas).
+- **SA-06** (ko'p-do'konli login tanlash) yo'q — hozir eng ilk faol biriktirish olinadi;
+  PRM/SA bosqichida hal qilinadi.
+- Muhim ishlatish tartibi: `01-schema.sql` — **yagona konsolidatsiyalangan** fayl;
+  raqamlangan `04..26` ni undan **keyin** qayta qo'llash xato beradi.

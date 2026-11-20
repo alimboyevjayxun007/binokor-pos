@@ -13,12 +13,12 @@ export class StockController {
   @Get('summary')
   @ApiOperation({ summary: 'Qoldiqlar xulosasi (omborlar, umumiy qiymat, darajalar)' })
   summary(@Query() query: StockSummaryQueryDto, @CurrentUser() user: AuthUser) {
-    return this.stock.summary(query, user.role);
+    return this.stock.summary(query, user);
   }
 
   @Get()
   @ApiOperation({ summary: "Qoldiqlar ro'yxati, mahsulot kesimida" })
   findAll(@Query() query: StockQueryDto, @CurrentUser() user: AuthUser) {
-    return this.stock.findAll(query, user.role);
+    return this.stock.findAll(query, user);
   }
 }

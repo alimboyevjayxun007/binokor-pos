@@ -21,13 +21,25 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DataSource, Repository } from 'typeorm';
 import {
-  Category, Product, Stock, Unit, UserRole, Warehouse,
+  Category, Product, Stock, Store, Unit, UserRole, Warehouse,
 } from '../../database/entities/index.js';
+import type { AuthUser } from '../../common/index.js';
 import { productStockLevel, warehouseStockLevel, type StockLevel } from '../../common/index.js';
 import { createTestDataSource } from '../../../test/helpers/test-datasource.js';
 import { StockService } from './stock.service.js';
 
 const SUFFIX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+/** MT-01 — "Asosiy do'kon"ning ID'si QATTIQ KODLANMAYDI (MT-08). */
+async function resolveMainStoreId(dataSource: DataSource): Promise<number> {
+  const store = await dataSource.getRepository(Store).findOneBy({ name: "Asosiy do'kon" });
+  if (!store) throw new Error("\"Asosiy do'kon\" topilmadi — 26-stores-and-tenancy.sql qo'llanganmi?");
+  return store.id;
+}
+
+function fakeUser(role: UserRole, storeId: number): AuthUser {
+  return { id: 0, email: '', role, storeId };
+}
 
 /**
  * "Oracle" — `StockService.summary()`ning ESKI (DAT-01dan oldingi) JS
@@ -40,10 +52,11 @@ async function computeOracleSummary(
   warehouseRepo: Repository<Warehouse>,
   productRepo: Repository<Product>,
   stockRepo: Repository<Stock>,
+  storeId: number,
 ) {
-  const warehouses = await warehouseRepo.find({ order: { id: 'ASC' } });
-  const products = await productRepo.find();
-  const stockRows = await stockRepo.find();
+  const warehouses = await warehouseRepo.find({ where: { store_id: storeId }, order: { id: 'ASC' } });
+  const products = await productRepo.find({ where: { store_id: storeId } });
+  const stockRows = await stockRepo.find({ where: { store_id: storeId } });
 
   const warehouseSummaries = warehouses.map((warehouse) => {
     const rows = stockRows.filter((s) => s.warehouse_id === warehouse.id);
@@ -144,12 +157,14 @@ describe('StockService.summary — DAT-01 (SQL vs oracle)', () => {
   let unitRepo: Repository<Unit>;
 
   let categoryId: number;
+  let storeId: number;
   let unitId: number;
   let warehouseIds: number[] = [];
   let productIds: number[] = [];
 
   beforeAll(async () => {
     dataSource = await createTestDataSource();
+    storeId = await resolveMainStoreId(dataSource);
     warehouseRepo = dataSource.getRepository(Warehouse);
     productRepo = dataSource.getRepository(Product);
     stockRepo = dataSource.getRepository(Stock);
@@ -159,16 +174,16 @@ describe('StockService.summary — DAT-01 (SQL vs oracle)', () => {
     service = new StockService(stockRepo, productRepo, warehouseRepo);
 
     const category = await categoryRepo.save(
-      categoryRepo.create({ name: `DAT01 kategoriya ${SUFFIX}`, slug: `dat01-${SUFFIX}` }),
+      categoryRepo.create({ store_id: storeId, name: `DAT01 kategoriya ${SUFFIX}`, slug: `dat01-${SUFFIX}` }),
     );
     categoryId = category.id;
     const unit = await unitRepo.save(unitRepo.create({ name: `DAT01 birlik ${SUFFIX}`, short_name: `d${SUFFIX}`.slice(0, 12) }));
     unitId = unit.id;
 
     const warehouses = await warehouseRepo.save([
-      warehouseRepo.create({ name: `DAT01 ombor A ${SUFFIX}` }),
-      warehouseRepo.create({ name: `DAT01 ombor B ${SUFFIX}` }),
-      warehouseRepo.create({ name: `DAT01 ombor C ${SUFFIX}` }),
+      warehouseRepo.create({ store_id: storeId, name: `DAT01 ombor A ${SUFFIX}` }),
+      warehouseRepo.create({ store_id: storeId, name: `DAT01 ombor B ${SUFFIX}` }),
+      warehouseRepo.create({ store_id: storeId, name: `DAT01 ombor C ${SUFFIX}` }),
     ]);
     warehouseIds = warehouses.map((w) => w.id);
 
@@ -179,6 +194,7 @@ describe('StockService.summary — DAT-01 (SQL vs oracle)', () => {
     const products = await productRepo.save(
       Array.from({ length: PRODUCT_COUNT }, (_, i) =>
         productRepo.create({
+          store_id: storeId,
           sku: `DAT01-${SUFFIX}-${i}`,
           name: `DAT01 mahsulot ${SUFFIX}-${i}`,
           category_id: categoryId,
@@ -199,7 +215,7 @@ describe('StockService.summary — DAT-01 (SQL vs oracle)', () => {
       const warehouseCount = i % 3; // 0, 1 yoki 2
       for (let w = 0; w < warehouseCount; w++) {
         const quantity = (i * 7 + w * 3) % 50; // 0..49 — KRITIK/KAM/YETARLIni qamraydi
-        stockRows.push(stockRepo.create({ product_id: product.id, warehouse_id: warehouseIds[w]!, quantity }));
+        stockRows.push(stockRepo.create({ store_id: storeId, product_id: product.id, warehouse_id: warehouseIds[w]!, quantity }));
       }
     });
     if (stockRows.length > 0) await stockRepo.save(stockRows);
@@ -218,8 +234,8 @@ describe('StockService.summary — DAT-01 (SQL vs oracle)', () => {
 
   it("yangi SQL natijasi oracle (eski JS algoritm) bilan AYNAN bir xil — warehouseId FILTRSIZ", async () => {
     const { oracle, result } = await runIsolated(dataSource, async (ctx) => ({
-      oracle: await computeOracleSummary(ctx.warehouseRepo, ctx.productRepo, ctx.stockRepo),
-      result: await ctx.service.summary({}, UserRole.ADMIN),
+      oracle: await computeOracleSummary(ctx.warehouseRepo, ctx.productRepo, ctx.stockRepo, storeId),
+      result: await ctx.service.summary({}, fakeUser(UserRole.ADMIN, storeId)),
     }));
 
     expect(result.product_count).toBe(oracle.product_count);
@@ -246,11 +262,11 @@ describe('StockService.summary — DAT-01 (SQL vs oracle)', () => {
 
   it("yangi SQL natijasi oracle bilan AYNAN bir xil — warehouseId FILTRI bilan (daraja hisobi saqlanadi)", async () => {
     const { oracle, result } = await runIsolated(dataSource, async (ctx) => {
-      const oracleResult = await computeOracleSummary(ctx.warehouseRepo, ctx.productRepo, ctx.stockRepo);
+      const oracleResult = await computeOracleSummary(ctx.warehouseRepo, ctx.productRepo, ctx.stockRepo, storeId);
       const targetWarehouseId = oracleResult.warehouseFilterTargetId!;
       return {
         oracle: oracleResult,
-        result: await ctx.service.summary({ warehouseId: targetWarehouseId }, UserRole.ADMIN),
+        result: await ctx.service.summary({ warehouseId: targetWarehouseId }, fakeUser(UserRole.ADMIN, storeId)),
       };
     });
 
@@ -258,11 +274,11 @@ describe('StockService.summary — DAT-01 (SQL vs oracle)', () => {
   });
 
   it('SEC-02 — OMBORCHI/SOTUVCHI uchun value/total_value maydonlari butunlay yo\'q (buzilmagan)', async () => {
-    const resultOmborchi = await service.summary({}, UserRole.OMBORCHI);
+    const resultOmborchi = await service.summary({}, fakeUser(UserRole.OMBORCHI, storeId));
     expect(resultOmborchi).not.toHaveProperty('total_value');
     for (const w of resultOmborchi.warehouses) expect(w).not.toHaveProperty('value');
 
-    const resultAdmin = await service.summary({}, UserRole.ADMIN);
+    const resultAdmin = await service.summary({}, fakeUser(UserRole.ADMIN, storeId));
     expect(resultAdmin).toHaveProperty('total_value');
     for (const w of resultAdmin.warehouses) expect(w).toHaveProperty('value');
   });
@@ -272,7 +288,7 @@ describe('StockService.summary — DAT-01 (SQL vs oracle)', () => {
     // stock qatoriga UMUMAN ega emas (`warehouseCount = i % 3` <= 1 bo'lgan
     // mahsulotlar uchun 3-chi ombor yo'q). SQL `LEFT JOIN` + `COALESCE`
     // buni `0` qilib qaytarishi, `NULL`/`NaN` emas, shu yerda tekshiriladi.
-    const result = await service.summary({}, UserRole.ADMIN);
+    const result = await service.summary({}, fakeUser(UserRole.ADMIN, storeId));
     for (const w of result.warehouses) {
       expect(typeof w.product_count).toBe('number');
       expect(Number.isNaN(w.product_count)).toBe(false);
@@ -289,6 +305,7 @@ describe('StockService.summary — DAT-01 (SQL vs oracle)', () => {
       const perfProducts = await productRepo.save(
         Array.from({ length: PERF_COUNT }, (_, i) =>
           productRepo.create({
+            store_id: storeId,
             sku: `DAT01-PERF-${SUFFIX}-${i}`,
             name: `DAT01 perf mahsulot ${SUFFIX}-${i}`,
             category_id: categoryId,
@@ -306,6 +323,7 @@ describe('StockService.summary — DAT-01 (SQL vs oracle)', () => {
       for (const product of perfProducts) {
         for (const warehouseId of warehouseIds) {
           stockRows.push(stockRepo.create({
+            store_id: storeId,
             product_id: product.id,
             warehouse_id: warehouseId,
             quantity: (product.id * 3 + warehouseId) % 100,
@@ -324,7 +342,7 @@ describe('StockService.summary — DAT-01 (SQL vs oracle)', () => {
 
     it('500+ mahsulot (3 ombor × 500+ = 1500+ stock qatori) bilan javob vaqti 200ms dan oshmaydi', async () => {
       const start = performance.now();
-      await service.summary({}, UserRole.ADMIN);
+      await service.summary({}, fakeUser(UserRole.ADMIN, storeId));
       const elapsedMs = performance.now() - start;
 
       // eslatma: elapsedMs test hisobotida ko'rinishi uchun ataylab log qilinadi.

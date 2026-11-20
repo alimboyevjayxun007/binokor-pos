@@ -2,6 +2,7 @@ import {
   Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn,
 } from 'typeorm';
 import { User } from './user.entity.js';
+import { Store } from './store.entity.js';
 
 /**
  * SYS-02 — Audit jurnali (PROBLEM_FIX_27_10_2026.md, BOSQICH 4).
@@ -19,6 +20,12 @@ import { User } from './user.entity.js';
  * tarixi sana (created_at) bo'yicha" so'rovi uchun birlashtirilgan indeks.
  * Eski 2-ustunli `(entity, entity_id)` indeksi shu indeksning chap prefiksi
  * bilan qoplangani uchun ALOHIDA yaratilmaydi.
+ *
+ * AUD-01/A.7 (ACCEPTANCE-2.md, Bosqich 1) — `store_id` qo'shildi, lekin
+ * NULLABLE: do'kon darajasidagi amal uchun to'ldiriladi, platforma
+ * darajasidagi amal (masalan superadmin tomonidan do'kon yaratish — hali
+ * Bosqich-1 doirasida EMAS) uchun `NULL` qoladi. `GET /audit-logs` ADMIN
+ * uchun bu ustun bo'yicha SO'ZSIZ filtrlanadi (`AuditLogsService.findAll`).
  */
 @Entity('audit_logs')
 @Index('idx_audit_logs_entity_created', ['entity', 'entity_id', 'created_at'])
@@ -33,6 +40,14 @@ export class AuditLog {
   @ManyToOne(() => User, { onDelete: 'SET NULL', nullable: true })
   @JoinColumn({ name: 'user_id' })
   user: User | null;
+
+  @Index()
+  @Column({ type: 'int', nullable: true })
+  store_id: number | null;
+
+  @ManyToOne(() => Store, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'store_id' })
+  store: Store | null;
 
   /** Harakat vaqtidagi rol — keyinchalik foydalanuvchi roli o'zgarsa ham tarix buzilmaydi. */
   @Column({ type: 'varchar', length: 20, nullable: true })

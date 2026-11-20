@@ -15,12 +15,20 @@ import { ConflictException } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DataSource, Repository } from 'typeorm';
 import {
-  Category, MovementReference, MovementType, Product, Stock, StockMovement, Unit, User, UserRole, Warehouse,
+  Category, MovementReference, MovementType, Product, Stock, StockMovement, Store, Unit, User, UserRole,
+  Warehouse,
 } from '../../database/entities/index.js';
 import { createTestDataSource } from '../../../test/helpers/test-datasource.js';
 import { StockMovementsService } from './stock-movements.service.js';
 
 const SUFFIX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+/** MT-01 — "Asosiy do'kon"ning ID'si QATTIQ KODLANMAYDI (MT-08), nom orqali qidiriladi. */
+async function resolveMainStoreId(dataSource: DataSource): Promise<number> {
+  const store = await dataSource.getRepository(Store).findOneBy({ name: "Asosiy do'kon" });
+  if (!store) throw new Error("\"Asosiy do'kon\" topilmadi — 26-stores-and-tenancy.sql qo'llanganmi?");
+  return store.id;
+}
 
 describe('StockMovementsService.create — RET-07 (is_increase)', () => {
   let dataSource: DataSource;
@@ -34,11 +42,12 @@ describe('StockMovementsService.create — RET-07 (is_increase)', () => {
   let userRepo: Repository<User>;
 
   let categoryId: number;
+  let storeId: number;
   let unitId: number;
   let warehouseId: number;
   let productId: number;
   let actorId: number;
-  const actor = { id: 0, email: '', role: UserRole.OMBORCHI };
+  const actor = { id: 0, email: '', role: UserRole.OMBORCHI, storeId: 0 };
 
   beforeAll(async () => {
     dataSource = await createTestDataSource();
@@ -52,11 +61,13 @@ describe('StockMovementsService.create — RET-07 (is_increase)', () => {
 
     service = new StockMovementsService(movementRepo, dataSource);
 
-    const category = await categoryRepo.save(categoryRepo.create({ name: `RET07 kategoriya ${SUFFIX}`, slug: `ret07-${SUFFIX}` }));
+    storeId = await resolveMainStoreId(dataSource);
+    actor.storeId = storeId;
+    const category = await categoryRepo.save(categoryRepo.create({ store_id: storeId, name: `RET07 kategoriya ${SUFFIX}`, slug: `ret07-${SUFFIX}` }));
     categoryId = category.id;
     const unit = await unitRepo.save(unitRepo.create({ name: `RET07 birlik ${SUFFIX}`, short_name: `r${SUFFIX}`.slice(0, 12) }));
     unitId = unit.id;
-    const warehouse = await warehouseRepo.save(warehouseRepo.create({ name: `RET07 ombor ${SUFFIX}` }));
+    const warehouse = await warehouseRepo.save(warehouseRepo.create({ store_id: storeId, name: `RET07 ombor ${SUFFIX}` }));
     warehouseId = warehouse.id;
     const user = await userRepo.save(userRepo.create({
       full_name: `RET07 foydalanuvchi`, email: `ret07-${SUFFIX}@binokor.uz`, password_hash: 'x', role: UserRole.OMBORCHI,
@@ -65,13 +76,13 @@ describe('StockMovementsService.create — RET-07 (is_increase)', () => {
     actor.id = actorId;
 
     const product = await productRepo.save(productRepo.create({
-      sku: `RET07-${SUFFIX}`, name: `RET07 mahsulot ${SUFFIX}`, category_id: categoryId, unit_id: unitId,
+      store_id: storeId, sku: `RET07-${SUFFIX}`, name: `RET07 mahsulot ${SUFFIX}`, category_id: categoryId, unit_id: unitId,
       base_unit_id: unitId, purchase_price: 1000, sale_price: 2000, min_stock: 1,
     }));
     productId = product.id;
 
     // Boshlang'ich qoldiq — 100.
-    await stockRepo.save(stockRepo.create({ product_id: productId, warehouse_id: warehouseId, quantity: 100 }));
+    await stockRepo.save(stockRepo.create({ store_id: storeId, product_id: productId, warehouse_id: warehouseId, quantity: 100 }));
   }, 60_000);
 
   afterAll(async () => {

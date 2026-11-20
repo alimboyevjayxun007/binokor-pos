@@ -58,11 +58,11 @@ export class CashShiftsService {
    * OLDIN). `CASH_SHIFT_REQUIRED` standart `false` — chaqirilsa ham hech
    * narsa qilmaydi (regress yo'q).
    */
-  async assertCashSaleAllowed(warehouseId: number): Promise<void> {
+  async assertCashSaleAllowed(warehouseId: number, storeId: number | null): Promise<void> {
     const required = this.config.get<boolean>('cashShiftRequired') ?? false;
     if (!required) return;
 
-    const open = await this.repo.findOne({ where: { warehouse_id: warehouseId, status: 'OCHIQ' } });
+    const open = await this.repo.findOne({ where: { warehouse_id: warehouseId, store_id: storeId ?? -1, status: 'OCHIQ' } });
     if (!open) {
       throw new ConflictException(
         'Naqd sotuv uchun avval kassa smenasini oching — bu omborda ochiq smena topilmadi',
@@ -72,7 +72,8 @@ export class CashShiftsService {
 
   /** `POST /cash-shifts` — smenani ochish. Bir ombor uchun faqat bitta OCHIQ smena. */
   async open(dto: OpenCashShiftDto, currentUser: AuthUser): Promise<CashShiftDetail> {
-    const existing = await this.repo.findOne({ where: { warehouse_id: dto.warehouse_id, status: 'OCHIQ' } });
+    const storeId = currentUser.storeId ?? -1;
+    const existing = await this.repo.findOne({ where: { warehouse_id: dto.warehouse_id, store_id: storeId, status: 'OCHIQ' } });
     if (existing) {
       throw new ConflictException('Bu ombor uchun allaqachon ochiq kassa smenasi mavjud');
     }
@@ -83,25 +84,27 @@ export class CashShiftsService {
     // oddiy holatda tezkor/aniq xabar beradi.
     const shift = await this.repo.save(
       this.repo.create({
+        store_id: storeId,
         warehouse_id: dto.warehouse_id,
         opened_by: currentUser.id,
         starting_cash: dto.starting_cash ?? 0,
         status: 'OCHIQ',
       }),
     );
-    return this.loadDetail(shift.id);
+    return this.loadDetail(shift.id, storeId);
   }
 
   /**
    * `GET /cash-shifts/current?warehouseId=` — X-hisobot: joriy OCHIQ
    * smenaning kutilgan naqd summasi JONLI hisoblanadi, smena YOPILMAYDI.
    */
-  async current(warehouseId: number): Promise<CashShiftDetail> {
-    const shift = await this.repo.findOne({ where: { warehouse_id: warehouseId, status: 'OCHIQ' } });
+  async current(warehouseId: number, currentUser: AuthUser): Promise<CashShiftDetail> {
+    const storeId = currentUser.storeId ?? -1;
+    const shift = await this.repo.findOne({ where: { warehouse_id: warehouseId, store_id: storeId, status: 'OCHIQ' } });
     if (!shift) throw new NotFoundException('Bu omborda ochiq kassa smenasi topilmadi');
 
     const expectedCash = await this.computeExpectedCash(shift, new Date());
-    const detail = await this.loadDetail(shift.id);
+    const detail = await this.loadDetail(shift.id, storeId);
     return { ...detail, expected_cash: expectedCash };
   }
 
@@ -130,6 +133,7 @@ export class CashShiftsService {
         .createQueryBuilder('cs')
         .setLock('pessimistic_write')
         .where('cs.id = :id', { id })
+        .andWhere('cs.store_id = :storeId', { storeId: currentUser.storeId ?? -1 })
         .getOne();
       if (!shift) throw new NotFoundException('Kassa smenasi topilmadi');
       if (shift.status === 'YOPIQ') {
@@ -151,7 +155,7 @@ export class CashShiftsService {
       shift.difference = round2(actualCash - expectedCash);
       await manager.save(shift);
 
-      return this.loadDetail(shift.id, manager);
+      return this.loadDetail(shift.id, currentUser.storeId, manager);
     });
   }
 
@@ -172,6 +176,7 @@ export class CashShiftsService {
         .createQueryBuilder('cs')
         .setLock('pessimistic_write')
         .where('cs.id = :id', { id })
+        .andWhere('cs.store_id = :storeId', { storeId: currentUser.storeId ?? -1 })
         .getOne();
       if (!shift) throw new NotFoundException('Kassa smenasi topilmadi');
       if (shift.status === 'YOPIQ') {
@@ -188,13 +193,14 @@ export class CashShiftsService {
       shift.is_forced = true;
       await manager.save(shift);
 
-      return this.loadDetail(shift.id, manager);
+      return this.loadDetail(shift.id, currentUser.storeId, manager);
     });
   }
 
   /** `GET /cash-shifts` — tarix (ADMIN/MENEJER). */
   async findAll(
     dto: PaginationDto,
+    currentUser: AuthUser,
     warehouseId?: number,
     status?: 'OCHIQ' | 'YOPIQ',
   ): Promise<{ data: CashShiftDetail[]; meta: ListMeta }> {
@@ -202,7 +208,9 @@ export class CashShiftsService {
       .createQueryBuilder('cs')
       .leftJoinAndSelect('cs.warehouse', 'warehouse')
       .leftJoinAndSelect('cs.opened_by_user', 'opened_by_user')
-      .leftJoinAndSelect('cs.closed_by_user', 'closed_by_user');
+      .leftJoinAndSelect('cs.closed_by_user', 'closed_by_user')
+      // MT-02/MT-03 — `storeId` FAQAT tokendan.
+      .where('cs.store_id = :storeId', { storeId: currentUser.storeId });
 
     if (warehouseId !== undefined) qb.andWhere('cs.warehouse_id = :warehouseId', { warehouseId });
     if (status) qb.andWhere('cs.status = :status', { status });
@@ -215,9 +223,9 @@ export class CashShiftsService {
   }
 
   /** `manager` berilsa — `close()`/`forceClose()` ochgan tranzaksiya ICHIDA, BIR XIL qulflangan qatorni o'qiydi. */
-  private async loadDetail(id: number, manager?: EntityManager): Promise<CashShiftDetail> {
+  private async loadDetail(id: number, storeId: number | null, manager?: EntityManager): Promise<CashShiftDetail> {
     const shift = await (manager ? manager.getRepository(CashShift) : this.repo).findOne({
-      where: { id },
+      where: { id, store_id: storeId ?? -1 },
       relations: { warehouse: true, opened_by_user: true, closed_by_user: true },
     });
     if (!shift) throw new NotFoundException('Kassa smenasi topilmadi');

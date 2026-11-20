@@ -1,6 +1,6 @@
 import {
   Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, OneToMany,
-  PrimaryGeneratedColumn, UpdateDateColumn,
+  PrimaryGeneratedColumn, Unique, UpdateDateColumn,
 } from 'typeorm';
 import { DeliveryStatus, FiscalStatus, OrderStatus, PaymentStatus } from './enums.js';
 import { Customer } from './customer.entity.js';
@@ -9,16 +9,33 @@ import { Warehouse } from './warehouse.entity.js';
 import { numericTransformer } from './numeric.transformer.js';
 import type { OrderItem } from './order-item.entity.js';
 import type { Payment } from './payment.entity.js';
+import { Store } from './store.entity.js';
 
-/** Brief 4.10 — sotuvlar */
+/**
+ * Brief 4.10 — sotuvlar.
+ *
+ * MT-01 (A.1 band 10) — `store_id` to'g'ridan-to'g'ri. `order_number`ning
+ * GLOBAL UNIQUE cheklovi ACCEPTANCE-2.md A.3dagi ziddiyat sababli
+ * `UNIQUE(store_id, order_number)`ga ALMASHTIRILGAN — ikki do'kon mustaqil
+ * ravishda bir xil "SOT-2026-000001" ishlab chiqarishi mumkin (hisoblagich
+ * endi `(store_id, year)` bo'yicha, `order-number-counter`ga qarang).
+ */
 @Entity('orders')
+@Unique('uq_orders_store_order_number', ['store_id', 'order_number'])
 export class Order {
   @PrimaryGeneratedColumn()
   id: number;
 
-  /** Format: `SOT-2026-000001` */
-  @Index({ unique: true })
-  @Column({ type: 'varchar', length: 24, unique: true })
+  @Index()
+  @Column({ type: 'int' })
+  store_id: number;
+
+  @ManyToOne(() => Store, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'store_id' })
+  store: Store;
+
+  /** Format: `SOT-2026-000001` — do'kon doirasida noyob (global emas). */
+  @Column({ type: 'varchar', length: 24 })
   order_number: string;
 
   @Column({ type: 'int' })

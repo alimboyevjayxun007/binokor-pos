@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import bcrypt from 'bcrypt';
-import { Order, Payment, StockMovement, User } from '../../database/entities/index.js';
+import { Order, Payment, StockMovement, User, UserStore } from '../../database/entities/index.js';
 import { paginated, type AuthUser, type ListMeta } from '../../common/index.js';
 import type { CreateUserDto } from './dto/create-user.dto.js';
 import type { UpdateUserDto } from './dto/update-user.dto.js';
@@ -14,6 +14,14 @@ const BCRYPT_ROUNDS = 10;
 /** `sortBy` orqali kelgan ustun nomini whitelist qilish — SQL in'eksiyadan himoya. */
 const SORTABLE_COLUMNS = new Set(['id', 'full_name', 'email', 'role', 'is_active', 'created_at', 'updated_at']);
 
+/**
+ * MT-02/MT-03 (ACCEPTANCE-2.md) — `users`da to'g'ridan-to'g'ri `store_id`
+ * YO'Q (A.1 band 1, M:N ko'prik, `users.email` GLOBAL UNIQUE saqlanishi
+ * uchun). Shunga qaramay, bir do'kon ADMINi boshqa do'konning xodimini
+ * ko'ra/tahrirlay OLMASLIGI kerak — bu yerda filtr `user_stores` orqali
+ * ("defense-in-depth", A.3 band "d" — bu entity MT-03ning rasmiy 11-jadval
+ * ro'yxatida yo'q, lekin xuddi shu xavf sinfi).
+ */
 @Injectable()
 export class UsersService {
   constructor(
@@ -21,10 +29,15 @@ export class UsersService {
     @InjectRepository(Order) private readonly orders: Repository<Order>,
     @InjectRepository(StockMovement) private readonly movements: Repository<StockMovement>,
     @InjectRepository(Payment) private readonly payments: Repository<Payment>,
+    @InjectRepository(UserStore) private readonly userStores: Repository<UserStore>,
   ) {}
 
-  async findAll(dto: QueryUserDto): Promise<{ data: User[]; meta: ListMeta }> {
-    const qb = this.users.createQueryBuilder('u');
+  async findAll(dto: QueryUserDto, currentUser: AuthUser): Promise<{ data: User[]; meta: ListMeta }> {
+    const qb = this.users
+      .createQueryBuilder('u')
+      .innerJoin('user_stores', 'us', 'us.user_id = u.id AND us.store_id = :storeId', {
+        storeId: currentUser.storeId,
+      });
 
     if (dto.search) {
       qb.andWhere(
@@ -43,13 +56,20 @@ export class UsersService {
     return paginated(rows, total, dto);
   }
 
-  async findOne(id: number): Promise<User> {
+  /** MT-03 — boshqa do'kon xodimini `id` orqali "taxmin qilib" so'rash → 404 (403 emas). */
+  private async assertBelongsToStore(id: number, storeId: number | null): Promise<void> {
+    const belongs = await this.userStores.existsBy({ user_id: id, store_id: storeId ?? -1 });
+    if (!belongs) throw new NotFoundException('Foydalanuvchi topilmadi');
+  }
+
+  async findOne(id: number, currentUser: AuthUser): Promise<User> {
+    await this.assertBelongsToStore(id, currentUser.storeId);
     const user = await this.users.findOne({ where: { id } });
     if (!user) throw new NotFoundException('Foydalanuvchi topilmadi');
     return user;
   }
 
-  async create(dto: CreateUserDto): Promise<User> {
+  async create(dto: CreateUserDto, currentUser: AuthUser): Promise<User> {
     const exists = await this.users.findOne({ where: { email: dto.email } });
     if (exists) throw new ConflictException('Bu email allaqachon band');
 
@@ -61,11 +81,27 @@ export class UsersService {
       role: dto.role,
       is_active: dto.is_active ?? true,
     });
-    return this.users.save(user);
+    const saved = await this.users.save(user);
+
+    // MT-01/A.6 — yangi xodim DARHOL yaratuvchi ADMINning do'koniga
+    // biriktiriladi (SA-04 — "qo'lda keyin biriktirish" paneli hali
+    // Bosqich-3'da). Bu Bosqich-1'da YAGONA yo'l — shuning uchun
+    // `currentUser.storeId` har doim mavjud (ADMIN o'zi bir do'konga
+    // biriktirilmasa, bu endpointga umuman kira olmaydi).
+    await this.userStores.save(
+      this.userStores.create({
+        user_id: saved.id,
+        store_id: currentUser.storeId!,
+        assigned_by: currentUser.id,
+      }),
+    );
+
+    return saved;
   }
 
-  async update(id: number, dto: UpdateUserDto): Promise<User> {
-    const user = await this.findOne(id);
+  async update(id: number, dto: UpdateUserDto, currentUser: AuthUser): Promise<User> {
+    await this.assertBelongsToStore(id, currentUser.storeId);
+    const user = await this.findOne(id, currentUser);
 
     if (dto.email !== undefined && dto.email !== user.email) {
       const exists = await this.users.findOne({ where: { email: dto.email } });
@@ -85,7 +121,7 @@ export class UsersService {
     if (id === currentUser.id) {
       throw new BadRequestException("O'z hisobingizni o'chira olmaysiz");
     }
-    const user = await this.findOne(id);
+    const user = await this.findOne(id, currentUser);
 
     const hasOrders = await this.orders.existsBy({ user_id: id });
     if (hasOrders) {

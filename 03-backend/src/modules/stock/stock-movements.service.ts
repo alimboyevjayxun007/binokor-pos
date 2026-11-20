@@ -94,13 +94,15 @@ export class StockMovementsService {
     private readonly dataSource: DataSource,
   ) {}
 
-  async findAll(query: StockMovementQueryDto): Promise<{ data: StockMovementListItem[]; meta: ListMeta }> {
+  async findAll(query: StockMovementQueryDto, currentUser: AuthUser): Promise<{ data: StockMovementListItem[]; meta: ListMeta }> {
     const qb = this.movements
       .createQueryBuilder('movement')
       .leftJoinAndSelect('movement.product', 'product')
       .leftJoinAndSelect('product.unit', 'unit')
       .leftJoinAndSelect('movement.warehouse', 'warehouse')
-      .leftJoinAndSelect('movement.user', 'user');
+      .leftJoinAndSelect('movement.user', 'user')
+      // MT-02/MT-03 — `storeId` FAQAT tokendan.
+      .where('movement.store_id = :storeId', { storeId: currentUser.storeId });
 
     if (query.type) qb.andWhere('movement.type = :type', { type: query.type });
     if (query.warehouseId !== undefined) qb.andWhere('movement.warehouse_id = :warehouseId', { warehouseId: query.warehouseId });
@@ -130,11 +132,12 @@ export class StockMovementsService {
    *  5) `stock` yangilanadi va `stock_movements`ga yozuv qo'shiladi.
    */
   async create(dto: CreateStockMovementDto, actor: AuthUser): Promise<StockMovementListItem> {
+    const storeId = actor.storeId ?? -1;
     const savedId = await this.dataSource.transaction(async (manager) => {
-      const product = await manager.findOne(Product, { where: { id: dto.product_id } });
+      const product = await manager.findOne(Product, { where: { id: dto.product_id, store_id: storeId } });
       if (!product) throw new NotFoundException('Mahsulot topilmadi');
 
-      const warehouse = await manager.findOne(Warehouse, { where: { id: dto.warehouse_id } });
+      const warehouse = await manager.findOne(Warehouse, { where: { id: dto.warehouse_id, store_id: storeId } });
       if (!warehouse) throw new NotFoundException('Ombor topilmadi');
 
       let stock = await manager
@@ -148,7 +151,7 @@ export class StockMovementsService {
 
       if (!stock) {
         stock = await manager.save(
-          manager.create(Stock, { product_id: dto.product_id, warehouse_id: dto.warehouse_id, quantity: 0 }),
+          manager.create(Stock, { store_id: storeId, product_id: dto.product_id, warehouse_id: dto.warehouse_id, quantity: 0 }),
         );
       }
 
@@ -170,6 +173,7 @@ export class StockMovementsService {
       await manager.save(stock);
 
       const movement = manager.create(StockMovement, {
+        store_id: storeId,
         product_id: dto.product_id,
         warehouse_id: dto.warehouse_id,
         type: dto.type,
@@ -186,7 +190,7 @@ export class StockMovementsService {
     });
 
     const saved = await this.movements.findOne({
-      where: { id: savedId },
+      where: { id: savedId, store_id: storeId },
       relations: { product: { unit: true }, warehouse: true, user: true },
     });
     // Yangi saqlangan yozuv — topilmasligi mumkin emas, lekin `NotFoundException`

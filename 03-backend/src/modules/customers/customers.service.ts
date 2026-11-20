@@ -77,13 +77,15 @@ export class CustomersService {
     private readonly auditLogs: AuditLogsService,
   ) {}
 
-  async findAll(query: CustomerQueryDto, role: UserRole): Promise<{ data: CustomerWithStats[]; meta: ListMeta }> {
-    const countQb = this.customers.createQueryBuilder('c');
+  async findAll(query: CustomerQueryDto, currentUser: AuthUser): Promise<{ data: CustomerWithStats[]; meta: ListMeta }> {
+    const role = currentUser.role;
+    const countQb = this.customers.createQueryBuilder('c').where('c.store_id = :storeId', { storeId: currentUser.storeId });
     this.applyFilters(countQb, query);
     const total = await countQb.getCount();
 
     const qb = this.customers
       .createQueryBuilder('c')
+      .where('c.store_id = :storeId', { storeId: currentUser.storeId })
       .leftJoin('c.orders', 'o', 'o.status != :cancelled', { cancelled: OrderStatus.BEKOR_QILINGAN })
       .addSelect('COUNT(DISTINCT o.id)', 'order_count')
       .addSelect('COALESCE(SUM(o.total_amount), 0)', 'total_purchase')
@@ -104,8 +106,9 @@ export class CustomersService {
     return paginated(rows, total, query);
   }
 
-  async findOne(id: number, role: UserRole): Promise<CustomerWithStats> {
-    const customer = await this.customers.findOne({ where: { id } });
+  async findOne(id: number, currentUser: AuthUser): Promise<CustomerWithStats> {
+    const role = currentUser.role;
+    const customer = await this.customers.findOne({ where: { id, store_id: currentUser.storeId ?? -1 } });
     if (!customer) throw new NotFoundException('Mijoz topilmadi');
 
     const stats = await this.orders
@@ -120,8 +123,9 @@ export class CustomersService {
     return this.withStats(customer, stats ?? null, role);
   }
 
-  async create(dto: CreateCustomerDto): Promise<Customer> {
+  async create(dto: CreateCustomerDto, currentUser: AuthUser): Promise<Customer> {
     const customer = this.customers.create({
+      store_id: currentUser.storeId!,
       full_name: dto.full_name,
       type: dto.type ?? CustomerType.JISMONIY,
       phone: dto.phone ?? null,
@@ -135,8 +139,8 @@ export class CustomersService {
     return this.customers.save(customer);
   }
 
-  async update(id: number, dto: UpdateCustomerDto): Promise<Customer> {
-    const customer = await this.customers.findOne({ where: { id } });
+  async update(id: number, dto: UpdateCustomerDto, currentUser: AuthUser): Promise<Customer> {
+    const customer = await this.customers.findOne({ where: { id, store_id: currentUser.storeId ?? -1 } });
     if (!customer) throw new NotFoundException('Mijoz topilmadi');
 
     if (dto.full_name !== undefined) customer.full_name = dto.full_name;
@@ -168,7 +172,7 @@ export class CustomersService {
     }
 
     await this.dataSource.transaction(async (manager) => {
-      const customer = await manager.findOne(Customer, { where: { id } });
+      const customer = await manager.findOne(Customer, { where: { id, store_id: actor.storeId ?? -1 } });
       if (!customer) throw new NotFoundException('Mijoz topilmadi');
 
       // Eng eskisi birinchi (FIFO) — `pessimistic_write`: shu mijozning
@@ -223,11 +227,11 @@ export class CustomersService {
       await this.recalcDebt(manager, id);
     });
 
-    return this.findOne(id, actor.role);
+    return this.findOne(id, actor);
   }
 
-  async remove(id: number): Promise<void> {
-    const customer = await this.customers.findOne({ where: { id } });
+  async remove(id: number, currentUser: AuthUser): Promise<void> {
+    const customer = await this.customers.findOne({ where: { id, store_id: currentUser.storeId ?? -1 } });
     if (!customer) throw new NotFoundException('Mijoz topilmadi');
 
     const hasOrders = await this.orders.exists({ where: { customer_id: id } });
@@ -244,7 +248,7 @@ export class CustomersService {
    * faqat shaxsiy maydonlar tozalanadi.
    */
   async anonymize(id: number, actor: AuthUser): Promise<Customer> {
-    const customer = await this.customers.findOne({ where: { id } });
+    const customer = await this.customers.findOne({ where: { id, store_id: actor.storeId ?? -1 } });
     if (!customer) throw new NotFoundException('Mijoz topilmadi');
 
     if (customer.is_anonymized) {

@@ -23,15 +23,15 @@ export class WarehouseTransfersController {
 
   @Get()
   @ApiOperation({ summary: "Ko'chirish hujjatlari ro'yxati" })
-  findAll(@Query() query: QueryTransferDto) {
-    return this.transfers.findAll(query);
+  findAll(@Query() query: QueryTransferDto, @CurrentUser() user: AuthUser) {
+    return this.transfers.findAll(query, user);
   }
 
   @Get(':id')
   @ApiOperation({ summary: 'Bitta ko\'chirish hujjati (qatorlari bilan)' })
   @ApiResponse({ status: 404, description: "Ko'chirish hujjati topilmadi" })
-  findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.transfers.findOne(id);
+  findOne(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
+    return this.transfers.findOne(id, user);
   }
 
   @Post()

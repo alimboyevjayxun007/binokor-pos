@@ -1,10 +1,10 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, MoreThan, Repository } from 'typeorm';
 import {
-  Order, Product, Stock, StockMovement, User, Warehouse,
+  Order, Product, Stock, StockMovement, User, UserStore, Warehouse,
 } from '../../database/entities/index.js';
-import { paginated, type ListMeta } from '../../common/index.js';
+import { paginated, type AuthUser, type ListMeta } from '../../common/index.js';
 import type { CreateWarehouseDto, UpdateWarehouseDto, WarehouseQueryDto } from './dto/warehouse.dto.js';
 
 /** API javobida ko'rinadigan ombor shakli — `manager` faqat id + full_name. */
@@ -26,11 +26,15 @@ export class WarehousesService {
     @InjectRepository(Order) private readonly orderRepo: Repository<Order>,
     @InjectRepository(User) private readonly userRepo: Repository<User>,
     @InjectRepository(StockMovement) private readonly movementRepo: Repository<StockMovement>,
+    @InjectRepository(UserStore) private readonly userStores: Repository<UserStore>,
     private readonly dataSource: DataSource,
   ) {}
 
-  async findAll(query: WarehouseQueryDto): Promise<{ data: WarehouseResponse[]; meta: ListMeta }> {
-    const qb = this.warehouses.createQueryBuilder('warehouse').leftJoinAndSelect('warehouse.manager', 'manager');
+  async findAll(query: WarehouseQueryDto, currentUser: AuthUser): Promise<{ data: WarehouseResponse[]; meta: ListMeta }> {
+    const qb = this.warehouses
+      .createQueryBuilder('warehouse')
+      .leftJoinAndSelect('warehouse.manager', 'manager')
+      .where('warehouse.store_id = :storeId', { storeId: currentUser.storeId });
 
     if (query.search) {
       qb.andWhere('(warehouse.name ILIKE :q OR warehouse.address ILIKE :q)', { q: `%${query.search}%` });
@@ -56,17 +60,22 @@ export class WarehousesService {
     return paginated(rows.map(toResponse), total, query);
   }
 
-  async findOne(id: number): Promise<WarehouseResponse> {
-    const warehouse = await this.warehouses.findOne({ where: { id }, relations: { manager: true } });
+  async findOne(id: number, currentUser: AuthUser): Promise<WarehouseResponse> {
+    const warehouse = await this.warehouses.findOne({
+      where: { id, store_id: currentUser.storeId ?? -1 },
+      relations: { manager: true },
+    });
     if (!warehouse) throw new NotFoundException('Ombor topilmadi');
     return toResponse(warehouse);
   }
 
-  async create(dto: CreateWarehouseDto): Promise<WarehouseResponse> {
-    if (dto.manager_id !== undefined) await this.assertManagerExists(dto.manager_id);
+  async create(dto: CreateWarehouseDto, currentUser: AuthUser): Promise<WarehouseResponse> {
+    const storeId = currentUser.storeId!;
+    if (dto.manager_id !== undefined) await this.assertManagerBelongsToStore(dto.manager_id, storeId);
 
     const savedId = await this.dataSource.transaction(async (manager) => {
       const warehouse = manager.create(Warehouse, {
+        store_id: storeId,
         name: dto.name.trim(),
         address: dto.address?.trim() ?? null,
         manager_id: dto.manager_id ?? null,
@@ -76,10 +85,12 @@ export class WarehousesService {
 
       // Yangi omborda barcha mavjud mahsulotlar uchun 0 qoldiqli qator ochiladi
       // (brief 4.7 — `stock` har bir mahsulot/ombor juftligi uchun yagona qator).
-      const products = await manager.find(Product, { select: { id: true } });
+      // MT-01/MT-03 — FAQAT shu DO'KONNING mahsulotlari (boshqa do'konning
+      // mahsulotiga bu yangi ombor uchun qoldiq qatori OCHILMAYDI).
+      const products = await manager.find(Product, { where: { store_id: storeId }, select: { id: true } });
       if (products.length > 0) {
         const stockRows = products.map((product) =>
-          manager.create(Stock, { product_id: product.id, warehouse_id: saved.id, quantity: 0 }),
+          manager.create(Stock, { store_id: storeId, product_id: product.id, warehouse_id: saved.id, quantity: 0 }),
         );
         await manager.save(Stock, stockRows);
       }
@@ -87,14 +98,15 @@ export class WarehousesService {
       return saved.id;
     });
 
-    return this.findOne(savedId);
+    return this.findOne(savedId, currentUser);
   }
 
-  async update(id: number, dto: UpdateWarehouseDto): Promise<WarehouseResponse> {
-    const warehouse = await this.warehouses.findOne({ where: { id } });
+  async update(id: number, dto: UpdateWarehouseDto, currentUser: AuthUser): Promise<WarehouseResponse> {
+    const storeId = currentUser.storeId ?? -1;
+    const warehouse = await this.warehouses.findOne({ where: { id, store_id: storeId } });
     if (!warehouse) throw new NotFoundException('Ombor topilmadi');
 
-    if (dto.manager_id !== undefined) await this.assertManagerExists(dto.manager_id);
+    if (dto.manager_id !== undefined) await this.assertManagerBelongsToStore(dto.manager_id, storeId);
 
     Object.assign(warehouse, {
       ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
@@ -104,11 +116,11 @@ export class WarehousesService {
     });
 
     await this.warehouses.save(warehouse);
-    return this.findOne(id);
+    return this.findOne(id, currentUser);
   }
 
-  async remove(id: number): Promise<void> {
-    const warehouse = await this.warehouses.findOne({ where: { id } });
+  async remove(id: number, currentUser: AuthUser): Promise<void> {
+    const warehouse = await this.warehouses.findOne({ where: { id, store_id: currentUser.storeId ?? -1 } });
     if (!warehouse) throw new NotFoundException('Ombor topilmadi');
 
     // DAT-05 — `stock_movements.warehouse_id` FK `ON DELETE RESTRICT`: qoldiq
@@ -128,10 +140,19 @@ export class WarehousesService {
     await this.warehouses.delete(id);
   }
 
-  private async assertManagerExists(managerId: number | undefined): Promise<void> {
+  /**
+   * MT-04 (ACCEPTANCE-2.md) — `manager_id` berilgan foydalanuvchi AYNAN shu
+   * `storeId`ga biriktirilganligini tekshiradi ("boshqa do'kon xodimini
+   * ombor menejeri qilib tayinlash" — izolyatsiya teshigi).
+   */
+  private async assertManagerBelongsToStore(managerId: number | undefined, storeId: number): Promise<void> {
     if (managerId === undefined || managerId === null) return;
     const exists = await this.userRepo.exists({ where: { id: managerId } });
     if (!exists) throw new NotFoundException('Menejer topilmadi');
+    const belongs = await this.userStores.exists({ where: { user_id: managerId, store_id: storeId } });
+    if (!belongs) {
+      throw new BadRequestException('Bu foydalanuvchi ushbu do\'konga biriktirilmagan');
+    }
   }
 }
 

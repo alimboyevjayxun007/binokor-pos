@@ -14,7 +14,7 @@ import bcrypt from 'bcrypt';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import {
-  AuditLog, Category, Product, Unit, User, UserRole,
+  AuditLog, Category, Product, Store, Unit, User, UserRole, UserStore,
 } from '../src/database/entities/index.js';
 
 const TEST_EMAIL = `e2e-audit-${Date.now()}@binokor.uz`;
@@ -28,6 +28,7 @@ describe('Audit jurnali (e2e)', () => {
   let dataSource: DataSource;
   let sotuvchiToken: string;
   let adminToken: string;
+  let mainStoreId: number;
 
   beforeAll(async () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
@@ -45,7 +46,7 @@ describe('Audit jurnali (e2e)', () => {
     dataSource = app.get(DataSource);
 
     const users = dataSource.getRepository(User);
-    await users.save(
+    const adminUser = await users.save(
       users.create({
         full_name: 'Audit E2E Admin',
         email: TEST_ADMIN_EMAIL,
@@ -53,6 +54,17 @@ describe('Audit jurnali (e2e)', () => {
         role: UserRole.ADMIN,
         is_active: true,
       }),
+    );
+
+    // MT-01/A.6 — to'g'ridan-to'g'ri repozitoriy orqali yaratilgan foydalanuvchi
+    // avtomatik `user_stores` olmaydi (`UsersService.create()`/`AuthService.register()`
+    // ORQALI EMAS) — qo'lda biriktiriladi, aks holda keyingi har qanday
+    // himoyalangan so'rov `JwtStrategy.validate()`da 401 oladi.
+    const mainStore = await dataSource.getRepository(Store).findOneBy({ name: "Asosiy do'kon" });
+    if (!mainStore) throw new Error("\"Asosiy do'kon\" topilmadi — 26-stores-and-tenancy.sql qo'llanganmi?");
+    mainStoreId = mainStore.id;
+    await dataSource.getRepository(UserStore).save(
+      dataSource.getRepository(UserStore).create({ user_id: adminUser.id, store_id: mainStoreId }),
     );
 
     const adminLogin = await request(app.getHttpServer())
@@ -117,6 +129,23 @@ describe('Audit jurnali (e2e)', () => {
   });
 
   it('ADMIN uchun GET /audit-logs sahifalangan ro\'yxat qaytaradi', async () => {
+    // AUD-01 — `GET /audit-logs` ADMIN uchun MAJBURIY ravishda o'z do'koniga
+    // filtrlanadi (`store_id = :storeId`). `register`/`login(-failed)` kabi
+    // autentifikatsiyasiz hodisalar atayin `store_id = null` bilan yoziladi
+    // (`audit.interceptor.ts` izohi — "platforma darajasidagi yozuv"), shuning
+    // uchun ular bu filtrdan o'tolmaydi. Haqiqiy, toza (tarixsiz) bazada
+    // yuqoridagi REGISTER/LOGIN_FAILED yozuvlari shu sabab ko'rinmaydi — shu
+    // bilan bog'liq holda bu test ADMINning O'ZI autentifikatsiyalangan holda
+    // bajargan `entity: 'auth'` amalga (profilni tahrirlash) tayanadi, aks holda
+    // faqat eskirgan/tarixiy (binokor_test'da to'plangan) qatorlarga tayanib,
+    // haqiqiy toza bazada (clean-install sinovi) yolg'ondan muvaffaqiyatsiz
+    // bo'lardi.
+    await request(app.getHttpServer())
+      .patch('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ full_name: 'Audit E2E Admin (tahrirlangan)' })
+      .expect(200);
+
     const res = await request(app.getHttpServer())
       .get('/api/v1/audit-logs')
       .query({ limit: 5, entity: 'auth' })
@@ -154,11 +183,12 @@ describe('Audit jurnali (e2e)', () => {
     const products = dataSource.getRepository(Product);
 
     const category = await categories.save(
-      categories.create({ name: `Audit-test kategoriya ${Date.now()}`, slug: `audit-test-kat-${Date.now()}` }),
+      categories.create({ store_id: mainStoreId, name: `Audit-test kategoriya ${Date.now()}`, slug: `audit-test-kat-${Date.now()}` }),
     );
     const unit = await units.save(units.create({ name: `Audit-test birlik ${Date.now()}`, short_name: 'dona' }));
     const product = await products.save(
       products.create({
+        store_id: mainStoreId,
         sku: `AUDIT-TEST-${Date.now()}`,
         name: 'Audit test mahsuloti',
         category_id: category.id,
@@ -209,7 +239,7 @@ describe('Audit jurnali (e2e)', () => {
     const products = dataSource.getRepository(Product);
 
     const category = await categories.save(
-      categories.create({ name: `Audit-create kategoriya ${Date.now()}`, slug: `audit-create-kat-${Date.now()}` }),
+      categories.create({ store_id: mainStoreId, name: `Audit-create kategoriya ${Date.now()}`, slug: `audit-create-kat-${Date.now()}` }),
     );
     const unit = await units.save(units.create({ name: `Audit-create birlik ${Date.now()}`, short_name: 'dona' }));
 
@@ -245,11 +275,12 @@ describe('Audit jurnali (e2e)', () => {
     const products = dataSource.getRepository(Product);
 
     const category = await categories.save(
-      categories.create({ name: `Audit-delete kategoriya ${Date.now()}`, slug: `audit-delete-kat-${Date.now()}` }),
+      categories.create({ store_id: mainStoreId, name: `Audit-delete kategoriya ${Date.now()}`, slug: `audit-delete-kat-${Date.now()}` }),
     );
     const unit = await units.save(units.create({ name: `Audit-delete birlik ${Date.now()}`, short_name: 'dona' }));
     const product = await products.save(
       products.create({
+        store_id: mainStoreId,
         sku: `AUDIT-DELETE-${Date.now()}`,
         name: 'Audit delete mahsuloti',
         category_id: category.id,
@@ -284,11 +315,12 @@ describe('Audit jurnali (e2e)', () => {
     const products = dataSource.getRepository(Product);
 
     const category = await categories.save(
-      categories.create({ name: `Audit-400 kategoriya ${Date.now()}`, slug: `audit-400-kat-${Date.now()}` }),
+      categories.create({ store_id: mainStoreId, name: `Audit-400 kategoriya ${Date.now()}`, slug: `audit-400-kat-${Date.now()}` }),
     );
     const unit = await units.save(units.create({ name: `Audit-400 birlik ${Date.now()}`, short_name: 'dona' }));
     const product = await products.save(
       products.create({
+        store_id: mainStoreId,
         sku: `AUDIT-400-${Date.now()}`,
         name: 'Audit 400 mahsuloti',
         category_id: category.id,
@@ -359,11 +391,12 @@ describe('Audit jurnali (e2e)', () => {
     const products = dataSource.getRepository(Product);
 
     const category = await categories.save(
-      categories.create({ name: `Audit-noop kategoriya ${Date.now()}`, slug: `audit-noop-kat-${Date.now()}` }),
+      categories.create({ store_id: mainStoreId, name: `Audit-noop kategoriya ${Date.now()}`, slug: `audit-noop-kat-${Date.now()}` }),
     );
     const unit = await units.save(units.create({ name: `Audit-noop birlik ${Date.now()}`, short_name: 'dona' }));
     const product = await products.save(
       products.create({
+        store_id: mainStoreId,
         sku: `AUDIT-NOOP-${Date.now()}`,
         name: 'Audit noop mahsuloti',
         category_id: category.id,

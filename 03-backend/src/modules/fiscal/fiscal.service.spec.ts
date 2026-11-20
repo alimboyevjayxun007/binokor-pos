@@ -14,7 +14,7 @@ import type { AuditLogsService } from '../audit-logs/audit-logs.service.js';
 import { NullFiscalAdapter } from './null-fiscal.adapter.js';
 import { FiscalService } from './fiscal.service.js';
 
-const ACTOR = { id: 7, role: UserRole.SOTUVCHI };
+const ACTOR = { id: 7, role: UserRole.SOTUVCHI, email: 'actor@binokor.uz', storeId: 1 };
 
 function fakeOrder(overrides: Partial<Order> = {}): Order {
   return {
@@ -210,7 +210,7 @@ describe('FiscalService — haqiqiy operator sozlangan (RealFiscalAdapter, fetch
     const { repo: receiptsRepo } = fakeReceiptsRepo();
     const service = new FiscalService(ordersRepo, receiptsRepo, configured(), fakeAuditLogs(), new NullFiscalAdapter());
 
-    const status = await service.getStatus(order.id);
+    const status = await service.getStatus(order.id, ACTOR);
     expect(status.fiscal_status).toBe(FiscalStatus.MUVAFFAQIYATLI);
     expect(status.receipts).toEqual([]);
   });

@@ -17,30 +17,30 @@ export class UsersController {
 
   @Get()
   @ApiOperation({ summary: "Foydalanuvchilar ro'yxati" })
-  findAll(@Query() dto: QueryUserDto) {
-    return this.users.findAll(dto);
+  findAll(@Query() dto: QueryUserDto, @CurrentUser() user: AuthUser) {
+    return this.users.findAll(dto, user);
   }
 
   @Get(':id')
   @ApiOperation({ summary: 'Bitta foydalanuvchi' })
   @ApiResponse({ status: 404, description: 'Foydalanuvchi topilmadi' })
-  findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.users.findOne(id);
+  findOne(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
+    return this.users.findOne(id, user);
   }
 
   @Post()
   @ApiOperation({ summary: 'Yangi foydalanuvchi yaratish' })
   @ApiResponse({ status: 409, description: 'Email allaqachon band' })
-  create(@Body() dto: CreateUserDto) {
-    return this.users.create(dto);
+  create(@Body() dto: CreateUserDto, @CurrentUser() user: AuthUser) {
+    return this.users.create(dto, user);
   }
 
   @Patch(':id')
   @ApiOperation({ summary: 'Foydalanuvchini tahrirlash' })
   @ApiResponse({ status: 404, description: 'Foydalanuvchi topilmadi' })
   @ApiResponse({ status: 409, description: 'Email allaqachon band' })
-  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateUserDto) {
-    return this.users.update(id, dto);
+  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateUserDto, @CurrentUser() user: AuthUser) {
+    return this.users.update(id, dto, user);
   }
 
   @Delete(':id')

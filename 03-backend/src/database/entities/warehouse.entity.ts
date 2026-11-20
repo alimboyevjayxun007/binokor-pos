@@ -1,17 +1,30 @@
 import {
-  Column, CreateDateColumn, Entity, JoinColumn, ManyToOne, OneToMany, PrimaryGeneratedColumn,
+  Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, OneToMany, PrimaryGeneratedColumn,
 } from 'typeorm';
 import { User } from './user.entity.js';
 import type { Order } from './order.entity.js';
 import type { Stock } from './stock.entity.js';
 import type { StockMovement } from './stock-movement.entity.js';
 import type { WarehouseTransfer } from './warehouse-transfer.entity.js';
+import { Store } from './store.entity.js';
 
-/** Brief 4.5 — omborlar */
+/**
+ * Brief 4.5 — omborlar (FILIAL, do'kon ICHIDA — ACCEPTANCE-2.md C.3-band 1:
+ * `warehouse` HECH QACHON "do'kon" bilan ARALASHTIRILMAYDI).
+ * MT-01 (A.1 band 5) — `store_id` to'g'ridan-to'g'ri.
+ */
 @Entity('warehouses')
 export class Warehouse {
   @PrimaryGeneratedColumn()
   id: number;
+
+  @Index()
+  @Column({ type: 'int' })
+  store_id: number;
+
+  @ManyToOne(() => Store, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'store_id' })
+  store: Store;
 
   @Column({ type: 'varchar', length: 120 })
   name: string;

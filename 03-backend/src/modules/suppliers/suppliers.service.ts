@@ -93,8 +93,10 @@ export class SuppliersService {
     @InjectDataSource() private readonly dataSource: DataSource,
   ) {}
 
-  async findAll(dto: QuerySupplierDto) {
-    const qb = this.supplierRepo.createQueryBuilder('s');
+  async findAll(dto: QuerySupplierDto, currentUser: AuthUser) {
+    const qb = this.supplierRepo
+      .createQueryBuilder('s')
+      .where('s.store_id = :storeId', { storeId: currentUser.storeId });
 
     if (dto.isActive !== undefined) qb.andWhere('s.is_active = :isActive', { isActive: dto.isActive });
     if (dto.search) {
@@ -118,15 +120,16 @@ export class SuppliersService {
     return paginated(items, total, dto);
   }
 
-  async findOne(id: number): Promise<SupplierResponse> {
-    const supplier = await this.findOneOrFail(id);
+  async findOne(id: number, currentUser: AuthUser): Promise<SupplierResponse> {
+    const supplier = await this.findOneOrFail(id, currentUser.storeId);
     const productCount = await this.productRepo.count({ where: { supplier_id: id } });
     const debts = await this.computeDebts([id]);
     return toResponse(supplier, productCount, debts.get(id) ?? 0);
   }
 
-  async create(dto: CreateSupplierDto): Promise<Supplier> {
+  async create(dto: CreateSupplierDto, currentUser: AuthUser): Promise<Supplier> {
     const supplier = this.supplierRepo.create({
+      store_id: currentUser.storeId!,
       name: dto.name,
       contact_person: dto.contact_person ?? null,
       phone: dto.phone ?? null,
@@ -138,8 +141,8 @@ export class SuppliersService {
     return this.supplierRepo.save(supplier);
   }
 
-  async update(id: number, dto: UpdateSupplierDto): Promise<Supplier> {
-    const supplier = await this.findOneOrFail(id);
+  async update(id: number, dto: UpdateSupplierDto, currentUser: AuthUser): Promise<Supplier> {
+    const supplier = await this.findOneOrFail(id, currentUser.storeId);
 
     if (dto.name !== undefined) supplier.name = dto.name;
     if (dto.contact_person !== undefined) supplier.contact_person = dto.contact_person;
@@ -152,8 +155,8 @@ export class SuppliersService {
     return this.supplierRepo.save(supplier);
   }
 
-  async remove(id: number): Promise<{ success: true; message: string }> {
-    await this.findOneOrFail(id);
+  async remove(id: number, currentUser: AuthUser): Promise<{ success: true; message: string }> {
+    await this.findOneOrFail(id, currentUser.storeId);
 
     const productCount = await this.productRepo.count({ where: { supplier_id: id } });
     if (productCount > 0) {
@@ -174,7 +177,7 @@ export class SuppliersService {
    */
   async recordPayment(id: number, dto: CreateSupplierPaymentDto, actor: AuthUser): Promise<SupplierResponse> {
     await this.dataSource.transaction(async (manager) => {
-      const supplier = await manager.findOne(Supplier, { where: { id } });
+      const supplier = await manager.findOne(Supplier, { where: { id, store_id: actor.storeId ?? -1 } });
       if (!supplier) throw new NotFoundException('Yetkazib beruvchi topilmadi');
 
       await manager.save(
@@ -208,7 +211,7 @@ export class SuppliersService {
       }
     });
 
-    return this.findOne(id);
+    return this.findOne(id, actor);
   }
 
   /**
@@ -216,8 +219,8 @@ export class SuppliersService {
    * to'lovlar (−) davr bo'yicha xronologik tartibda, boshlang'ich/yakuniy
    * qoldiq bilan.
    */
-  async statement(id: number, query: SupplierStatementQueryDto): Promise<SupplierStatement> {
-    const supplier = await this.findOneOrFail(id);
+  async statement(id: number, query: SupplierStatementQueryDto, currentUser: AuthUser): Promise<SupplierStatement> {
+    const supplier = await this.findOneOrFail(id, currentUser.storeId);
 
     const from = query.from ? new Date(`${query.from}T00:00:00.000Z`) : null;
     const to = query.to ? new Date(`${query.to}T23:59:59.999Z`) : null;
@@ -290,8 +293,9 @@ export class SuppliersService {
     return debts;
   }
 
-  private async findOneOrFail(id: number): Promise<Supplier> {
-    const supplier = await this.supplierRepo.findOne({ where: { id } });
+  /** MT-03 — boshqa do'kon ta'minotchisini `id` orqali "taxmin qilib" so'rash → 404. */
+  private async findOneOrFail(id: number, storeId: number | null): Promise<Supplier> {
+    const supplier = await this.supplierRepo.findOne({ where: { id, store_id: storeId ?? -1 } });
     if (!supplier) throw new NotFoundException('Yetkazib beruvchi topilmadi');
     return supplier;
   }

@@ -18,8 +18,8 @@ import { In } from 'typeorm';
 import type { DataSource, Repository } from 'typeorm';
 import {
   AuditLog, Category, Customer, CustomerType, Order, OrderItem, OrderStatus, Payment, PaymentType,
-  PriceType, Product, ProductPrice, Stock, StockMovement, Unit, UnitConversion, User, UserRole,
-  Warehouse,
+  PriceType, Product, ProductPrice, Stock, StockMovement, Store, Unit, UnitConversion, User, UserRole,
+  UserStore, Warehouse,
 } from '../../database/entities/index.js';
 import type { AuthUser } from '../../common/index.js';
 import { createTestDataSource } from '../../../test/helpers/test-datasource.js';
@@ -43,6 +43,21 @@ function fakeFiscalService(): FiscalService {
 
 const SUFFIX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
+/**
+ * MT-01 (ACCEPTANCE-2.md) — `category`/`warehouse`/`customer` endi
+ * `store_id NOT NULL`. Bu fayl `OrdersService`ni DI konteynersiz quradi
+ * (yuqoridagi izohga qarang), shuning uchun fixture'lar HAM to'g'ridan-to'g'ri
+ * `DataSource` orqali yaratiladi — "Asosiy do'kon"ning ID'si QATTIQ
+ * KODLANMAYDI (MT-08), migratsiyadan keyin nom orqali qidiriladi.
+ */
+async function resolveMainStoreId(dataSource: DataSource): Promise<number> {
+  const store = await dataSource.getRepository(Store).findOneBy({ name: "Asosiy do'kon" });
+  if (!store) {
+    throw new Error("\"Asosiy do'kon\" topilmadi — 26-stores-and-tenancy.sql binokor_test'ga qo'llanganmi?");
+  }
+  return store.id;
+}
+
 describe('OrdersService.create — DAT-02 (COGS snapshot) / DAT-03 (parallel order number)', () => {
   let dataSource: DataSource;
   let service: OrdersService;
@@ -57,6 +72,7 @@ describe('OrdersService.create — DAT-02 (COGS snapshot) / DAT-03 (parallel ord
   let userRepo: Repository<User>;
 
   let categoryId: number;
+  let storeId: number;
   let unitId: number;
   let warehouseId: number;
   let customerId: number;
@@ -68,6 +84,7 @@ describe('OrdersService.create — DAT-02 (COGS snapshot) / DAT-03 (parallel ord
 
   beforeAll(async () => {
     dataSource = await createTestDataSource();
+    storeId = await resolveMainStoreId(dataSource);
     orderRepo = dataSource.getRepository(Order);
     orderItemRepo = dataSource.getRepository(OrderItem);
     productRepo = dataSource.getRepository(Product);
@@ -79,20 +96,20 @@ describe('OrdersService.create — DAT-02 (COGS snapshot) / DAT-03 (parallel ord
     userRepo = dataSource.getRepository(User);
 
     service = new OrdersService(
-      orderRepo, orderItemRepo, userRepo, dataSource,
+      orderRepo, orderItemRepo, userRepo, dataSource.getRepository(UserStore), dataSource,
       new AuditLogsService(dataSource.getRepository(AuditLog)), fakeFiscalService(),
     );
 
     const category = await categoryRepo.save(
-      categoryRepo.create({ name: `DAT02-03 kategoriya ${SUFFIX}`, slug: `dat0203-${SUFFIX}` }),
+      categoryRepo.create({ store_id: storeId, name: `DAT02-03 kategoriya ${SUFFIX}`, slug: `dat0203-${SUFFIX}` }),
     );
     categoryId = category.id;
     const unit = await unitRepo.save(unitRepo.create({ name: `DAT0203 birlik ${SUFFIX}`, short_name: `d${SUFFIX}`.slice(0, 12) }));
     unitId = unit.id;
-    const warehouse = await warehouseRepo.save(warehouseRepo.create({ name: `DAT0203 ombor ${SUFFIX}` }));
+    const warehouse = await warehouseRepo.save(warehouseRepo.create({ store_id: storeId, name: `DAT0203 ombor ${SUFFIX}` }));
     warehouseId = warehouse.id;
     const customer = await customerRepo.save(
-      customerRepo.create({ full_name: `DAT0203 mijoz ${SUFFIX}`, type: CustomerType.JISMONIY }),
+      customerRepo.create({ store_id: storeId, full_name: `DAT0203 mijoz ${SUFFIX}`, type: CustomerType.JISMONIY }),
     );
     customerId = customer.id;
 
@@ -103,7 +120,7 @@ describe('OrdersService.create — DAT-02 (COGS snapshot) / DAT-03 (parallel ord
       role: UserRole.SOTUVCHI,
     }));
     testUserId = user.id;
-    currentUser = { id: user.id, email: user.email, role: UserRole.SOTUVCHI };
+    currentUser = { id: user.id, email: user.email, role: UserRole.SOTUVCHI, storeId };
   }, 60_000);
 
   afterAll(async () => {
@@ -128,7 +145,7 @@ describe('OrdersService.create — DAT-02 (COGS snapshot) / DAT-03 (parallel ord
   }, 60_000);
 
   it("DAT-02 — sotuv paytidagi tannarx muhrlanadi, keyingi narx o'zgarishi eski sotuvga ta'sir qilmaydi", async () => {
-    const product = await productRepo.save(productRepo.create({
+    const product = await productRepo.save(productRepo.create({ store_id: storeId,
       sku: `DAT02-${SUFFIX}`,
       name: `DAT02 mahsulot ${SUFFIX}`,
       category_id: categoryId,
@@ -139,7 +156,7 @@ describe('OrdersService.create — DAT-02 (COGS snapshot) / DAT-03 (parallel ord
       min_stock: 1,
     }));
     productIdsToCleanup.push(product.id);
-    await stockRepo.save(stockRepo.create({ product_id: product.id, warehouse_id: warehouseId, quantity: 100 }));
+    await stockRepo.save(stockRepo.create({ store_id: storeId, product_id: product.id, warehouse_id: warehouseId, quantity: 100 }));
 
     const order = await service.create(
       {
@@ -165,7 +182,7 @@ describe('OrdersService.create — DAT-02 (COGS snapshot) / DAT-03 (parallel ord
   });
 
   it("DAT-02 — BEKOR_QILINGANga o'tishda ham snapshot o'zgarmaydi", async () => {
-    const product = await productRepo.save(productRepo.create({
+    const product = await productRepo.save(productRepo.create({ store_id: storeId,
       sku: `DAT02-CANCEL-${SUFFIX}`,
       name: `DAT02 bekor qilish mahsuloti ${SUFFIX}`,
       category_id: categoryId,
@@ -176,7 +193,7 @@ describe('OrdersService.create — DAT-02 (COGS snapshot) / DAT-03 (parallel ord
       min_stock: 1,
     }));
     productIdsToCleanup.push(product.id);
-    await stockRepo.save(stockRepo.create({ product_id: product.id, warehouse_id: warehouseId, quantity: 50 }));
+    await stockRepo.save(stockRepo.create({ store_id: storeId, product_id: product.id, warehouse_id: warehouseId, quantity: 50 }));
 
     const order = await service.create(
       { customer_id: customerId, warehouse_id: warehouseId, items: [{ product_id: product.id, quantity: 1 }] },
@@ -194,7 +211,7 @@ describe('OrdersService.create — DAT-02 (COGS snapshot) / DAT-03 (parallel ord
   it('DAT-03 — 30 PARALLEL create() chaqiruvi: barcha order_number noyob, xato yo\'q', async () => {
     const PARALLEL_COUNT = 30;
 
-    const product = await productRepo.save(productRepo.create({
+    const product = await productRepo.save(productRepo.create({ store_id: storeId,
       sku: `DAT03-${SUFFIX}`,
       name: `DAT03 mahsulot ${SUFFIX}`,
       category_id: categoryId,
@@ -206,7 +223,7 @@ describe('OrdersService.create — DAT-02 (COGS snapshot) / DAT-03 (parallel ord
     }));
     productIdsToCleanup.push(product.id);
     // Barcha parallel sotuvlar uchun yetarli qoldiq.
-    await stockRepo.save(stockRepo.create({ product_id: product.id, warehouse_id: warehouseId, quantity: PARALLEL_COUNT * 2 }));
+    await stockRepo.save(stockRepo.create({ store_id: storeId, product_id: product.id, warehouse_id: warehouseId, quantity: PARALLEL_COUNT * 2 }));
 
     const results = await Promise.all(
       Array.from({ length: PARALLEL_COUNT }, () =>
@@ -254,6 +271,7 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
   let productPriceRepo: Repository<ProductPrice>;
 
   let categoryId: number;
+  let storeId: number;
   let baseUnitId: number; // "tonna"
   let bagUnitId: number; // "qop" — 1 qop = 0.05 tonna (1 tonna = 20 qop)
   let warehouseId: number;
@@ -266,6 +284,7 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
 
   beforeAll(async () => {
     dataSource = await createTestDataSource();
+    storeId = await resolveMainStoreId(dataSource);
     orderRepo = dataSource.getRepository(Order);
     orderItemRepo = dataSource.getRepository(OrderItem);
     productRepo = dataSource.getRepository(Product);
@@ -279,19 +298,19 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
     productPriceRepo = dataSource.getRepository(ProductPrice);
 
     service = new OrdersService(
-      orderRepo, orderItemRepo, userRepo, dataSource,
+      orderRepo, orderItemRepo, userRepo, dataSource.getRepository(UserStore), dataSource,
       new AuditLogsService(dataSource.getRepository(AuditLog)), fakeFiscalService(),
     );
 
     const category = await categoryRepo.save(
-      categoryRepo.create({ name: `RET0103 kategoriya ${SUFFIX}`, slug: `ret0103-${SUFFIX}` }),
+      categoryRepo.create({ store_id: storeId, name: `RET0103 kategoriya ${SUFFIX}`, slug: `ret0103-${SUFFIX}` }),
     );
     categoryId = category.id;
     const baseUnit = await unitRepo.save(unitRepo.create({ name: `RET0103 tonna ${SUFFIX}`, short_name: `t${SUFFIX}`.slice(0, 12) }));
     baseUnitId = baseUnit.id;
     const bagUnit = await unitRepo.save(unitRepo.create({ name: `RET0103 qop ${SUFFIX}`, short_name: `q${SUFFIX}`.slice(0, 12) }));
     bagUnitId = bagUnit.id;
-    const warehouse = await warehouseRepo.save(warehouseRepo.create({ name: `RET0103 ombor ${SUFFIX}` }));
+    const warehouse = await warehouseRepo.save(warehouseRepo.create({ store_id: storeId, name: `RET0103 ombor ${SUFFIX}` }));
     warehouseId = warehouse.id;
 
     const user = await userRepo.save(userRepo.create({
@@ -301,7 +320,7 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
       role: UserRole.SOTUVCHI,
     }));
     testUserId = user.id;
-    currentUser = { id: user.id, email: user.email, role: UserRole.SOTUVCHI };
+    currentUser = { id: user.id, email: user.email, role: UserRole.SOTUVCHI, storeId };
   }, 60_000);
 
   afterAll(async () => {
@@ -329,7 +348,7 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
 
   async function makeCustomer(opts: Partial<Customer> = {}): Promise<number> {
     const customer = await customerRepo.save(
-      customerRepo.create({
+      customerRepo.create({ store_id: storeId,
         full_name: `RET0103 mijoz ${SUFFIX}-${Math.random().toString(36).slice(2, 6)}`,
         type: CustomerType.JISMONIY,
         ...opts,
@@ -341,7 +360,7 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
 
   it("RET-01 — \"qop\"da sotilgan sement uchun bazaviy (tonna) qoldiq to'g'ri kamayadi", async () => {
     // 1 tonna = 20 qop => 1 qop = 0.05 tonna.
-    const product = await productRepo.save(productRepo.create({
+    const product = await productRepo.save(productRepo.create({ store_id: storeId,
       sku: `RET01-CEMENT-${SUFFIX}`,
       name: `RET-01 sement ${SUFFIX}`,
       category_id: categoryId,
@@ -355,7 +374,7 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
     await unitConversionRepo.save(
       unitConversionRepo.create({ product_id: product.id, unit_id: bagUnitId, factor_to_base: 0.05 }),
     );
-    await stockRepo.save(stockRepo.create({ product_id: product.id, warehouse_id: warehouseId, quantity: 10 }));
+    await stockRepo.save(stockRepo.create({ store_id: storeId, product_id: product.id, warehouse_id: warehouseId, quantity: 10 }));
 
     const customerId = await makeCustomer();
     const order = await service.create(
@@ -381,7 +400,7 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
   });
 
   it("RET-01 — konvertatsiyasi yo'q mahsulot (g'isht) hozirgidek bitta birlik bilan ishlaydi (regress yo'q)", async () => {
-    const product = await productRepo.save(productRepo.create({
+    const product = await productRepo.save(productRepo.create({ store_id: storeId,
       sku: `RET01-BRICK-${SUFFIX}`,
       name: `RET-01 g'isht ${SUFFIX}`,
       category_id: categoryId,
@@ -392,7 +411,7 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
       min_stock: 0,
     }));
     productIdsToCleanup.push(product.id);
-    await stockRepo.save(stockRepo.create({ product_id: product.id, warehouse_id: warehouseId, quantity: 1000 }));
+    await stockRepo.save(stockRepo.create({ store_id: storeId, product_id: product.id, warehouse_id: warehouseId, quantity: 1000 }));
 
     const customerId = await makeCustomer();
     const order = await service.create(
@@ -407,7 +426,7 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
   });
 
   it("RET-01 — mavjud bo'lmagan o'lchov birligi so'ralsa 400 qaytaradi", async () => {
-    const product = await productRepo.save(productRepo.create({
+    const product = await productRepo.save(productRepo.create({ store_id: storeId,
       sku: `RET01-NOCONV-${SUFFIX}`,
       name: `RET-01 konvertatsiyasiz ${SUFFIX}`,
       category_id: categoryId,
@@ -418,7 +437,7 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
       min_stock: 0,
     }));
     productIdsToCleanup.push(product.id);
-    await stockRepo.save(stockRepo.create({ product_id: product.id, warehouse_id: warehouseId, quantity: 100 }));
+    await stockRepo.save(stockRepo.create({ store_id: storeId, product_id: product.id, warehouse_id: warehouseId, quantity: 100 }));
 
     const customerId = await makeCustomer();
     await expect(
@@ -430,7 +449,7 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
   });
 
   it("RET-02 — mijoz narx toifasiga mos narx avtomatik tanlanadi", async () => {
-    const product = await productRepo.save(productRepo.create({
+    const product = await productRepo.save(productRepo.create({ store_id: storeId,
       sku: `RET02-${SUFFIX}`,
       name: `RET-02 mahsulot ${SUFFIX}`,
       category_id: categoryId,
@@ -444,7 +463,7 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
     await productPriceRepo.save(
       productPriceRepo.create({ product_id: product.id, price_type: PriceType.ULGURJI, price: 42_000 }),
     );
-    await stockRepo.save(stockRepo.create({ product_id: product.id, warehouse_id: warehouseId, quantity: 100 }));
+    await stockRepo.save(stockRepo.create({ store_id: storeId, product_id: product.id, warehouse_id: warehouseId, quantity: 100 }));
 
     const customerId = await makeCustomer({ price_type: PriceType.ULGURJI });
     const order = await service.create(
@@ -457,7 +476,7 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
   });
 
   it("RET-02 — toifaga mos narx bo'lmasa sale_price fallback qiladi (xato bermaydi)", async () => {
-    const product = await productRepo.save(productRepo.create({
+    const product = await productRepo.save(productRepo.create({ store_id: storeId,
       sku: `RET02-FALLBACK-${SUFFIX}`,
       name: `RET-02 fallback mahsulot ${SUFFIX}`,
       category_id: categoryId,
@@ -472,7 +491,7 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
     await productPriceRepo.save(
       productPriceRepo.create({ product_id: product.id, price_type: PriceType.CHAKANA, price: 18_000 }),
     );
-    await stockRepo.save(stockRepo.create({ product_id: product.id, warehouse_id: warehouseId, quantity: 50 }));
+    await stockRepo.save(stockRepo.create({ store_id: storeId, product_id: product.id, warehouse_id: warehouseId, quantity: 50 }));
 
     const customerId = await makeCustomer({ price_type: PriceType.ULGURJI });
     const order = await service.create(
@@ -485,7 +504,7 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
   });
 
   it('RET-03 — qarz limitini oshiradigan to\'liq nasiya sotuv 409 bilan rad etiladi (tranzaksiya bekor)', async () => {
-    const product = await productRepo.save(productRepo.create({
+    const product = await productRepo.save(productRepo.create({ store_id: storeId,
       sku: `RET03-LIMIT-${SUFFIX}`,
       name: `RET-03 limit mahsuloti ${SUFFIX}`,
       category_id: categoryId,
@@ -496,7 +515,7 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
       min_stock: 0,
     }));
     productIdsToCleanup.push(product.id);
-    await stockRepo.save(stockRepo.create({ product_id: product.id, warehouse_id: warehouseId, quantity: 100 }));
+    await stockRepo.save(stockRepo.create({ store_id: storeId, product_id: product.id, warehouse_id: warehouseId, quantity: 100 }));
 
     const customerId = await makeCustomer({ debt_limit: 100_000 });
 
@@ -515,7 +534,7 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
   });
 
   it("RET-03 — qisman to'lovli sotuvda kredit qism limitdan past bo'lsa muvaffaqiyatli", async () => {
-    const product = await productRepo.save(productRepo.create({
+    const product = await productRepo.save(productRepo.create({ store_id: storeId,
       sku: `RET03-PARTIAL-${SUFFIX}`,
       name: `RET-03 qisman mahsulot ${SUFFIX}`,
       category_id: categoryId,
@@ -526,7 +545,7 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
       min_stock: 0,
     }));
     productIdsToCleanup.push(product.id);
-    await stockRepo.save(stockRepo.create({ product_id: product.id, warehouse_id: warehouseId, quantity: 100 }));
+    await stockRepo.save(stockRepo.create({ store_id: storeId, product_id: product.id, warehouse_id: warehouseId, quantity: 100 }));
 
     const customerId = await makeCustomer({ debt_limit: 100_000 });
 
@@ -547,7 +566,7 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
   });
 
   it("RET-03 — muddati o'tgan TO'LIQ nasiya (paid_amount=0) sotuvi bor mijozga yangi nasiya bloklanadi", async () => {
-    const product = await productRepo.save(productRepo.create({
+    const product = await productRepo.save(productRepo.create({ store_id: storeId,
       sku: `RET03-OVERDUE-${SUFFIX}`,
       name: `RET-03 muddati o'tgan mahsulot ${SUFFIX}`,
       category_id: categoryId,
@@ -558,7 +577,7 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
       min_stock: 0,
     }));
     productIdsToCleanup.push(product.id);
-    await stockRepo.save(stockRepo.create({ product_id: product.id, warehouse_id: warehouseId, quantity: 100 }));
+    await stockRepo.save(stockRepo.create({ store_id: storeId, product_id: product.id, warehouse_id: warehouseId, quantity: 100 }));
 
     // debt_limit=0 (limitsiz) — faqat MUDDAT bloklashini sinaymiz, limitni emas.
     const customerId = await makeCustomer({ default_payment_days: 1 });
@@ -583,7 +602,7 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
   });
 
   it("RET-03 — muddati o'tgan bo'lsa ham QISMAN to'langan eski sotuv yangi nasiyani bloklamaydi", async () => {
-    const product = await productRepo.save(productRepo.create({
+    const product = await productRepo.save(productRepo.create({ store_id: storeId,
       sku: `RET03-OVP-${SUFFIX}`,
       name: `RET-03 muddati o'tgan qisman mahsulot ${SUFFIX}`,
       category_id: categoryId,
@@ -594,7 +613,7 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
       min_stock: 0,
     }));
     productIdsToCleanup.push(product.id);
-    await stockRepo.save(stockRepo.create({ product_id: product.id, warehouse_id: warehouseId, quantity: 100 }));
+    await stockRepo.save(stockRepo.create({ store_id: storeId, product_id: product.id, warehouse_id: warehouseId, quantity: 100 }));
 
     const customerId = await makeCustomer({ default_payment_days: 1 });
 
@@ -636,7 +655,7 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
    * `debt`ni ko'radi.
    */
   it("RET-03 — POYGA HOLATI: 10 PARALLEL nasiya sotuv, jami qarz limitdan OSHMAYDI", async () => {
-    const product = await productRepo.save(productRepo.create({
+    const product = await productRepo.save(productRepo.create({ store_id: storeId,
       sku: `RET03-RACE-${SUFFIX}`,
       name: `RET-03 poyga mahsuloti ${SUFFIX}`,
       category_id: categoryId,
@@ -647,7 +666,7 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
       min_stock: 0,
     }));
     productIdsToCleanup.push(product.id);
-    await stockRepo.save(stockRepo.create({ product_id: product.id, warehouse_id: warehouseId, quantity: 1000 }));
+    await stockRepo.save(stockRepo.create({ store_id: storeId, product_id: product.id, warehouse_id: warehouseId, quantity: 1000 }));
 
     const customerId = await makeCustomer({ debt_limit: 100_000 });
     const PARALLEL = 10;
@@ -691,7 +710,7 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
    * `pessimistic_write` bilan qulflanadi.
    */
   it("addPayment — POYGA HOLATI: 5 PARALLEL to'lov, faqat BITTASI sig'adi, paid_amount <= total_amount", async () => {
-    const product = await productRepo.save(productRepo.create({
+    const product = await productRepo.save(productRepo.create({ store_id: storeId,
       sku: `RET-PAY-RACE-${SUFFIX}`,
       name: `to'lov poyga mahsuloti ${SUFFIX}`,
       category_id: categoryId,
@@ -702,7 +721,7 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
       min_stock: 0,
     }));
     productIdsToCleanup.push(product.id);
-    await stockRepo.save(stockRepo.create({ product_id: product.id, warehouse_id: warehouseId, quantity: 10 }));
+    await stockRepo.save(stockRepo.create({ store_id: storeId, product_id: product.id, warehouse_id: warehouseId, quantity: 10 }));
 
     const customerId = await makeCustomer();
     const order = await service.create(
@@ -738,7 +757,7 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
    * bilan qulflanadi.
    */
   it('updateStatus(BEKOR_QILINGAN) — POYGA HOLATI: 5 PARALLEL bekor qilish, faqat 1 marta bajariladi', async () => {
-    const product = await productRepo.save(productRepo.create({
+    const product = await productRepo.save(productRepo.create({ store_id: storeId,
       sku: `RET-CANCEL-RACE-${SUFFIX}`,
       name: `bekor qilish poyga mahsuloti ${SUFFIX}`,
       category_id: categoryId,
@@ -749,7 +768,7 @@ describe("OrdersService.create — RET-01 (o'lchov birligi) / RET-02 (narx daraj
       min_stock: 0,
     }));
     productIdsToCleanup.push(product.id);
-    await stockRepo.save(stockRepo.create({ product_id: product.id, warehouse_id: warehouseId, quantity: 100 }));
+    await stockRepo.save(stockRepo.create({ store_id: storeId, product_id: product.id, warehouse_id: warehouseId, quantity: 100 }));
 
     const customerId = await makeCustomer();
     const order = await service.create(
@@ -804,6 +823,7 @@ describe('OrdersService.create — DE-FIX band 3 (PRICE_OVERRIDE audit) / band 4
   let auditLogRepo: Repository<AuditLog>;
 
   let categoryId: number;
+  let storeId: number;
   let unitId: number;
   let warehouseId: number;
   let sotuvchiUser: AuthUser;
@@ -816,6 +836,7 @@ describe('OrdersService.create — DE-FIX band 3 (PRICE_OVERRIDE audit) / band 4
 
   beforeAll(async () => {
     dataSource = await createTestDataSource();
+    storeId = await resolveMainStoreId(dataSource);
     orderRepo = dataSource.getRepository(Order);
     orderItemRepo = dataSource.getRepository(OrderItem);
     productRepo = dataSource.getRepository(Product);
@@ -828,17 +849,17 @@ describe('OrdersService.create — DE-FIX band 3 (PRICE_OVERRIDE audit) / band 4
     auditLogRepo = dataSource.getRepository(AuditLog);
 
     service = new OrdersService(
-      orderRepo, orderItemRepo, userRepo, dataSource,
+      orderRepo, orderItemRepo, userRepo, dataSource.getRepository(UserStore), dataSource,
       new AuditLogsService(auditLogRepo), fakeFiscalService(),
     );
 
     const category = await categoryRepo.save(
-      categoryRepo.create({ name: `DEFIX34 kategoriya ${SUFFIX}`, slug: `defix34-${SUFFIX}` }),
+      categoryRepo.create({ store_id: storeId, name: `DEFIX34 kategoriya ${SUFFIX}`, slug: `defix34-${SUFFIX}` }),
     );
     categoryId = category.id;
     const unit = await unitRepo.save(unitRepo.create({ name: `DEFIX34 birlik ${SUFFIX}`, short_name: `u${SUFFIX}`.slice(0, 12) }));
     unitId = unit.id;
-    const warehouse = await warehouseRepo.save(warehouseRepo.create({ name: `DEFIX34 ombor ${SUFFIX}` }));
+    const warehouse = await warehouseRepo.save(warehouseRepo.create({ store_id: storeId, name: `DEFIX34 ombor ${SUFFIX}` }));
     warehouseId = warehouse.id;
 
     const sotuvchi = await userRepo.save(userRepo.create({
@@ -848,7 +869,7 @@ describe('OrdersService.create — DE-FIX band 3 (PRICE_OVERRIDE audit) / band 4
       role: UserRole.SOTUVCHI,
     }));
     userIdsToCleanup.push(sotuvchi.id);
-    sotuvchiUser = { id: sotuvchi.id, email: sotuvchi.email, role: UserRole.SOTUVCHI };
+    sotuvchiUser = { id: sotuvchi.id, email: sotuvchi.email, role: UserRole.SOTUVCHI, storeId };
 
     const admin = await userRepo.save(userRepo.create({
       full_name: `DEFIX34 admin ${SUFFIX}`,
@@ -857,7 +878,7 @@ describe('OrdersService.create — DE-FIX band 3 (PRICE_OVERRIDE audit) / band 4
       role: UserRole.ADMIN,
     }));
     userIdsToCleanup.push(admin.id);
-    adminUser = { id: admin.id, email: admin.email, role: UserRole.ADMIN };
+    adminUser = { id: admin.id, email: admin.email, role: UserRole.ADMIN, storeId };
   }, 60_000);
 
   afterAll(async () => {
@@ -884,7 +905,7 @@ describe('OrdersService.create — DE-FIX band 3 (PRICE_OVERRIDE audit) / band 4
 
   async function makeCustomer(opts: Partial<Customer> = {}): Promise<number> {
     const customer = await customerRepo.save(
-      customerRepo.create({
+      customerRepo.create({ store_id: storeId,
         full_name: `DEFIX34 mijoz ${SUFFIX}-${Math.random().toString(36).slice(2, 6)}`,
         type: CustomerType.JISMONIY,
         ...opts,
@@ -895,7 +916,7 @@ describe('OrdersService.create — DE-FIX band 3 (PRICE_OVERRIDE audit) / band 4
   }
 
   it("DE-FIX band 3 — kassir standart narxdan FARQLI narx kiritsa, order_items.list_price standart narxni saqlaydi va PRICE_OVERRIDE audit yozuvi yaratiladi", async () => {
-    const product = await productRepo.save(productRepo.create({
+    const product = await productRepo.save(productRepo.create({ store_id: storeId,
       sku: `DEFIX3-OV-${SUFFIX}`,
       name: `DE-FIX band 3 mahsulot ${SUFFIX}`,
       category_id: categoryId,
@@ -906,7 +927,7 @@ describe('OrdersService.create — DE-FIX band 3 (PRICE_OVERRIDE audit) / band 4
       min_stock: 0,
     }));
     productIdsToCleanup.push(product.id);
-    await stockRepo.save(stockRepo.create({ product_id: product.id, warehouse_id: warehouseId, quantity: 10 }));
+    await stockRepo.save(stockRepo.create({ store_id: storeId, product_id: product.id, warehouse_id: warehouseId, quantity: 10 }));
 
     const customerId = await makeCustomer();
     const order = await service.create(
@@ -934,7 +955,7 @@ describe('OrdersService.create — DE-FIX band 3 (PRICE_OVERRIDE audit) / band 4
   });
 
   it("DE-FIX band 3 — narx o'zgartirilmaganda list_price === unit_price va PRICE_OVERRIDE yozuvi YARATILMAYDI", async () => {
-    const product = await productRepo.save(productRepo.create({
+    const product = await productRepo.save(productRepo.create({ store_id: storeId,
       sku: `DEFIX3-NOOV-${SUFFIX}`,
       name: `DE-FIX band 3 (o'zgarmagan) mahsulot ${SUFFIX}`,
       category_id: categoryId,
@@ -945,7 +966,7 @@ describe('OrdersService.create — DE-FIX band 3 (PRICE_OVERRIDE audit) / band 4
       min_stock: 0,
     }));
     productIdsToCleanup.push(product.id);
-    await stockRepo.save(stockRepo.create({ product_id: product.id, warehouse_id: warehouseId, quantity: 10 }));
+    await stockRepo.save(stockRepo.create({ store_id: storeId, product_id: product.id, warehouse_id: warehouseId, quantity: 10 }));
 
     const customerId = await makeCustomer();
     // unit_price UMUMAN berilmagan — standart narx avtomatik qo'llaniladi.
@@ -966,7 +987,7 @@ describe('OrdersService.create — DE-FIX band 3 (PRICE_OVERRIDE audit) / band 4
   });
 
   it('DE-FIX band 4 — SOTUVCHI allow_over_limit yuborsa E\'TIBORSIZ qoldiriladi, limit oshgan sotuv baribir 409', async () => {
-    const product = await productRepo.save(productRepo.create({
+    const product = await productRepo.save(productRepo.create({ store_id: storeId,
       sku: `DEFIX4-SOTUVCHI-${SUFFIX}`,
       name: `DE-FIX band 4 (SOTUVCHI) mahsulot ${SUFFIX}`,
       category_id: categoryId,
@@ -977,7 +998,7 @@ describe('OrdersService.create — DE-FIX band 3 (PRICE_OVERRIDE audit) / band 4
       min_stock: 0,
     }));
     productIdsToCleanup.push(product.id);
-    await stockRepo.save(stockRepo.create({ product_id: product.id, warehouse_id: warehouseId, quantity: 10 }));
+    await stockRepo.save(stockRepo.create({ store_id: storeId, product_id: product.id, warehouse_id: warehouseId, quantity: 10 }));
 
     const customerId = await makeCustomer({ debt_limit: 100_000 });
 
@@ -998,7 +1019,7 @@ describe('OrdersService.create — DE-FIX band 3 (PRICE_OVERRIDE audit) / band 4
   });
 
   it("DE-FIX band 4 — ADMIN allow_over_limit bilan limitdan oshgan sotuvni o'tkazadi, customer.debt_limit O'ZGARMAYDI, audit yozuvi yaratiladi", async () => {
-    const product = await productRepo.save(productRepo.create({
+    const product = await productRepo.save(productRepo.create({ store_id: storeId,
       sku: `DEFIX4-ADMIN-${SUFFIX}`,
       name: `DE-FIX band 4 (ADMIN) mahsulot ${SUFFIX}`,
       category_id: categoryId,
@@ -1009,7 +1030,7 @@ describe('OrdersService.create — DE-FIX band 3 (PRICE_OVERRIDE audit) / band 4
       min_stock: 0,
     }));
     productIdsToCleanup.push(product.id);
-    await stockRepo.save(stockRepo.create({ product_id: product.id, warehouse_id: warehouseId, quantity: 10 }));
+    await stockRepo.save(stockRepo.create({ store_id: storeId, product_id: product.id, warehouse_id: warehouseId, quantity: 10 }));
 
     const customerId = await makeCustomer({ debt_limit: 100_000 });
 
@@ -1040,7 +1061,7 @@ describe('OrdersService.create — DE-FIX band 3 (PRICE_OVERRIDE audit) / band 4
   });
 
   it("DE-FIX band 4 — allow_over_limit bo'lmasa ADMIN uchun ham oddiy 409 (regress yo'q)", async () => {
-    const product = await productRepo.save(productRepo.create({
+    const product = await productRepo.save(productRepo.create({ store_id: storeId,
       sku: `DEFIX4-NOFLAG-${SUFFIX}`,
       name: `DE-FIX band 4 (flag yo'q) mahsulot ${SUFFIX}`,
       category_id: categoryId,
@@ -1051,7 +1072,7 @@ describe('OrdersService.create — DE-FIX band 3 (PRICE_OVERRIDE audit) / band 4
       min_stock: 0,
     }));
     productIdsToCleanup.push(product.id);
-    await stockRepo.save(stockRepo.create({ product_id: product.id, warehouse_id: warehouseId, quantity: 10 }));
+    await stockRepo.save(stockRepo.create({ store_id: storeId, product_id: product.id, warehouse_id: warehouseId, quantity: 10 }));
 
     const customerId = await makeCustomer({ debt_limit: 100_000 });
 
@@ -1085,6 +1106,7 @@ describe('OrdersService.create — DE-FIX band 2 (mijoz turiga qarab QQS rejimi)
   let userRepo: Repository<User>;
 
   let categoryId: number;
+  let storeId: number;
   let unitId: number;
   let warehouseId: number;
   let currentUser: AuthUser;
@@ -1096,6 +1118,7 @@ describe('OrdersService.create — DE-FIX band 2 (mijoz turiga qarab QQS rejimi)
 
   beforeAll(async () => {
     dataSource = await createTestDataSource();
+    storeId = await resolveMainStoreId(dataSource);
     orderRepo = dataSource.getRepository(Order);
     orderItemRepo = dataSource.getRepository(OrderItem);
     productRepo = dataSource.getRepository(Product);
@@ -1107,17 +1130,17 @@ describe('OrdersService.create — DE-FIX band 2 (mijoz turiga qarab QQS rejimi)
     userRepo = dataSource.getRepository(User);
 
     service = new OrdersService(
-      orderRepo, orderItemRepo, userRepo, dataSource,
+      orderRepo, orderItemRepo, userRepo, dataSource.getRepository(UserStore), dataSource,
       new AuditLogsService(dataSource.getRepository(AuditLog)), fakeFiscalService(),
     );
 
     const category = await categoryRepo.save(
-      categoryRepo.create({ name: `DEFIX2 kategoriya ${SUFFIX}`, slug: `defix2-${SUFFIX}` }),
+      categoryRepo.create({ store_id: storeId, name: `DEFIX2 kategoriya ${SUFFIX}`, slug: `defix2-${SUFFIX}` }),
     );
     categoryId = category.id;
     const unit = await unitRepo.save(unitRepo.create({ name: `DEFIX2 birlik ${SUFFIX}`, short_name: `d2${SUFFIX}`.slice(0, 12) }));
     unitId = unit.id;
-    const warehouse = await warehouseRepo.save(warehouseRepo.create({ name: `DEFIX2 ombor ${SUFFIX}` }));
+    const warehouse = await warehouseRepo.save(warehouseRepo.create({ store_id: storeId, name: `DEFIX2 ombor ${SUFFIX}` }));
     warehouseId = warehouse.id;
 
     const user = await userRepo.save(userRepo.create({
@@ -1127,7 +1150,7 @@ describe('OrdersService.create — DE-FIX band 2 (mijoz turiga qarab QQS rejimi)
       role: UserRole.SOTUVCHI,
     }));
     testUserId = user.id;
-    currentUser = { id: user.id, email: user.email, role: UserRole.SOTUVCHI };
+    currentUser = { id: user.id, email: user.email, role: UserRole.SOTUVCHI, storeId };
   }, 60_000);
 
   afterAll(async () => {
@@ -1152,7 +1175,7 @@ describe('OrdersService.create — DE-FIX band 2 (mijoz turiga qarab QQS rejimi)
   }, 60_000);
 
   it("ULGURJI mijoz — mahsulot price_includes_vat=true bo'lsa ham QQS narxga USTIDAN qo'shiladi", async () => {
-    const product = await productRepo.save(productRepo.create({
+    const product = await productRepo.save(productRepo.create({ store_id: storeId,
       sku: `DEFIX2-ULGURJI-${SUFFIX}`,
       name: `DE-FIX band 2 (ULGURJI) mahsulot ${SUFFIX}`,
       category_id: categoryId,
@@ -1165,9 +1188,9 @@ describe('OrdersService.create — DE-FIX band 2 (mijoz turiga qarab QQS rejimi)
       price_includes_vat: true,
     }));
     productIdsToCleanup.push(product.id);
-    await stockRepo.save(stockRepo.create({ product_id: product.id, warehouse_id: warehouseId, quantity: 10 }));
+    await stockRepo.save(stockRepo.create({ store_id: storeId, product_id: product.id, warehouse_id: warehouseId, quantity: 10 }));
 
-    const customer = await customerRepo.save(customerRepo.create({
+    const customer = await customerRepo.save(customerRepo.create({ store_id: storeId,
       full_name: `DEFIX2 ulgurji mijoz ${SUFFIX}`,
       type: CustomerType.YURIDIK,
       price_type: PriceType.ULGURJI,
@@ -1186,7 +1209,7 @@ describe('OrdersService.create — DE-FIX band 2 (mijoz turiga qarab QQS rejimi)
   });
 
   it("CHAKANA mijoz — xatti-harakat O'ZGARMAYDI (regress yo'q): bir xil mahsulot QQS ICHIDAN hisoblanadi", async () => {
-    const product = await productRepo.save(productRepo.create({
+    const product = await productRepo.save(productRepo.create({ store_id: storeId,
       sku: `DEFIX2-CHAKANA-${SUFFIX}`,
       name: `DE-FIX band 2 (CHAKANA) mahsulot ${SUFFIX}`,
       category_id: categoryId,
@@ -1199,9 +1222,9 @@ describe('OrdersService.create — DE-FIX band 2 (mijoz turiga qarab QQS rejimi)
       price_includes_vat: true,
     }));
     productIdsToCleanup.push(product.id);
-    await stockRepo.save(stockRepo.create({ product_id: product.id, warehouse_id: warehouseId, quantity: 10 }));
+    await stockRepo.save(stockRepo.create({ store_id: storeId, product_id: product.id, warehouse_id: warehouseId, quantity: 10 }));
 
-    const customer = await customerRepo.save(customerRepo.create({
+    const customer = await customerRepo.save(customerRepo.create({ store_id: storeId,
       full_name: `DEFIX2 chakana mijoz ${SUFFIX}`,
       type: CustomerType.JISMONIY,
       price_type: PriceType.CHAKANA,
@@ -1219,7 +1242,7 @@ describe('OrdersService.create — DE-FIX band 2 (mijoz turiga qarab QQS rejimi)
   });
 
   it("chegirma bilan ULGURJI sotuvda QQS proratsiyasi saqlanadi (E ko'rigida tuzatilgan mantiq buzilmagan)", async () => {
-    const product = await productRepo.save(productRepo.create({
+    const product = await productRepo.save(productRepo.create({ store_id: storeId,
       sku: `DEFIX2-DISC-${SUFFIX}`,
       name: `DE-FIX band 2 (chegirma) mahsulot ${SUFFIX}`,
       category_id: categoryId,
@@ -1232,9 +1255,9 @@ describe('OrdersService.create — DE-FIX band 2 (mijoz turiga qarab QQS rejimi)
       price_includes_vat: true,
     }));
     productIdsToCleanup.push(product.id);
-    await stockRepo.save(stockRepo.create({ product_id: product.id, warehouse_id: warehouseId, quantity: 10 }));
+    await stockRepo.save(stockRepo.create({ store_id: storeId, product_id: product.id, warehouse_id: warehouseId, quantity: 10 }));
 
-    const customer = await customerRepo.save(customerRepo.create({
+    const customer = await customerRepo.save(customerRepo.create({ store_id: storeId,
       full_name: `DEFIX2 ulgurji chegirma mijoz ${SUFFIX}`,
       type: CustomerType.YURIDIK,
       price_type: PriceType.ULGURJI,

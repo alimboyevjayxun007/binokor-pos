@@ -1,15 +1,31 @@
 import {
-  Column, CreateDateColumn, Entity, Index, OneToMany, PrimaryGeneratedColumn, UpdateDateColumn,
+  Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, OneToMany, PrimaryGeneratedColumn,
+  UpdateDateColumn,
 } from 'typeorm';
 import { CustomerType, PriceType } from './enums.js';
 import { numericTransformer } from './numeric.transformer.js';
 import type { Order } from './order.entity.js';
+import { Store } from './store.entity.js';
 
-/** Brief 4.9 — mijozlar */
+/**
+ * Brief 4.9 — mijozlar.
+ *
+ * MT-01 (A.1 band 9) — `store_id` to'g'ridan-to'g'ri: PII (`full_name`,
+ * `phone`, `inn`) — O'RQ-547 bo'yicha eng yuqori xavf toifasi, do'konlar
+ * orasida sizishi MUTLAQO yo'l qo'yilmaydi.
+ */
 @Entity('customers')
 export class Customer {
   @PrimaryGeneratedColumn()
   id: number;
+
+  @Index()
+  @Column({ type: 'int' })
+  store_id: number;
+
+  @ManyToOne(() => Store, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'store_id' })
+  store: Store;
 
   @Index()
   @Column({ type: 'varchar', length: 150 })

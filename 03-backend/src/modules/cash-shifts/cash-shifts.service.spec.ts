@@ -36,6 +36,7 @@ function fakeShiftRepo(initial: Partial<CashShift> | null): {
       const self = () => qb;
       qb.setLock = vi.fn(self);
       qb.where = vi.fn(self);
+      qb.andWhere = vi.fn(self);
       qb.getOne = vi.fn(async () => state.shift);
       return qb;
     }),
@@ -79,9 +80,9 @@ function fakePaymentsRepo(rawRows: { type: PaymentType; total: string }[]): Repo
   return { createQueryBuilder: vi.fn(() => qb) } as unknown as Repository<Payment>;
 }
 
-const ADMIN = { id: 1, role: UserRole.ADMIN, email: 'admin@binokor.uz' } as import('../../common/index.js').AuthUser;
-const SOTUVCHI_A = { id: 2, role: UserRole.SOTUVCHI, email: 'a@binokor.uz' } as import('../../common/index.js').AuthUser;
-const SOTUVCHI_B = { id: 3, role: UserRole.SOTUVCHI, email: 'b@binokor.uz' } as import('../../common/index.js').AuthUser;
+const ADMIN = { id: 1, role: UserRole.ADMIN, email: 'admin@binokor.uz', storeId: 1 } as import('../../common/index.js').AuthUser;
+const SOTUVCHI_A = { id: 2, role: UserRole.SOTUVCHI, email: 'a@binokor.uz', storeId: 1 } as import('../../common/index.js').AuthUser;
+const SOTUVCHI_B = { id: 3, role: UserRole.SOTUVCHI, email: 'b@binokor.uz', storeId: 1 } as import('../../common/index.js').AuthUser;
 
 describe('CashShiftsService — POS-03', () => {
   describe('assertCashSaleAllowed', () => {
@@ -89,21 +90,21 @@ describe('CashShiftsService — POS-03', () => {
       const { repo } = fakeShiftRepo(null);
       const payments = fakePaymentsRepo([]);
       const service = new CashShiftsService(repo, payments, fakeConfig({ cashShiftRequired: false }), fakeDataSource(repo, payments));
-      await expect(service.assertCashSaleAllowed(1)).resolves.toBeUndefined();
+      await expect(service.assertCashSaleAllowed(1, 1)).resolves.toBeUndefined();
     });
 
     it("CASH_SHIFT_REQUIRED=true va ochiq smena yo'q bo'lsa 409 (Conflict)", async () => {
       const { repo } = fakeShiftRepo(null);
       const payments = fakePaymentsRepo([]);
       const service = new CashShiftsService(repo, payments, fakeConfig({ cashShiftRequired: true }), fakeDataSource(repo, payments));
-      await expect(service.assertCashSaleAllowed(1)).rejects.toBeInstanceOf(ConflictException);
+      await expect(service.assertCashSaleAllowed(1, 1)).rejects.toBeInstanceOf(ConflictException);
     });
 
     it('CASH_SHIFT_REQUIRED=true va ochiq smena BOR bo\'lsa xatosiz davom etadi', async () => {
       const { repo } = fakeShiftRepo({ warehouse_id: 1, status: 'OCHIQ' });
       const payments = fakePaymentsRepo([]);
       const service = new CashShiftsService(repo, payments, fakeConfig({ cashShiftRequired: true }), fakeDataSource(repo, payments));
-      await expect(service.assertCashSaleAllowed(1)).resolves.toBeUndefined();
+      await expect(service.assertCashSaleAllowed(1, 1)).resolves.toBeUndefined();
     });
   });
 
@@ -128,7 +129,7 @@ describe('CashShiftsService — POS-03', () => {
       ]);
       const service = new CashShiftsService(repo, payments, fakeConfig({}), fakeDataSource(repo, payments));
 
-      const report = await service.current(1);
+      const report = await service.current(1, ADMIN);
       expect(report.expected_cash).toBe(140_000); // 100000 + 50000 - 10000
       expect(report.status).toBe('OCHIQ');
     });

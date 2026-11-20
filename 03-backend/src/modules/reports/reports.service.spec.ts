@@ -15,12 +15,19 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DataSource, Repository } from 'typeorm';
 import {
   Category, Customer, CustomerType, Order, OrderItem, OrderStatus, Payment, PaymentStatus,
-  Product, Stock, Unit, User, UserRole, Warehouse,
+  Product, Stock, Store, Unit, User, UserRole, Warehouse,
 } from '../../database/entities/index.js';
 import { createTestDataSource } from '../../../test/helpers/test-datasource.js';
 import { ReportsService } from './reports.service.js';
 
 const SUFFIX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+/** MT-01 — "Asosiy do'kon"ning ID'si QATTIQ KODLANMAYDI (MT-08). */
+async function resolveMainStoreId(dataSource: DataSource): Promise<number> {
+  const store = await dataSource.getRepository(Store).findOneBy({ name: "Asosiy do'kon" });
+  if (!store) throw new Error("\"Asosiy do'kon\" topilmadi — 26-stores-and-tenancy.sql qo'llanganmi?");
+  return store.id;
+}
 // `orders.order_number` ustuni `varchar(24)` — to'liq `SUFFIX` (~20 belgi)
 // bilan prefiks qo'shsa sig'maydi, shuning uchun qisqartirilgan shakl.
 const SHORT_SUFFIX = SUFFIX.slice(-10);
@@ -39,6 +46,7 @@ describe('ReportsService.sales — DAT-02 (COGS tarixiy tannarxdan hisoblanadi)'
   let userRepo: Repository<User>;
 
   let categoryId: number;
+  let storeId: number;
   let unitId: number;
   let warehouseId: number;
   let customerId: number;
@@ -60,6 +68,7 @@ describe('ReportsService.sales — DAT-02 (COGS tarixiy tannarxdan hisoblanadi)'
 
   beforeAll(async () => {
     dataSource = await createTestDataSource();
+    storeId = await resolveMainStoreId(dataSource);
     orderRepo = dataSource.getRepository(Order);
     orderItemRepo = dataSource.getRepository(OrderItem);
     stockRepo = dataSource.getRepository(Stock);
@@ -72,13 +81,13 @@ describe('ReportsService.sales — DAT-02 (COGS tarixiy tannarxdan hisoblanadi)'
 
     service = new ReportsService(orderRepo, orderItemRepo, stockRepo, categoryRepo, dataSource.getRepository(Payment));
 
-    const category = await categoryRepo.save(categoryRepo.create({ name: `DAT02 hisobot kat ${SUFFIX}`, slug: `dat02-rep-${SUFFIX}` }));
+    const category = await categoryRepo.save(categoryRepo.create({ store_id: storeId, name: `DAT02 hisobot kat ${SUFFIX}`, slug: `dat02-rep-${SUFFIX}` }));
     categoryId = category.id;
     const unit = await unitRepo.save(unitRepo.create({ name: `DAT02 birlik ${SUFFIX}`, short_name: `d${SUFFIX}`.slice(0, 12) }));
     unitId = unit.id;
-    const warehouse = await warehouseRepo.save(warehouseRepo.create({ name: `DAT02 ombor ${SUFFIX}` }));
+    const warehouse = await warehouseRepo.save(warehouseRepo.create({ store_id: storeId, name: `DAT02 ombor ${SUFFIX}` }));
     warehouseId = warehouse.id;
-    const customer = await customerRepo.save(customerRepo.create({ full_name: `DAT02 mijoz ${SUFFIX}`, type: CustomerType.JISMONIY }));
+    const customer = await customerRepo.save(customerRepo.create({ store_id: storeId, full_name: `DAT02 mijoz ${SUFFIX}`, type: CustomerType.JISMONIY }));
     customerId = customer.id;
     const user = await userRepo.save(userRepo.create({
       full_name: `DAT02 xodim ${SUFFIX}`,
@@ -89,7 +98,7 @@ describe('ReportsService.sales — DAT-02 (COGS tarixiy tannarxdan hisoblanadi)'
     userId = user.id;
 
     // Mahsulot DASTLAB 1000 tannarx bilan.
-    const product = await productRepo.save(productRepo.create({
+    const product = await productRepo.save(productRepo.create({ store_id: storeId,
       sku: `DAT02-REP-${SUFFIX}`,
       name: `DAT02 hisobot mahsuloti ${SUFFIX}`,
       category_id: categoryId,
@@ -100,10 +109,10 @@ describe('ReportsService.sales — DAT-02 (COGS tarixiy tannarxdan hisoblanadi)'
       min_stock: 1,
     }));
     productId = product.id;
-    await stockRepo.save(stockRepo.create({ product_id: productId, warehouse_id: warehouseId, quantity: 100 }));
+    await stockRepo.save(stockRepo.create({ store_id: storeId, product_id: productId, warehouse_id: warehouseId, quantity: 100 }));
 
     // 1-sotuv — o'sha paytdagi tannarx (1000) bilan muhrlanadi.
-    const order1 = await orderRepo.save(orderRepo.create({
+    const order1 = await orderRepo.save(orderRepo.create({ store_id: storeId,
       order_number: `D${SHORT_SUFFIX}-1`,
       customer_id: customerId,
       warehouse_id: warehouseId,
@@ -130,7 +139,7 @@ describe('ReportsService.sales — DAT-02 (COGS tarixiy tannarxdan hisoblanadi)'
     await productRepo.update(productId, { purchase_price: ORDER2_COST_SNAPSHOT });
 
     // 2-sotuv — YANGI (o'sgandan keyingi) tannarx (4000) bilan muhrlanadi.
-    const order2 = await orderRepo.save(orderRepo.create({
+    const order2 = await orderRepo.save(orderRepo.create({ store_id: storeId,
       order_number: `D${SHORT_SUFFIX}-2`,
       customer_id: customerId,
       warehouse_id: warehouseId,
@@ -174,7 +183,7 @@ describe('ReportsService.sales — DAT-02 (COGS tarixiy tannarxdan hisoblanadi)'
   }, 60_000);
 
   it("ikki xil tannarxli sotuv uchun jami COGS/tushum/sof foyda to'g'ri (oi.purchase_price, bugungi narx EMAS)", async () => {
-    const report = await service.sales({ warehouseId });
+    const report = await service.sales({ warehouseId }, storeId);
 
     expect(report.total_revenue).toBe(EXPECTED_REVENUE);
     expect(report.net_profit).toBe(EXPECTED_REVENUE - EXPECTED_COST);
@@ -217,6 +226,7 @@ describe('ReportsService.dashboard — SOTUVCHI faqat o\'z sotuvini ko\'radi (qo
   let userRepo: Repository<User>;
 
   let categoryId: number;
+  let storeId: number;
   let unitId: number;
   let warehouseId: number;
   let customerId: number;
@@ -234,6 +244,7 @@ describe('ReportsService.dashboard — SOTUVCHI faqat o\'z sotuvini ko\'radi (qo
 
   beforeAll(async () => {
     dataSource = await createTestDataSource();
+    storeId = await resolveMainStoreId(dataSource);
     orderRepo = dataSource.getRepository(Order);
     orderItemRepo = dataSource.getRepository(OrderItem);
     stockRepo = dataSource.getRepository(Stock);
@@ -246,13 +257,13 @@ describe('ReportsService.dashboard — SOTUVCHI faqat o\'z sotuvini ko\'radi (qo
 
     service = new ReportsService(orderRepo, orderItemRepo, stockRepo, categoryRepo, dataSource.getRepository(Payment));
 
-    const category = await categoryRepo.save(categoryRepo.create({ name: `DASH kat ${SUFFIX2}`, slug: `dash-${SUFFIX2}` }));
+    const category = await categoryRepo.save(categoryRepo.create({ store_id: storeId, name: `DASH kat ${SUFFIX2}`, slug: `dash-${SUFFIX2}` }));
     categoryId = category.id;
     const unit = await unitRepo.save(unitRepo.create({ name: `DASH birlik ${SUFFIX2}`, short_name: `d${SUFFIX2}`.slice(0, 12) }));
     unitId = unit.id;
-    const warehouse = await warehouseRepo.save(warehouseRepo.create({ name: `DASH ombor ${SUFFIX2}` }));
+    const warehouse = await warehouseRepo.save(warehouseRepo.create({ store_id: storeId, name: `DASH ombor ${SUFFIX2}` }));
     warehouseId = warehouse.id;
-    const customer = await customerRepo.save(customerRepo.create({ full_name: `DASH mijoz ${SUFFIX2}`, type: CustomerType.JISMONIY }));
+    const customer = await customerRepo.save(customerRepo.create({ store_id: storeId, full_name: `DASH mijoz ${SUFFIX2}`, type: CustomerType.JISMONIY }));
     customerId = customer.id;
 
     const [admin, sotuvchiA, sotuvchiB] = await userRepo.save([
@@ -264,7 +275,7 @@ describe('ReportsService.dashboard — SOTUVCHI faqat o\'z sotuvini ko\'radi (qo
     sotuvchiAId = sotuvchiA.id;
     sotuvchiBId = sotuvchiB.id;
 
-    const product = await productRepo.save(productRepo.create({
+    const product = await productRepo.save(productRepo.create({ store_id: storeId,
       sku: `DASH-${SUFFIX2}`,
       name: `DASH mahsulot ${SUFFIX2}`,
       category_id: categoryId,
@@ -275,9 +286,9 @@ describe('ReportsService.dashboard — SOTUVCHI faqat o\'z sotuvini ko\'radi (qo
       min_stock: 1,
     }));
     productId = product.id;
-    await stockRepo.save(stockRepo.create({ product_id: productId, warehouse_id: warehouseId, quantity: 10 }));
+    await stockRepo.save(stockRepo.create({ store_id: storeId, product_id: productId, warehouse_id: warehouseId, quantity: 10 }));
 
-    const orderA = await orderRepo.save(orderRepo.create({
+    const orderA = await orderRepo.save(orderRepo.create({ store_id: storeId,
       order_number: `DA${SHORT_SUFFIX2}`,
       customer_id: customerId,
       warehouse_id: warehouseId,
@@ -294,7 +305,7 @@ describe('ReportsService.dashboard — SOTUVCHI faqat o\'z sotuvini ko\'radi (qo
       order_id: orderAId, product_id: productId, quantity: 1, unit_id: unitId, unit_price: AMOUNT_A, total_price: AMOUNT_A, purchase_price: 1000,
     }));
 
-    const orderB = await orderRepo.save(orderRepo.create({
+    const orderB = await orderRepo.save(orderRepo.create({ store_id: storeId,
       order_number: `DB${SHORT_SUFFIX2}`,
       customer_id: customerId,
       warehouse_id: warehouseId,
@@ -327,17 +338,17 @@ describe('ReportsService.dashboard — SOTUVCHI faqat o\'z sotuvini ko\'radi (qo
   }, 60_000);
 
   it("SOTUVCHI A — monthly_sales FAQAT o'z sotuviga (A) teng", async () => {
-    const report = await service.dashboard(UserRole.SOTUVCHI, sotuvchiAId);
+    const report = await service.dashboard(UserRole.SOTUVCHI, sotuvchiAId, storeId);
     expect(report.monthly_sales).toBe(AMOUNT_A);
   });
 
   it("SOTUVCHI B — monthly_sales FAQAT o'z sotuviga (B) teng", async () => {
-    const report = await service.dashboard(UserRole.SOTUVCHI, sotuvchiBId);
+    const report = await service.dashboard(UserRole.SOTUVCHI, sotuvchiBId, storeId);
     expect(report.monthly_sales).toBe(AMOUNT_B);
   });
 
   it("ADMIN — monthly_sales butun do'kon aylanmasi, A+B yig'indisidan kam emas", async () => {
-    const report = await service.dashboard(UserRole.ADMIN, adminUserId);
+    const report = await service.dashboard(UserRole.ADMIN, adminUserId, storeId);
     expect(report.monthly_sales).toBeGreaterThanOrEqual(AMOUNT_A + AMOUNT_B);
   });
 
@@ -347,7 +358,7 @@ describe('ReportsService.dashboard — SOTUVCHI faqat o\'z sotuvini ko\'radi (qo
    * BUTUNLAY olib tashlanishi kerak (UI darajasida yashirish yetarli emas).
    */
   it("OMBORCHI — monthly_sales/monthly_sales_delta/unpaid_amount/unpaid_delta javobda YO'Q", async () => {
-    const report = await service.dashboard(UserRole.OMBORCHI, adminUserId);
+    const report = await service.dashboard(UserRole.OMBORCHI, adminUserId, storeId);
     expect(report).not.toHaveProperty('monthly_sales');
     expect(report).not.toHaveProperty('monthly_sales_delta');
     expect(report).not.toHaveProperty('unpaid_amount');
@@ -360,7 +371,7 @@ describe('ReportsService.dashboard — SOTUVCHI faqat o\'z sotuvini ko\'radi (qo
 
   it('ADMIN/MENEJER/SOTUVCHI — moliyaviy KPI maydonlari bor', async () => {
     for (const role of [UserRole.ADMIN, UserRole.MENEJER, UserRole.SOTUVCHI]) {
-      const report = await service.dashboard(role, adminUserId);
+      const report = await service.dashboard(role, adminUserId, storeId);
       expect(report).toHaveProperty('monthly_sales');
       expect(report).toHaveProperty('unpaid_amount');
     }
@@ -390,6 +401,7 @@ describe("ReportsService.sales — RET-08 (naqd oqimi TOLOV/QAYTARISH)", () => {
 
   const RET08_SUFFIX = `ret08-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   let categoryId: number;
+  let storeId: number;
   let unitId: number;
   let warehouseId: number;
   let customerId: number;
@@ -399,6 +411,7 @@ describe("ReportsService.sales — RET-08 (naqd oqimi TOLOV/QAYTARISH)", () => {
 
   beforeAll(async () => {
     dataSource = await createTestDataSource();
+    storeId = await resolveMainStoreId(dataSource);
     orderRepo = dataSource.getRepository(Order);
     orderItemRepo = dataSource.getRepository(OrderItem);
     paymentRepo = dataSource.getRepository(Payment);
@@ -412,13 +425,13 @@ describe("ReportsService.sales — RET-08 (naqd oqimi TOLOV/QAYTARISH)", () => {
 
     service = new ReportsService(orderRepo, orderItemRepo, stockRepo, categoryRepo, paymentRepo);
 
-    const category = await categoryRepo.save(categoryRepo.create({ name: `RET08 kat ${RET08_SUFFIX}`, slug: `ret08-kat-${RET08_SUFFIX}` }));
+    const category = await categoryRepo.save(categoryRepo.create({ store_id: storeId, name: `RET08 kat ${RET08_SUFFIX}`, slug: `ret08-kat-${RET08_SUFFIX}` }));
     categoryId = category.id;
     const unit = await unitRepo.save(unitRepo.create({ name: `RET08 birlik ${RET08_SUFFIX}`, short_name: `r8${RET08_SUFFIX}`.slice(0, 12) }));
     unitId = unit.id;
-    const warehouse = await warehouseRepo.save(warehouseRepo.create({ name: `RET08 ombor ${RET08_SUFFIX}` }));
+    const warehouse = await warehouseRepo.save(warehouseRepo.create({ store_id: storeId, name: `RET08 ombor ${RET08_SUFFIX}` }));
     warehouseId = warehouse.id;
-    const customer = await customerRepo.save(customerRepo.create({ full_name: `RET08 mijoz ${RET08_SUFFIX}`, type: CustomerType.JISMONIY }));
+    const customer = await customerRepo.save(customerRepo.create({ store_id: storeId, full_name: `RET08 mijoz ${RET08_SUFFIX}`, type: CustomerType.JISMONIY }));
     customerId = customer.id;
     const user = await userRepo.save(userRepo.create({
       full_name: `RET08 xodim ${RET08_SUFFIX}`,
@@ -428,7 +441,7 @@ describe("ReportsService.sales — RET-08 (naqd oqimi TOLOV/QAYTARISH)", () => {
     }));
     userId = user.id;
 
-    const product = await productRepo.save(productRepo.create({
+    const product = await productRepo.save(productRepo.create({ store_id: storeId,
       sku: `RET08-${RET08_SUFFIX}`,
       name: `RET08 mahsulot ${RET08_SUFFIX}`,
       category_id: categoryId,
@@ -439,9 +452,9 @@ describe("ReportsService.sales — RET-08 (naqd oqimi TOLOV/QAYTARISH)", () => {
       min_stock: 0,
     }));
     productId = product.id;
-    await stockRepo.save(stockRepo.create({ product_id: productId, warehouse_id: warehouseId, quantity: 100 }));
+    await stockRepo.save(stockRepo.create({ store_id: storeId, product_id: productId, warehouse_id: warehouseId, quantity: 100 }));
 
-    const order = await orderRepo.save(orderRepo.create({
+    const order = await orderRepo.save(orderRepo.create({ store_id: storeId,
       order_number: `RET08-${RET08_SUFFIX.slice(-10)}`,
       customer_id: customerId,
       warehouse_id: warehouseId,
@@ -486,12 +499,12 @@ describe("ReportsService.sales — RET-08 (naqd oqimi TOLOV/QAYTARISH)", () => {
   it("naqd oqimi TOLOV va QAYTARISH yig'indisini to'g'ri ayiradi (netto 0)", async () => {
     const from = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const to = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-    const report = await service.sales({ from, to, warehouseId });
+    const report = await service.sales({ from, to, warehouseId }, storeId);
     expect(report.net_cash_flow).toBe(0);
   });
 
   it("faqat TOLOV bo'lsa naqd oqimi musbat (QAYTARISH yozilmagan boshqa sotuv bilan)", async () => {
-    const order2 = await orderRepo.save(orderRepo.create({
+    const order2 = await orderRepo.save(orderRepo.create({ store_id: storeId,
       order_number: `RET08B-${RET08_SUFFIX.slice(-9)}`,
       customer_id: customerId,
       warehouse_id: warehouseId,
@@ -512,7 +525,7 @@ describe("ReportsService.sales — RET-08 (naqd oqimi TOLOV/QAYTARISH)", () => {
 
     const from = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const to = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-    const report = await service.sales({ from, to, warehouseId });
+    const report = await service.sales({ from, to, warehouseId }, storeId);
     // Order1: +10_000 -10_000 = 0; Order2: +5_000 => jami 5_000.
     expect(report.net_cash_flow).toBe(5_000);
 

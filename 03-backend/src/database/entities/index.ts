@@ -1,6 +1,8 @@
 /** Barcha entity'lar — TypeORM konfiguratsiyasi va modullar shu yerdan oladi. */
 export * from './enums.js';
 export * from './numeric.transformer.js';
+export * from './store.entity.js';
+export * from './user-store.entity.js';
 export * from './user.entity.js';
 export * from './category.entity.js';
 export * from './unit.entity.js';
@@ -24,6 +26,8 @@ export * from './warehouse-transfer-item.entity.js';
 export * from './fiscal-receipt.entity.js';
 export * from './cash-shift.entity.js';
 
+import { Store } from './store.entity.js';
+import { UserStore } from './user-store.entity.js';
 import { User } from './user.entity.js';
 import { Category } from './category.entity.js';
 import { Unit } from './unit.entity.js';
@@ -64,6 +68,7 @@ import { CashShift } from './cash-shift.entity.js';
  * saqlamaydi.
  */
 export const ALL_ENTITIES = [
+  Store, UserStore,
   User, Category, Unit, Supplier, Warehouse, Product,
   Stock, StockMovement, Customer, Order, OrderItem, Payment,
   AuditLog, UnitConversion, ProductPrice,

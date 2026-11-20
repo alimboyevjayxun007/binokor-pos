@@ -10,35 +10,27 @@ import { canSeePurchasePrice, paginated, type AuthUser, type PaginationDto } fro
 import type { CreateProductDto } from './dto/create-product.dto.js';
 import type { UpdateProductDto } from './dto/update-product.dto.js';
 import type { QueryProductDto } from './dto/query-product.dto.js';
-import { productStockLevel, type StockLevel } from '../../common/index.js';
+import { levelSql, productStockLevel, type StockLevel } from '../../common/index.js';
 import { AuditLogsService } from '../audit-logs/audit-logs.service.js';
 
 /** `sortBy` orqali qabul qilinadigan ustunlar — ixtiyoriy SQL in'ektsiyasining oldini oladi. */
 const SORTABLE_COLUMNS = new Set(['id', 'name', 'sku', 'sale_price', 'purchase_price', 'created_at']);
 
 /**
- * Har bir mahsulot uchun omborlar bo'yicha yig'indi va ENG KICHIK qoldiq.
+ * Har bir mahsulot uchun omborlar bo'yicha yig'indi.
  *
- * `MIN(quantity)` — bu "eng yomon ombor". Daraja funksiyasi qoldiqqa nisbatan
- * monoton (qoldiq qancha kam bo'lsa, daraja shuncha yomon), shuning uchun
- * eng yomon darajani topish uchun eng kichik qoldiqni olish kifoya. Aynan
- * shu tenglik hisoblashni SQL ga ko'chirish imkonini beradi.
+ * UX-2-FIX (🔴 2-band) gacha bu yerda `MIN(quantity) AS worst` ("eng yomon
+ * ombor") ham bor edi va `stock_level` HAR DOIM shundan hisoblanardi — global
+ * ro'yxatda (`warehouseId` filtrisiz) ekranda `total_stock` ("997 dona")
+ * ko'rsatilsa-da, daraja `worst`dan kelib, "997 dona" yonida qizil "Kritik"
+ * chiqib qolardi. Endi `stock_level` quyi (`levelSqlFor`) orqali — global
+ * ko'rinishda `sa.total`, `warehouseId` berilganda esa o'sha ombordagi aniq
+ * qoldiq asosida hisoblanadi, shuning uchun bu yerda `worst` kerak emas.
  */
 const STOCK_AGG_SQL = `
-  SELECT product_id, SUM(quantity) AS total, MIN(quantity) AS worst
+  SELECT product_id, SUM(quantity) AS total
   FROM stock GROUP BY product_id
 `;
-
-/**
- * Qoldiq darajasi — `common/stock-level.util.ts` dagi qoidaning SQL varianti.
- * Ikkala joyda bir xil bo'lishi `stock-level.util.spec.ts` da tekshiriladi.
- */
-const LEVEL_SQL = `CASE
-  WHEN p.min_stock <= 0 THEN 'YETARLI'
-  WHEN COALESCE(sa.worst, 0) <= p.min_stock THEN 'KRITIK'
-  WHEN COALESCE(sa.worst, 0) <= p.min_stock * 1.25 THEN 'KAM'
-  ELSE 'YETARLI'
-END`;
 
 const TOTAL_SQL = 'COALESCE(sa.total, 0)';
 
@@ -136,22 +128,29 @@ export class ProductsService {
     private readonly config: ConfigService,
   ) {}
 
-  async findAll(dto: QueryProductDto, role: UserRole) {
-    const qb = await this.buildBaseQuery(dto, role);
+  async findAll(dto: QueryProductDto, currentUser: AuthUser) {
+    const qb = await this.buildBaseQuery(dto, currentUser);
 
     if (dto.stockLevel) {
-      qb.andWhere(`${LEVEL_SQL} = :stockLevel`, { stockLevel: dto.stockLevel });
+      qb.andWhere(`${this.levelSqlFor(dto.warehouseId)} = :stockLevel`, { stockLevel: dto.stockLevel });
     }
 
     // `getCount()` limit/offset ni e'tiborsiz qoldiradi — jami son to'g'ri chiqadi
     const total = await qb.getCount();
     qb.offset(dto.skip).limit(dto.limit ?? 20);
 
-    return paginated(await this.fetchRows(qb, role, dto.warehouseId !== undefined), total, dto);
+    return paginated(await this.fetchRows(qb, currentUser.role, dto.warehouseId !== undefined), total, dto);
   }
 
-  /** Kritik qoldiqdagi mahsulotlar — eng kritiklari (eng katta kamomad) birinchi. */
-  async findLowStock(dto: PaginationDto, role: UserRole) {
+  /**
+   * Kritik qoldiqdagi mahsulotlar — eng kritiklari (eng katta kamomad)
+   * birinchi. Bu ro'yxat HAR DOIM global (omborsiz) — `ProductsPage.tsx`
+   * sarlavhasidagi "N tasi kritik qoldiqda" shu yerdan keladi, shuning
+   * uchun daraja ham `GET /products` global ko'rinishi bilan BIR XIL
+   * (`sa.total`) asosda hisoblanadi — UX-2-FIX (🔴 2-band).
+   */
+  async findLowStock(dto: PaginationDto, currentUser: AuthUser) {
+    const levelExpr = this.levelSqlFor(undefined);
     const qb = this.productRepo
       .createQueryBuilder('p')
       .leftJoinAndSelect('p.category', 'category')
@@ -160,24 +159,26 @@ export class ProductsService {
       .leftJoinAndSelect('p.supplier', 'supplier')
       .leftJoin(`(${STOCK_AGG_SQL})`, 'sa', 'sa.product_id = p.id')
       .addSelect(TOTAL_SQL, 'total_stock')
-      .addSelect(LEVEL_SQL, 'stock_level')
-      .where('p.is_active = true')
-      .andWhere(`${LEVEL_SQL} = 'KRITIK'`)
+      .addSelect(levelExpr, 'stock_level')
+      .where('p.store_id = :storeId', { storeId: currentUser.storeId })
+      .andWhere('p.is_active = true')
+      .andWhere(`${levelExpr} = 'KRITIK'`)
       // Kamomad (minimal − mavjud) qancha katta bo'lsa, shuncha yuqorida
       .orderBy(`p.min_stock - ${TOTAL_SQL}`, 'DESC');
 
     const total = await qb.getCount();
     qb.offset(dto.skip).limit(dto.limit ?? 20);
 
-    return paginated(await this.fetchRows(qb, role), total, dto);
+    return paginated(await this.fetchRows(qb, currentUser.role), total, dto);
   }
 
-  async findOne(id: number, role: UserRole): Promise<ProductListItem & { stock: StockBreakdownItem[] }> {
+  async findOne(id: number, currentUser: AuthUser): Promise<ProductListItem & { stock: StockBreakdownItem[] }> {
     const product = await this.productRepo.findOne({
-      where: { id },
+      where: { id, store_id: currentUser.storeId ?? -1 },
       relations: { category: true, unit: true, supplier: true, base_unit: true },
     });
     if (!product) throw new NotFoundException('Mahsulot topilmadi');
+    const role = currentUser.role;
 
     const [stockRows, conversions, prices] = await Promise.all([
       this.stockRepo.find({ where: { product_id: id }, relations: { warehouse: true } }),
@@ -216,9 +217,10 @@ export class ProductsService {
    */
   async findByBarcode(
     barcode: string,
-    role: UserRole,
+    currentUser: AuthUser,
     warehouseId?: number,
   ): Promise<ProductListItem> {
+    const role = currentUser.role;
     const qb = this.productRepo
       .createQueryBuilder('p')
       .leftJoinAndSelect('p.category', 'category')
@@ -227,13 +229,14 @@ export class ProductsService {
       .leftJoinAndSelect('p.supplier', 'supplier')
       .leftJoin(`(${STOCK_AGG_SQL})`, 'sa', 'sa.product_id = p.id')
       .addSelect(TOTAL_SQL, 'total_stock')
-      .addSelect(LEVEL_SQL, 'stock_level')
-      .where('p.barcode = :barcode', { barcode });
+      .where('p.store_id = :storeId', { storeId: currentUser.storeId })
+      .andWhere('p.barcode = :barcode', { barcode });
 
     if (warehouseId !== undefined) {
       qb.leftJoin('p.stock', 'ws', 'ws.warehouse_id = :warehouseId', { warehouseId })
         .addSelect('COALESCE(ws.quantity, 0)', 'warehouse_stock');
     }
+    qb.addSelect(this.levelSqlFor(warehouseId), 'stock_level');
 
     const rows = await this.fetchRows(qb, role, warehouseId !== undefined);
     // ACCEPTANCE.md POS-01 — aniq xabar, generik "topilmadi" emas.
@@ -241,26 +244,27 @@ export class ProductsService {
     return rows[0]!;
   }
 
-  async create(dto: CreateProductDto): Promise<ProductListItem & { stock: StockBreakdownItem[] }> {
-    const existing = await this.productRepo.findOne({ where: { sku: dto.sku } });
+  async create(dto: CreateProductDto, currentUser: AuthUser): Promise<ProductListItem & { stock: StockBreakdownItem[] }> {
+    const storeId = currentUser.storeId!;
+    const existing = await this.productRepo.findOne({ where: { sku: dto.sku, store_id: storeId } });
     if (existing) throw new ConflictException(`Bu SKU allaqachon mavjud: ${dto.sku}`);
 
     // POS-01 — "yumshoq" oldindan tekshiruv (aniq xabar); DB qisman UNIQUE
     // indeksi (`21-barcode.sql`) parallel so'rovlar uchun yakuniy himoya
     // (poyga holatida `http-exception.filter.ts` 23505ni 409ga aylantiradi).
     if (dto.barcode) {
-      const existingBarcode = await this.productRepo.findOne({ where: { barcode: dto.barcode } });
+      const existingBarcode = await this.productRepo.findOne({ where: { barcode: dto.barcode, store_id: storeId } });
       if (existingBarcode) throw new ConflictException(`Bu shtrix-kod allaqachon mavjud: ${dto.barcode}`);
     }
 
-    const category = await this.categoryRepo.findOne({ where: { id: dto.category_id } });
+    const category = await this.categoryRepo.findOne({ where: { id: dto.category_id, store_id: storeId } });
     if (!category) throw new NotFoundException('Kategoriya topilmadi');
 
     const unit = await this.unitRepo.findOne({ where: { id: dto.unit_id } });
     if (!unit) throw new NotFoundException("O'lchov birligi topilmadi");
 
     if (dto.supplier_id !== undefined) {
-      const supplier = await this.supplierRepo.findOne({ where: { id: dto.supplier_id } });
+      const supplier = await this.supplierRepo.findOne({ where: { id: dto.supplier_id, store_id: storeId } });
       if (!supplier) throw new NotFoundException('Yetkazib beruvchi topilmadi');
     }
 
@@ -274,6 +278,7 @@ export class ProductsService {
 
     const productId = await this.dataSource.transaction(async (manager) => {
       const product = manager.create(Product, {
+        store_id: storeId,
         sku: dto.sku,
         name: dto.name,
         category_id: dto.category_id,
@@ -299,10 +304,11 @@ export class ProductsService {
       // Yangi mahsulot BARCHA omborlarda 0 qoldiqli qator bilan boshlanadi
       // (brief D) — shu bilan `GET /products/:id` va stock hisobotlari
       // doim barcha omborlarni ko'rsatadi, qo'shimcha NULL tekshirishsiz.
-      const warehouses = await manager.find(Warehouse);
+      // MT-01/MT-03 — FAQAT shu DO'KONNING omborlari.
+      const warehouses = await manager.find(Warehouse, { where: { store_id: storeId } });
       if (warehouses.length > 0) {
         const stockRows = warehouses.map((warehouse) =>
-          manager.create(Stock, { product_id: saved.id, warehouse_id: warehouse.id, quantity: 0 }),
+          manager.create(Stock, { store_id: storeId, product_id: saved.id, warehouse_id: warehouse.id, quantity: 0 }),
         );
         await manager.save(stockRows);
       }
@@ -333,21 +339,22 @@ export class ProductsService {
     });
 
     // ADMIN/MENEJER-only endpoint — narx hech qachon niqoblanmaydi.
-    return this.findOne(productId, UserRole.ADMIN);
+    return this.findOne(productId, currentUser);
   }
 
-  async update(id: number, dto: UpdateProductDto): Promise<ProductListItem & { stock: StockBreakdownItem[] }> {
-    const product = await this.productRepo.findOne({ where: { id } });
+  async update(id: number, dto: UpdateProductDto, currentUser: AuthUser): Promise<ProductListItem & { stock: StockBreakdownItem[] }> {
+    const storeId = currentUser.storeId ?? -1;
+    const product = await this.productRepo.findOne({ where: { id, store_id: storeId } });
     if (!product) throw new NotFoundException('Mahsulot topilmadi');
 
     if (dto.sku !== undefined && dto.sku !== product.sku) {
-      const existing = await this.productRepo.findOne({ where: { sku: dto.sku } });
+      const existing = await this.productRepo.findOne({ where: { sku: dto.sku, store_id: storeId } });
       if (existing) throw new ConflictException(`Bu SKU allaqachon mavjud: ${dto.sku}`);
       product.sku = dto.sku;
     }
 
     if (dto.category_id !== undefined) {
-      const category = await this.categoryRepo.findOne({ where: { id: dto.category_id } });
+      const category = await this.categoryRepo.findOne({ where: { id: dto.category_id, store_id: storeId } });
       if (!category) throw new NotFoundException('Kategoriya topilmadi');
       product.category_id = dto.category_id;
     }
@@ -359,7 +366,7 @@ export class ProductsService {
     }
 
     if (dto.supplier_id !== undefined) {
-      const supplier = await this.supplierRepo.findOne({ where: { id: dto.supplier_id } });
+      const supplier = await this.supplierRepo.findOne({ where: { id: dto.supplier_id, store_id: storeId } });
       if (!supplier) throw new NotFoundException('Yetkazib beruvchi topilmadi');
       product.supplier_id = dto.supplier_id;
     }
@@ -377,7 +384,7 @@ export class ProductsService {
     // boshqa mahsulotda bo'lsa aniq 409 (sxemadagi UNIQUE indeksdan oldin).
     if (dto.barcode !== undefined && dto.barcode !== product.barcode) {
       if (dto.barcode) {
-        const existingBarcode = await this.productRepo.findOne({ where: { barcode: dto.barcode } });
+        const existingBarcode = await this.productRepo.findOne({ where: { barcode: dto.barcode, store_id: storeId } });
         if (existingBarcode && existingBarcode.id !== id) {
           throw new ConflictException(`Bu shtrix-kod allaqachon mavjud: ${dto.barcode}`);
         }
@@ -432,11 +439,11 @@ export class ProductsService {
     });
 
     // ADMIN/MENEJER-only endpoint — narx hech qachon niqoblanmaydi.
-    return this.findOne(id, UserRole.ADMIN);
+    return this.findOne(id, currentUser);
   }
 
-  async remove(id: number): Promise<{ success: true; message: string }> {
-    const product = await this.productRepo.findOne({ where: { id } });
+  async remove(id: number, currentUser: AuthUser): Promise<{ success: true; message: string }> {
+    const product = await this.productRepo.findOne({ where: { id, store_id: currentUser.storeId ?? -1 } });
     if (!product) throw new NotFoundException('Mahsulot topilmadi');
 
     const orderItemCount = await this.orderItemRepo.count({ where: { product_id: id } });
@@ -458,9 +465,23 @@ export class ProductsService {
     return { success: true, message: "Mahsulot o'chirildi" };
   }
 
-  private async buildBaseQuery(dto: QueryProductDto, role: UserRole) {
+  /**
+   * UX-2-FIX (🔴 2-band) — `stock_level` ustuni uchun SQL ifoda.
+   * `warehouseId` berilmaganda (global ro'yxat/dashboard) — `sa.total`
+   * (ekranda ko'rsatiladigan UMUMIY qoldiq bilan BIR XIL asos); berilganda —
+   * aynan shu ombordagi qoldiq (`ws.quantity`, "eng yomon ombor" EMAS).
+   * `common/stock-level.util.ts`dagi `levelSql()`ga qarang — nega bitta
+   * "worst" qoidasi yetarli emasligi shu yerda izohlangan.
+   */
+  private levelSqlFor(warehouseId?: number): string {
+    return levelSql(warehouseId !== undefined ? 'ws.quantity' : 'sa.total');
+  }
+
+  private async buildBaseQuery(dto: QueryProductDto, currentUser: AuthUser) {
+    const role = currentUser.role;
     const qb = this.productRepo
       .createQueryBuilder('p')
+      .where('p.store_id = :storeId', { storeId: currentUser.storeId })
       .leftJoinAndSelect('p.category', 'category')
       .leftJoinAndSelect('p.unit', 'unit')
       // RET-01 — `base_unit_id` (yozishda yangi mahsulotga `unit_id`dan
@@ -471,11 +492,10 @@ export class ProductsService {
       // boshqa birlikdan).
       .leftJoinAndSelect('p.base_unit', 'base_unit')
       .leftJoinAndSelect('p.supplier', 'supplier')
-      // Qoldiq yig'indisi va eng yomon ombor — SQL da hisoblanadi, shuning
-      // uchun filtrlash ham, sahifalash ham bazada bajariladi
+      // Qoldiq yig'indisi — SQL da hisoblanadi, shuning uchun filtrlash ham,
+      // sahifalash ham bazada bajariladi.
       .leftJoin(`(${STOCK_AGG_SQL})`, 'sa', 'sa.product_id = p.id')
-      .addSelect(TOTAL_SQL, 'total_stock')
-      .addSelect(LEVEL_SQL, 'stock_level');
+      .addSelect(TOTAL_SQL, 'total_stock');
 
     // DAT-04 — `warehouseId` berilsa, SHU OMBORDAGI qoldiq (`ws.quantity`)
     // qo'shimcha ustun sifatida qo'shiladi (`LEFT JOIN stock`, qator yo'q
@@ -486,9 +506,13 @@ export class ProductsService {
       qb.leftJoin('p.stock', 'ws', 'ws.warehouse_id = :warehouseId', { warehouseId: dto.warehouseId })
         .addSelect('COALESCE(ws.quantity, 0)', 'warehouse_stock');
     }
+    // UX-2-FIX (🔴 2-band) — `stock_level` displeyda ko'rsatiladigan
+    // raqam BILAN BIR XIL asosdan hisoblanadi: `warehouseId` bo'lmasa
+    // umumiy qoldiq (`sa.total`), bo'lsa — aynan shu ombor (`ws.quantity`).
+    qb.addSelect(this.levelSqlFor(dto.warehouseId), 'stock_level');
 
     if (dto.categoryId !== undefined) {
-      const categoryIds = await this.collectCategoryIds(dto.categoryId);
+      const categoryIds = await this.collectCategoryIds(dto.categoryId, currentUser.storeId);
       qb.andWhere('p.category_id IN (:...categoryIds)', { categoryIds });
     }
     if (dto.supplierId !== undefined) qb.andWhere('p.supplier_id = :supplierId', { supplierId: dto.supplierId });
@@ -538,11 +562,11 @@ export class ProductsService {
     }
   }
 
-  private async collectCategoryIds(rootId: number): Promise<number[]> {
+  private async collectCategoryIds(rootId: number, storeId: number | null): Promise<number[]> {
     const ids = [rootId];
     let frontier = [rootId];
     while (frontier.length > 0) {
-      const children = await this.categoryRepo.find({ where: { parent_id: In(frontier) } });
+      const children = await this.categoryRepo.find({ where: { parent_id: In(frontier), store_id: storeId ?? -1 } });
       const childIds = children.map((child) => child.id).filter((childId) => !ids.includes(childId));
       if (childIds.length === 0) break;
       ids.push(...childIds);
@@ -703,6 +727,7 @@ export class ProductsService {
       .createQueryBuilder('p')
       .setLock('pessimistic_write')
       .where('p.id = :id', { id: productId })
+      .andWhere('p.store_id = :storeId', { storeId: actor.storeId ?? -1 })
       .getOne();
     if (!product) return; // chaqiruvchi allaqachon mavjudligini tekshirgan
 

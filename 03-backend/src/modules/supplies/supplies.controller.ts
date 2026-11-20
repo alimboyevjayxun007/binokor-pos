@@ -20,15 +20,15 @@ export class SuppliesController {
 
   @Get()
   @ApiOperation({ summary: 'Fakturalar ro\'yxati' })
-  findAll(@Query() query: QuerySupplyDto) {
-    return this.supplies.findAll(query);
+  findAll(@Query() query: QuerySupplyDto, @CurrentUser() user: AuthUser) {
+    return this.supplies.findAll(query, user);
   }
 
   @Get(':id')
   @ApiOperation({ summary: 'Bitta faktura (qatorlari bilan)' })
   @ApiResponse({ status: 404, description: 'Faktura topilmadi' })
-  findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.supplies.findOne(id);
+  findOne(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
+    return this.supplies.findOne(id, user);
   }
 
   @Post()

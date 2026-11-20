@@ -77,8 +77,12 @@ describe('audit:prune — saqlash muddati tozalash skripti (e2e)', () => {
     expect(await repo.findOne({ where: { id: oldRowId } })).not.toBeNull();
     expect(await repo.findOne({ where: { id: newRowId } })).not.toBeNull();
 
-    const deleted = await pruneAuditLogs(dataSource, RETENTION_DAYS);
+    const { deleted, storeCount, totalChecked } = await pruneAuditLogs(dataSource, RETENTION_DAYS);
     expect(deleted).toBeGreaterThanOrEqual(1);
+    // MT-10 — natija endi do'konlar/tekshirilgan yozuvlar sonini HAM beradi
+    // (RLS/kontekst unutilib "0 ta" deb jim noto'g'ri ishlab ketmasligi uchun).
+    expect(storeCount).toBeGreaterThanOrEqual(1);
+    expect(totalChecked).toBeGreaterThanOrEqual(2);
 
     expect(await repo.findOne({ where: { id: oldRowId } })).toBeNull();
     const stillThere = await repo.findOne({ where: { id: newRowId } });
