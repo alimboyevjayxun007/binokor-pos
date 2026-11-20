@@ -1447,3 +1447,44 @@ oshsa — aniq reja bilan hisobot berib, alohida **MT-RLS** agentiga topshirilad
   PRM/SA bosqichida hal qilinadi.
 - Muhim ishlatish tartibi: `01-schema.sql` — **yagona konsolidatsiyalangan** fayl;
   raqamlangan `04..26` ni undan **keyin** qayta qo'llash xato beradi.
+
+---
+
+## GitHub ga push qilindi va ish to'xtatildi (2026-11-20)
+
+Remote: `https://github.com/alimboyevjayxun007/binokor-pos.git` (`origin/main`).
+**Jami 21 commit** push qilindi, ishchi daraxt **toza** (0 fayl), `main` remote bilan sinxron.
+
+Oxirgi uch commit shu sessiyada qo'shildi:
+- `061cdfb` — **Binokor POS System logotipi**: to'liq logo (kirish/ro'yxatdan o'tish),
+  kvadrat belgi (sidebar + favicon), `index.html` sarlavhasi. Termal chekka ataylab
+  qo'yilmadi (58/80mm bir rangli printerda gradientli SVG bosilmaydi; chekda allaqachon
+  do'konning rasmiy nomi va STIR/INN bor).
+- `c308fde` — **2-bosqich (WIP)**: ko'p-do'konlilik backbone (MT-01..10 + AUD-01).
+  Commit xabarida **RLS ochiq bandi halol yozilgan**.
+
+### Push paytidagi o'lchov (hammasi yashil)
+backend `tsc` 0, unit **177/177**, e2e **336/336**; frontend `tsc` 0, **199/199**,
+build ✅; `binokor_db` **48/18/109/93 o'zgarmagan**.
+
+### 🔴 Ish to'xtatilgan paytdagi ASOSIY ochiq band — RLS amalda faol emas
+Ilova `postgres` (SUPERUSER, `rolbypassrls=t`) roli bilan ulanadi va bunday rol
+`FORCE ROW LEVEL SECURITY` ni ham chetlab o'tadi → 14 jadvalda policy yozilgan, lekin
+**qo'llanmaydi**. Hozirgi haqiqiy izolyatsiya — servis darajasidagi `WHERE store_id`
+filtri (43 izolyatsiya testi aynan shuni tasdiqlaydi), lekin `ACCEPTANCE-2.md` A.3
+**qatlamli** himoyani talab qiladi.
+
+Nachalnik ko'rigi shu bo'shliqni yopish ustida ishlagan (`27-rls-enforcement-role.sql`,
+`tenancy.interceptor.ts`, `src/common/tenancy/` — hammasi commit qilingan), lekin
+**haftalik limit (21-noyabr, 12:00) sababli yakunlanmadi**.
+
+### Ishni davom ettirish uchun navbat
+1. **MT-RLS**: ilova uchun BYPASSRLS bo'lmagan alohida DB roli + ishonchli
+   `SET LOCAL app.current_store_id` mexanizmi + test (rol `bypassrls` emasligi va
+   kontekstsiz holatda **0 qator**). `typeorm-transactional` qaytarilmasin — u
+   `cash-shifts.close()` da eski o'qish nuqsoniga olib kelgan.
+2. Toza o'rnatish sinovi **yakuniy 336** bilan; `assignDelivery()` uchun e2e test;
+   `POST /orders` HTTP kod izchilligi (400 vs 404).
+3. **2-bosqich davomi**: PRM (ruxsatlar, tayyor 49 kodli katalog —
+   `PRM-RUXSATLAR.md`), SA (superadmin backend + panel, tayyor 6 sahifali spetsifikatsiya
+   — `SA-PANEL-SPEC.md`), AUD-02..05, SA-06 (ko'p-do'konli login tanlash).
