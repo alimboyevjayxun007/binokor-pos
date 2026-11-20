@@ -130,12 +130,19 @@ input, select, textarea {
   width: 32px;
   height: 32px;
   border-radius: var(--r-md);
-  background: var(--primary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--neutral-0);
+  background: var(--neutral-0);
+  padding: 2px;
+  object-fit: contain;
+  display: block;
   flex-shrink: 0;
+}
+
+/* Kirish / ro'yxatdan o'tish sahifalaridagi to'liq logotip */
+.auth-logo {
+  display: block;
+  width: auto;
+  height: 72px;
+  margin: 0 auto var(--sp-4);
 }
 
 .sidebar__logo-text {

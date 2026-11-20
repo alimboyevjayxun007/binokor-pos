@@ -122,6 +122,7 @@ export default function RegisterPage() {
   return (
     <div className="auth-card">
       <div className="auth-card__head">
+        <img className="auth-logo" src="/binokor-logo.svg" alt="Binokor POS System" />
         <h1 className="t-h1">Ro'yxatdan o'tish</h1>
         <p className="page-subtitle">Yangi hisob yarating va tizimdan foydalanishni boshlang</p>
       </div>

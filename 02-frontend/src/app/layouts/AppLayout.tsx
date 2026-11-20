@@ -164,9 +164,14 @@ export function AppLayout() {
 
       <aside className={cn('sidebar', menuOpen && 'sidebar--open')}>
         <div className="sidebar__logo">
-          <div className="sidebar__logo-mark" aria-hidden>
-            <Building2 size={18} />
-          </div>
+          <img
+            className="sidebar__logo-mark"
+            src="/binokor-mark.svg"
+            alt=""
+            width={28}
+            height={28}
+            aria-hidden
+          />
           <span className="sidebar__logo-text">BINOKOR</span>
         </div>
 

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" viewBox="0 0 1200 900" role="img" aria-labelledby="title desc">
+  <title id="title">Binokor POS System logo</title>
+  <desc id="desc">A modern shopping cart combined with a house roof, in deep teal and muted gold, above the Binokor POS System wordmark.</desc>
+  <defs>
+    <linearGradient id="teal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0F766E"/>
+      <stop offset="1" stop-color="#134E4A"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#E8B65A"/>
+      <stop offset="1" stop-color="#C58A2B"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Symbol -->
+  <g transform="translate(0,-4)" stroke-linecap="round" stroke-linejoin="round">
+    <!-- House roof -->
+    <path d="M430 245 L600 105 L770 245" fill="none" stroke="url(#gold)" stroke-width="30"/>
+    <path d="M485 228 L485 190 L600 96 L715 190 L715 228" fill="none" stroke="url(#gold)" stroke-width="12" opacity=".0"/>
+    <!-- Chimney -->
+    <path d="M690 170 V118 H730 V203" fill="none" stroke="#134E4A" stroke-width="18"/>
+    <!-- Cart handle and basket -->
+    <path d="M405 255 H455 L490 455 Q495 480 523 480 H720" fill="none" stroke="url(#teal)" stroke-width="25"/>
+    <path d="M485 285 H790 L752 420 H510 Z" fill="none" stroke="url(#teal)" stroke-width="25"/>
+    <!-- Cart basket grid -->
+    <path d="M570 292 L590 410 M655 292 L660 410 M740 292 L725 410 M500 350 H772" fill="none" stroke="#0F766E" stroke-width="13" opacity=".9"/>
+    <!-- Wheels -->
+    <circle cx="550" cy="525" r="28" fill="#FFFFFF" stroke="#134E4A" stroke-width="18"/>
+    <circle cx="705" cy="525" r="28" fill="#FFFFFF" stroke="#134E4A" stroke-width="18"/>
+    <!-- Small window -->
+    <rect x="575" y="170" width="50" height="50" rx="7" fill="url(#gold)"/>
+    <path d="M600 174 V216 M579 195 H621" stroke="#FFFFFF" stroke-width="7"/>
+  </g>
+
+  <!-- Wordmark -->
+  <text x="600" y="690" text-anchor="middle"
+        font-family="Inter, Montserrat, Arial, sans-serif"
+        font-size="112" font-weight="800" letter-spacing="-4"
+        fill="#173B3A">Binokor</text>
+  <path d="M330 745 H470 M730 745 H870" stroke="#D5A348" stroke-width="9" stroke-linecap="round"/>
+  <text x="600" y="765" text-anchor="middle"
+        font-family="Inter, Montserrat, Arial, sans-serif"
+        font-size="48" font-weight="700" letter-spacing="5"
+        fill="#0F766E">POS SYSTEM</text>
+</svg>

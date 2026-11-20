@@ -78,6 +78,7 @@ export default function LoginPage() {
     <>
       <div className="auth-card">
         <div className="auth-card__head">
+          <img className="auth-logo" src="/binokor-logo.svg" alt="Binokor POS System" />
           <h1 className="t-h1">Tizimga kirish</h1>
           <p className="page-subtitle">Hisobingizga kirib, ishni davom ettiring</p>
         </div>
