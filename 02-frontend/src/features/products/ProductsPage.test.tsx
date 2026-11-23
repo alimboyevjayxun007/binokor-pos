@@ -8,12 +8,16 @@
  * yordamchisi HAQIQIY ishlatiladi, mock qilinmaydi (SEC-05 "render
  * vaqtida useAuth'dan o'qiladi" talabini aynan shu tarzda tekshiramiz).
  */
-import { render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildCsv } from '@/shared/lib/csv';
 import type { Product, UserRole } from '@/shared/types/domain';
+
+/** `getList(url, params)` ikkinchi argumentidan testga kerak bo'ladigan qismi. */
+type MockListParams = { page?: number; limit?: number };
 
 const SAMPLE_PRODUCT: Product = {
   id: 1,
@@ -38,8 +42,14 @@ const SAMPLE_PRODUCT: Product = {
 // sababli bu mockni real `getListMock`gacha ishlatish uchun `vi.hoisted`
 // shart (`vi.mock` faylning boshiga ko'tariladi, oddiy `const` esa TDZ
 // xatosiga olib keladi).
-const { getListMock } = vi.hoisted(() => ({
-  getListMock: vi.fn(async (url: string) => {
+const { getListMock } = vi.hoisted(() => {
+  /** Mock javobining shakli — testlar uni `mockImplementation` bilan almashtiradi. */
+  type MockListResponse = {
+    data: unknown[];
+    meta: { page: number; limit: number; total: number; totalPages: number };
+  };
+  return {
+  getListMock: vi.fn(async (url: string, _params?: MockListParams): Promise<MockListResponse> => {
     if (url === '/products') {
       return {
         data: [{
@@ -52,7 +62,8 @@ const { getListMock } = vi.hoisted(() => ({
     }
     return { data: [], meta: { page: 1, limit: 100, total: 0, totalPages: 1 } };
   }),
-}));
+  };
+});
 
 vi.mock('@/shared/lib/api', () => ({
   getList: getListMock,
@@ -75,15 +86,22 @@ function setRole(role: UserRole) {
   });
 }
 
-function renderPage() {
+/** Joriy URL query qismini DOM ga chiqaradi — URL holatini tekshirish uchun. */
+function LocationProbe() {
+  return <span data-testid="location-search">{useLocation().search}</span>;
+}
+
+function renderPage(initialEntry = '/products') {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[initialEntry]}>
         <ProductsPage />
+        <LocationProbe />
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return queryClient;
 }
 
 beforeEach(() => {
@@ -129,5 +147,86 @@ describe('ProductsPage — CSV eksporti ustunlari (SEC-02/SEC-05)', () => {
   it("OMBORCHI/SOTUVCHI uchun 'Kelish narxi' ustuni YO'Q", () => {
     const csv = buildCsv([SAMPLE_PRODUCT], buildProductCsv(false));
     expect(csv).not.toContain('Kelish narxi');
+  });
+});
+
+/**
+ * NUQSON (sahifalash) — oxirgi sahifadagi mahsulotlar o'chirilgach (yoki
+ * boshqa xodim o'chirgach) `totalPages` kamayadi, `page` esa eskisicha
+ * qolardi: server bo'sh ro'yxat qaytarib, jadval "Mahsulot topilmadi"
+ * holatiga tushardi va sahifalash "5 tadan 21-5 ko'rsatilmoqda" degan
+ * mantiqsiz matnni chiqarardi.
+ */
+describe('ProductsPage — sahifalash chegarasi', () => {
+  /** Serverni taqlid qiladi: `total` o'zgarsa, sahifalar soni ham o'zgaradi. */
+  function mockServer(getTotal: () => number) {
+    getListMock.mockImplementation(async (url: string, params?: MockListParams) => {
+      if (url !== '/products') return { data: [], meta: { page: 1, limit: 100, total: 0, totalPages: 1 } };
+      const total = getTotal();
+      const page = Number(params?.page ?? 1);
+      const limit = Number(params?.limit ?? 10);
+      const all = Array.from({ length: total }, (_, i) => ({
+        ...SAMPLE_PRODUCT, id: i + 1, sku: `SKU-${i + 1}`, name: `Mahsulot ${i + 1}`,
+      }));
+      return {
+        data: all.slice((page - 1) * limit, page * limit),
+        meta: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+      };
+    });
+  }
+
+  it("sahifa raqami URL dan o'qiladi (ortga qaytganda holat tiklanadi)", async () => {
+    mockServer(() => 25);
+    setRole('ADMIN');
+    renderPage('/products?page=3');
+
+    // Tuzatishgacha: `page` `useState(1)` da edi — URL dagi `?page=3` e'tiborsiz
+    // qolib, ro'yxat doim 1-sahifadan ochilardi.
+    expect(await screen.findByText('Mahsulot 21')).toBeInTheDocument();
+    expect(screen.getByText(/25 tadan 21–25 ko'rsatilmoqda/)).toBeInTheDocument();
+  });
+
+  it('sahifa almashganda URL yangilanadi, filtr esa sahifani 1 ga qaytaradi', async () => {
+    mockServer(() => 25);
+    setRole('ADMIN');
+    renderPage();
+
+    expect(await screen.findByText('Mahsulot 1')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: '2' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('location-search')).toHaveTextContent('page=2');
+    });
+
+    // Filtr o'zgarsa — `page` URL dan olib tashlanadi (1-sahifa)
+    await userEvent.type(screen.getByLabelText(/qidirish/i), 'sement');
+    await waitFor(() => {
+      expect(screen.getByTestId('location-search')).toHaveTextContent('search=sement');
+    });
+    expect(screen.getByTestId('location-search')).not.toHaveTextContent('page=2');
+  });
+
+  it("ro'yxat qisqarsa, mavjud oxirgi sahifaga qaytariladi (bo'sh jadval qolmaydi)", async () => {
+    let total = 25; // 3 sahifa
+    mockServer(() => total);
+    setRole('ADMIN');
+    const queryClient = renderPage();
+
+    expect(await screen.findByText('Mahsulot 1')).toBeInTheDocument();
+
+    // 3-sahifaga o'tamiz
+    await userEvent.click(screen.getByRole('button', { name: '3' }));
+    expect(await screen.findByText('Mahsulot 21')).toBeInTheDocument();
+
+    // Serverda mahsulotlar 5 taga tushdi → endi bitta sahifa qoldi
+    total = 5;
+    await queryClient.invalidateQueries({ queryKey: ['products'] });
+
+    // Tuzatishgacha: jadval bo'sh + "Mahsulot topilmadi" ko'rinardi
+    expect(await screen.findByText('Mahsulot 1')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByText('Mahsulot topilmadi')).not.toBeInTheDocument();
+    });
+    expect(screen.getByText(/5 tadan 1–5 ko'rsatilmoqda/)).toBeInTheDocument();
   });
 });

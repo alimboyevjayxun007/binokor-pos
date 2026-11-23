@@ -16,8 +16,25 @@ export function TableWrap({ className, children }: { className?: string; childre
   return <div className={cn('table-wrap', className)}>{children}</div>;
 }
 
+/**
+ * Jadval HAR DOIM gorizontal skroll konteyneri ichida render qilinadi.
+ *
+ * NUQSON: ilgari skroll faqat `@media (max-width: 768px)` da `.table-wrap`ga
+ * berilardi, kengroq ekranlarda esa `.table-wrap { overflow: hidden }` ishlardi.
+ * Natijada 1024px li noutbukda mahsulotlar jadvali (~1060px) konteynerdan
+ * chiqib, "Amallar" ustuni (Tahrirlash/O'chirish) KESILIB qolardi va skroll
+ * bo'lmagani uchun unga umuman yetib bo'lmasdi.
+ *
+ * Skroll `.table-wrap`ga emas, aynan jadvalni o'rab turgan konteynerga
+ * beriladi — shunda filtr paneli va sahifalash tugmalari o'z joyida qoladi,
+ * faqat jadval aylanadi.
+ */
 export function Table({ className, children }: { className?: string; children: ReactNode }) {
-  return <table className={cn('table', className)}>{children}</table>;
+  return (
+    <div className="table-scroll">
+      <table className={cn('table', className)}>{children}</table>
+    </div>
+  );
 }
 
 /** Raqamli katak — `tabular-nums` bilan o'ngga tekislanadi. */

@@ -690,6 +690,13 @@ input, select, textarea {
   gap: var(--sp-3);
 }
 
+/* Jadvalning gorizontal skroll konteyneri (`Table` komponenti) — har qanday
+   ekran kengligida ishlaydi, `.table-wrap` esa burchaklarni qirqishda qoladi. */
+.table-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 .table {
   width: 100%;
   border-collapse: collapse;
@@ -817,7 +824,12 @@ input, select, textarea {
   color: var(--text-primary);
 }
 
-.page-btn--active {
+/* `:hover` (0,2,0) bitta klassdan (0,1,0) kuchliroq — shuning uchun joriy
+   sahifa tugmasi SICHQONCHA USTIGA KELGANDA ko'k fonini yo'qotib, "faol
+   emas"dek ko'rinardi. Faol holat hover'da ham saqlanishi uchun ikkala
+   selektor birga yoziladi. */
+.page-btn--active,
+.page-btn--active:hover {
   background: var(--primary);
   color: var(--neutral-0);
 }
@@ -1347,8 +1359,9 @@ textarea:focus-visible,
   .page-header__actions { flex-wrap: wrap; }
   .content { padding: var(--sp-4); gap: var(--sp-4); }
 
-  /* Jadvallar gorizontal aylanadi — ustunlar siqilib o'qib bo'lmay qolmasligi uchun */
-  .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  /* Jadvallar gorizontal aylanadi — ustunlar siqilib o'qib bo'lmay qolmasligi
+     uchun. Skrollning o'zi `.table-scroll`da (barcha kengliklarda), bu yerda
+     faqat minimal kenglik beriladi. */
   .table { min-width: 760px; }
 
   .table-toolbar { flex-direction: column; align-items: stretch; gap: var(--sp-3); }

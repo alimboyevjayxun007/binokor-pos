@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useDebouncedValue } from '@/shared/hooks';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -117,20 +117,63 @@ export default function ProductsPage() {
   const user = useAuth((s) => s.user);
   const canManage = isManager(user);
 
-  /* ----- Filtrlar ----- */
-  const [search, setSearch] = useState('');
-  const [categoryId, setCategoryId] = useState('');
-  const [stockLevel, setStockLevel] = useState('');
-  const [isActive, setIsActive] = useState('');
-  const [page, setPage] = useState(1);
+  /* ----- Filtrlar va sahifa — URL da saqlanadi ----- */
+  /**
+   * NUQSON: ilgari bu holat `useState`da edi. Xodim 5-sahifadagi mahsulotni
+   * ochib, brauzerning "ortga" tugmasini bossa, ro'yxat 1-sahifadan ochilardi
+   * va tanlangan filtrlar ham yo'qolardi — ya'ni har safar qaytadan qidirishga
+   * to'g'ri kelardi. Endi holat `/products?page=5&search=sement` ko'rinishida
+   * URL da yashaydi: "ortga" qaytish ham, sahifani yangilash (F5) ham, havolani
+   * hamkasbga yuborish ham AYNAN o'sha ko'rinishni tiklaydi.
+   */
+  const [searchParams, setSearchParams] = useSearchParams();
+  const search = searchParams.get('search') ?? '';
+  const categoryId = searchParams.get('categoryId') ?? '';
+  const stockLevel = searchParams.get('stockLevel') ?? '';
+  const isActive = searchParams.get('isActive') ?? '';
+  // Qo'lda buzib yozilgan `?page=abc` yoki `?page=-3` — 1 deb qabul qilinadi
+  // (yuqori chegara `meta.totalPages` bo'yicha quyida tekshiriladi).
+  const page = Math.max(1, Math.trunc(Number(searchParams.get('page'))) || 1);
+
+  /**
+   * Bo'sh qiymatli parametr URL ga YOZILMAYDI (`?search=&categoryId=` kabi
+   * axlat qolmasligi uchun). `replace: true` — qidiruvda har bosilgan harf
+   * tarixga alohida yozuv qo'shib, "ortga" tugmasini ishlatib bo'lmas holga
+   * keltirmasligi uchun; `/products` yozuvining o'zi esa doimo eng oxirgi
+   * holatni ushlab turadi.
+   *
+   * `useCallback` — `setPage` quyidagi `useEffect`ga bog'liqlik sifatida
+   * tushadi, shuning uchun u har renderda qaytadan yaratilmasligi kerak.
+   */
+  const setParams = useCallback(
+    (changes: Record<string, string>) => {
+      setSearchParams(
+        (previous) => {
+          const next = new URLSearchParams(previous);
+          for (const [key, value] of Object.entries(changes)) {
+            if (value) next.set(key, value);
+            else next.delete(key);
+          }
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+
+  const setPage = useCallback(
+    (value: number) => setParams({ page: value > 1 ? String(value) : '' }),
+    [setParams],
+  );
 
   const debouncedSearch = useDebouncedValue(search.trim(), 350);
 
-  // Filtr o'zgarganda birinchi sahifaga qaytamiz. Buni effekt bilan emas,
-  // o'zgarish sodir bo'lgan joyda bajaramiz — shunda ortiqcha render bo'lmaydi.
-  const onFilterChange = (setter: (value: string) => void) => (value: string) => {
-    setter(value);
-    setPage(1);
+  // Filtr o'zgarganda birinchi sahifaga qaytamiz (`page` ni URL dan olib
+  // tashlaymiz). Buni effekt bilan emas, o'zgarish sodir bo'lgan joyda
+  // bajaramiz — shunda ortiqcha render bo'lmaydi.
+  const onFilterChange = (key: 'search' | 'categoryId' | 'stockLevel' | 'isActive') => (value: string) => {
+    setParams({ [key]: value, page: '' });
   };
 
   const params = useMemo<ListParams>(
@@ -236,6 +279,23 @@ export default function ProductsPage() {
   const meta = data?.meta;
   const errors = form.formState.errors;
 
+  /**
+   * Sahifa raqami ro'yxatdan TASHQARIDA qolib ketmasligi uchun himoya.
+   *
+   * Oxirgi sahifadagi mahsulot(lar) o'chirilsa (yoki boshqa xodim ayni paytda
+   * tovar o'chirsa) `meta.totalPages` kamayadi, `page` esa eskisicha qoladi.
+   * Natijada server bo'sh `data: []` qaytarardi: jadval "Mahsulot topilmadi"
+   * ko'rinishiga tushib qolardi (vaholanki mahsulotlar bor) va sahifalash
+   * "40 tadan 41-40 ko'rsatilmoqda" degan mantiqsiz matnni chiqarardi.
+   *
+   * Filtr o'zgarishidan FARQLI o'laroq bu yerda effekt o'rinli: o'zgarish
+   * foydalanuvchi harakatidan emas, serverdan kelgan yangi `meta` dan kelib
+   * chiqadi — ya'ni tashqi tizimdan.
+   */
+  useEffect(() => {
+    if (meta && page > meta.totalPages) setPage(meta.totalPages);
+  }, [meta, page, setPage]);
+
   return (
     <>
       <Breadcrumb items={[{ label: 'Bosh sahifa', to: '/' }, { label: 'Mahsulotlar' }]} />
@@ -262,19 +322,19 @@ export default function ProductsPage() {
         <TableToolbar
           filters={
             <>
-              <Select value={categoryId} onChange={(e) => onFilterChange(setCategoryId)(e.target.value)} style={{ width: 180 }}>
+              <Select value={categoryId} onChange={(e) => onFilterChange('categoryId')(e.target.value)} style={{ width: 180 }}>
                 <option value="">Barcha kategoriyalar</option>
                 {categories?.map((c) => (
                   <option key={c.id} value={c.id}>{c.name}</option>
                 ))}
               </Select>
-              <Select value={stockLevel} onChange={(e) => onFilterChange(setStockLevel)(e.target.value)} style={{ width: 160 }}>
+              <Select value={stockLevel} onChange={(e) => onFilterChange('stockLevel')(e.target.value)} style={{ width: 160 }}>
                 <option value="">Barchasi</option>
                 <option value="KRITIK">{STOCK_LEVEL_LABEL.KRITIK}</option>
                 <option value="KAM">{STOCK_LEVEL_LABEL.KAM}</option>
                 <option value="YETARLI">{STOCK_LEVEL_LABEL.YETARLI}</option>
               </Select>
-              <Select value={isActive} onChange={(e) => onFilterChange(setIsActive)(e.target.value)} style={{ width: 140 }}>
+              <Select value={isActive} onChange={(e) => onFilterChange('isActive')(e.target.value)} style={{ width: 140 }}>
                 <option value="">Barchasi</option>
                 <option value="true">Faol</option>
                 <option value="false">Nofaol</option>
@@ -293,7 +353,7 @@ export default function ProductsPage() {
             />
             <Input
               value={search}
-              onChange={(e) => onFilterChange(setSearch)(e.target.value)}
+              onChange={(e) => onFilterChange('search')(e.target.value)}
               placeholder="Mahsulot nomi yoki SKU bo'yicha qidirish"
               className="pl-9"
               aria-label="Mahsulot nomi yoki SKU bo'yicha qidirish"
