@@ -33,7 +33,12 @@ INTEGRATSIYA=0
 INTEGRATSIYA_N=2
 RLS_ISTISNO=("audit_logs")
 RLS_ISTISNO_BERILDI=0
-DB_KUTILGAN="48/18/109/93"
+# 2026-11-24: oldingi qiymat "48/18/109/93" ESKIRGAN edi. Baza egasi
+# 2026-11-17 da ilova orqali HAQIQIY sotuv qilgan (SOT-2026-000110,
+# mijoz "Mega Qurilish" MChJ, 216 000 so'm, 1 ta to'lov) — bu test
+# artefakti EMAS, shuning uchun o'chirilmaydi, balki kutilgan qiymat
+# yangilanadi: orders 109->110, payments 93->94.
+DB_KUTILGAN="48/18/110/94"
 JSON_OUT=""
 
 yordam_matni() {
@@ -59,7 +64,7 @@ Bayroqlar:
                        (loyihada hujjatlashtirilgan, ataylab RLS'siz qoldirilgan jadval —
                        qarang docs/NUQSONLAR-REGISTRI.md va 04-database/sql/26-*.sql)
   --db-kutilgan "a/b/c/d"  binokor_db dagi kutilgan products/customers/orders/payments
-                       qator sonlari (standart: "48/18/109/93")
+                       qator sonlari (standart: "48/18/110/94")
   --json FAYL          natijani JSON ko'rinishida shu faylga ham yozadi (CI uchun)
   --yordam, -h         shu matn
 

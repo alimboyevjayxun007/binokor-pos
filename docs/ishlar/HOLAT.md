@@ -1560,18 +1560,41 @@ products **+168**, customers **+63**, orders **+111**, payments **+5**,
 warehouses **+112**, users **+212**, categories **+70**, suppliers **+20**,
 stores **+12**, stock_movements **+236**.
 
-### ⏳ Ochiq band — `binokor_db` tozalanishi kerak
-Manager ma'lumotni **o'chirmadi**: bu qaytarib bo'lmaydigan amal va loyiha qoidasi
-(`binokor_db` ma'lumotlari o'chirilmaydi) uni egasining ANIQ qaroriga bog'laydi.
-Tozalash boshlanmaguncha `tekshiruvlar.sh` darvozasi **qizil qoladi** — bu to'g'ri,
-chunki invariant haqiqatan buzilgan.
+### ✅ `binokor_db` tozalandi (2026-11-24, baza egasi bajardi)
+Manager backup oldi (`pg_dump -Fc`), FK bog'lanish grafigini bazadan o'qib 24 jadval
+uchun to'g'ri o'chirish tartibini tuzdi va avval **quruq progon** (`BEGIN … ROLLBACK`)
+bilan aniq nima o'chishini sanadi. O'chirishning o'zini baza egasi yurgizdi
+(skript: `04-database/tozalash-2026-11-23-hodisasi.sql`, bitta tranzaksiya,
+`ON_ERROR_STOP`).
 
-Tavsiya etilgan yo'l: avval backup, so'ng artefaktlarni belgisi bo'yicha aniqlab
-(`E2E`/`MT-A`/`MT10`/`e2e-…@binokor.uz` naqshlari + `created_at >= 2026-11-23`)
-FK tartibida o'chirish, keyin darvozani qayta yuritish.
+O'chirilgan: **~11 400 qator** — `audit_logs` 8401, `stock_movements` 1784,
+`stock` 236, `users` 212, `products` 168, `fiscal_receipts` 116, `warehouses` 112,
+`orders` 110, `categories` 70, `customers` 63, `suppliers` 20, `stores` 12 va
+bog'liq bolalar.
+
+Yakuniy tekshiruv: invariant **48/18/110/94**, test artefaktlari **0 ta**,
+seed butun (6 hisob: 5 seed + egasining shaxsiy ADMIN hisobi).
+
+### 🔎 Quruq progon ochgan narsa — invariantning O'ZI eskirgan edi
+Tozalashdan keyin `48/18/**110/94**` chiqdi, darvoza esa `48/18/109/93` kutardi.
+Ortiqcha ikkita qator tekshirildi va ular **test artefakti EMAS** ekani aniqlandi:
+
+> `SOT-2026-000110` — 2026-11-17, mijoz *"Mega Qurilish" MChJ*, 216 000 so'm,
+> xodim *Alimboyev Jayxun*, bitta NAQD to'lov.
+
+Bu — baza egasining ilova orqali qilgan **haqiqiy sotuvi** (seed 109 tada tugaydi).
+Uni "invariantga moslash" uchun o'chirish haqiqiy savdo yozuvini yo'q qilish bo'lardi.
+Shuning uchun aksi qilindi: `tekshiruvlar.sh:41` dagi kutilgan qiymat
+**`48/18/110/94`** ga yangilandi, sababi izohda yozildi.
+
+Saboq: invariant darvozasi foydali, lekin u **jonli bazaga** bog'langan — ilovada
+qilingan har bir haqiqiy amal uni "buzadi". Kelgusida bu sonlarni yangilash
+oddiy ish tartibiga aylanishi kerak, aks holda darvoza "bo'ri keldi" signaliga
+aylanib, haqiqiy ifloslanish e'tibordan chetda qoladi.
 
 ### Yangilangan navbat
-1. **`binokor_db` tozalash** (yuqoridagi ochiq band — egasining qarori kerak).
-2. Toza o'rnatish sinovi **yakuniy 339** bilan; `assignDelivery()` uchun e2e test;
+1. ~~`binokor_db` tozalash~~ — ✅ bajarildi (2026-11-24).
+2. **PRM** (ruxsatlar modeli) — 🔄 ishchi agent ishlamoqda.
+3. Toza o'rnatish sinovi **yakuniy 339** bilan; `assignDelivery()` uchun e2e test;
    `POST /orders` HTTP kod izchilligi (400 vs 404).
-3. **2-bosqich davomi**: PRM → SA → AUD-02..05 → SA-06.
+4. **2-bosqich davomi**: SA (superadmin paneli) → AUD-02..05 → SA-06.
