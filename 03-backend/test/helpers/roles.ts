@@ -112,3 +112,43 @@ export async function deleteRoleSessions(
     await usersRepo.delete(Object.values(sessions).map((s) => s.id));
   });
 }
+
+/**
+ * PRM (ACCEPTANCE-2.md, A.4) — SUPERADMIN sessiyasi: `createRoleSession`dan
+ * FARQLI, ATAYLAB `user_stores`ga HECH QANDAY qator QO'SHMAYDI (A.4 —
+ * "do'konlardan tashqarida", `user_stores`da NOLTA qator). `JwtStrategy.
+ * validate()` SUPERADMIN uchun bu holatni maxsus yo'l bilan (assignment
+ * talab qilmasdan) qabul qiladi — aks holda login muvaffaqiyatli bo'lsa
+ * ham keyingi so'rovda "hali hech qanday do'kon biriktirilmagan" 401
+ * bilan qulaydi (oddiy rollar uchun BIR XIL xato endi SUPERADMINga
+ * QO'LLANMAYDI).
+ */
+export async function createSuperadminSession(
+  app: INestApplication,
+  dataSource: DataSource,
+  uniqueSuffix: string,
+): Promise<RoleSession> {
+  const email = `e2e-superadmin-${uniqueSuffix}@binokor.uz`;
+  const usersRepo = dataSource.getRepository(User);
+
+  const user = usersRepo.create({
+    full_name: 'E2E SUPERADMIN',
+    email,
+    password_hash: await bcrypt.hash(TEST_PASSWORD, 10),
+    role: UserRole.SUPERADMIN,
+    is_active: true,
+  });
+  const saved = await usersRepo.save(user);
+
+  const res = await request(app.getHttpServer())
+    .post('/api/v1/auth/login')
+    .send({ email, password: TEST_PASSWORD })
+    .expect(200);
+
+  return { id: saved.id, email, role: UserRole.SUPERADMIN, token: res.body.data.access_token as string };
+}
+
+/** `createSuperadminSession`da yaratilgan foydalanuvchini o'chiradi (user_stores qatori yo'q, oddiy DELETE kifoya). */
+export async function deleteSuperadminSession(dataSource: DataSource, session: RoleSession): Promise<void> {
+  await dataSource.getRepository(User).delete(session.id);
+}

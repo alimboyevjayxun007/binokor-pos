@@ -1594,7 +1594,78 @@ aylanib, haqiqiy ifloslanish e'tibordan chetda qoladi.
 
 ### Yangilangan navbat
 1. ~~`binokor_db` tozalash~~ — ✅ bajarildi (2026-11-24).
-2. **PRM** (ruxsatlar modeli) — 🔄 ishchi agent ishlamoqda.
-3. Toza o'rnatish sinovi **yakuniy 339** bilan; `assignDelivery()` uchun e2e test;
-   `POST /orders` HTTP kod izchilligi (400 vs 404).
+2. ~~**PRM** (ruxsatlar modeli)~~ — ✅ ishchi bajardi, ko'rik navbatida (pastga qarang).
+3. `01-schema.sql` bo'shlig'i (🔴, pastga qarang) + toza o'rnatish sinovi **yakuniy 356**
+   bilan; `assignDelivery()` uchun e2e test; `POST /orders` HTTP kod izchilligi.
 4. **2-bosqich davomi**: SA (superadmin paneli) → AUD-02..05 → SA-06.
+
+---
+
+## PRM bajarildi — darvoza BIRINCHI MARTA to'liq yashil (2026-11-24)
+
+Ishchi agent PRM-01..07 ni kod bilan, PRM-08 ni (ataylab) faqat hujjat darajasida yopdi.
+
+### O'lchov (manager mustaqil yurgizdi, `--unit 2 --e2e 3 --front 2`)
+backend unit **258/258** ×2 (177 eski + 75 konsistentlik + 6 guard) · backend e2e
+**356/356** ×3 (339 eski + 17 yangi) · frontend **202/202** ×2 · tsc/lint/build ✅ ·
+strukturaviy invariantlar ✅ · `binokor_db` **48/18/110/94** ✅ ·
+**UMUMIY NATIJA: PASS** — loyiha tarixida birinchi to'liq yashil darvoza.
+
+### Nima qilindi
+- `SUPERADMIN` `UserRole` enumiga qo'shildi (`28-permissions-model.sql`). Haqiqiy PG enum
+  nomi `user_role` emas, **`users_role_enum`** ekani aniqlandi (TypeORM nomlagan).
+  `ALTER TYPE ... ADD VALUE` asosiy tranzaksiyadan TASHQARIDA turishi shart — amalda
+  tasdiqlangan.
+- `permissions` (50 kod) + `role_permissions` (125 bog'lanish) + `user_permissions`
+  (`store_id` majburiy, RLS ostida — MT-09 talabi).
+- `@RequirePermission` + `PermissionsGuard` (`@Roles` bilan birga — **AND**).
+  **Mavjud 17 controllerning birortasi o'zgarmadi** (manager diff bilan tasdiqladi;
+  yagona istisno — `auth.controller.ts`da `GET /auth/me` javobiga `permissions`
+  qo'shilishi, ishchi buni o'zi oldindan oshkor qilgan).
+- Effektiv ruxsat `JwtStrategy`da HAR so'rovda qayta hisoblanadi (keshsiz) — eski token
+  bilan ham GRANT/REVOKE darhol kuchga kiradi.
+- `PERMISSION_GRANTED`/`PERMISSION_REVOKED` audit yozuvlari alohida `permissions`
+  kaliti bilan; `password_hash` yozuvga tushmasligi test bilan tasdiqlangan.
+
+### 🛡️ Ishchi o'zi ochgan xavfsizlik teshigini o'zi topib yopdi
+`UserRole`ga `SUPERADMIN` qo'shilishi `CreateUserDto`/`UpdateUserDto`dagi
+`@IsEnum(UserRole)`ni ham kengaytirardi — ya'ni oddiy do'kon ADMINi
+`PATCH /users/:id {role:'SUPERADMIN'}` orqali **o'ziga platforma rolini tayinlab
+olishi** mumkin bo'lardi. Bu PRM-06 oldini olmoqchi bo'lgan huquq kengaytirish
+stsenariysining boshqa yo'nalishi. `ASSIGNABLE_USER_ROLES` + `@IsIn` bilan yopildi
+(controller/guard tegilmadi — faqat DTO validatsiyasi). Manager diffni tekshirdi.
+
+### 🔴 OCHIQ BAND — `01-schema.sql` yangi jadvallarni QAMRAMAYDI
+Darvoza uchta **ogohlantirish** berdi (natijani qizartirmaydi, shuning uchun osongina
+e'tibordan chetda qolishi mumkin edi):
+```
+⚠️ 28-permissions-model.sql da yaratilgan 'permissions'      jadvali 01-schema.sql da topilmadi
+⚠️ ... 'role_permissions' ...
+⚠️ ... 'user_permissions' ...
+```
+Tekshirildi: `01-schema.sql` da **25** `CREATE TABLE` bor, bazada esa **28** jadval;
+`SUPERADMIN` ham faqat izohlarda uchraydi, enum qiymati sifatida yo'q.
+`01-schema.sql` — **yagona konsolidatsiyalangan** toza o'rnatish fayli, demak hozir
+**noldan o'rnatish BUZUQ**: yangi muhitda uchta jadval ham, enum qiymati ham
+yaratilmaydi → TypeORM entity'lari mavjud bo'lmagan jadvalga murojaat qiladi va
+`role-permissions-consistency.spec.ts` yiqiladi.
+
+Bu — loyihada ALLAQACHON bir marta sodir bo'lgan nuqson sinfi (SXEMA bo'limi:
+"toza o'rnatish buzuq edi — tuzatildi"). Ogohlantirish darvozani qizartirmagani
+uchun takrorlandi — kelgusida bu tekshiruv **FAIL** darajasiga ko'tarilishi
+ko'rib chiqilsin.
+
+### Ishchi qoldirgan halol ochiq bandlar
+1. Bitta **flaky** frontend progoni (201/202) bir marta ko'rindi, 8+ qayta urinishda
+   takrorlanmadi, sababi aniqlanmadi. (Manager izohi: o'sha paytda IKKITA darvoza
+   bir vaqtda `binokor_test`ga yozayotgan edi — ehtimoliy sabab shu, manager
+   ikkinchisini to'xtatdi; mening 2 ta progonim 202/202 toza.)
+2. **SUPERADMIN uchun user-level override yo'q** — `user_permissions` store-skopli,
+   SUPERADMIN `storeId=null`. Amaliy ta'siri hozir yo'q (bitta platforma admin),
+   lekin bir nechta SUPERADMIN paydo bo'lsa ko'rinadigan cheklov.
+3. **Hujjat raqam xatosi:** `PRM-RUXSATLAR.md` "49 kod" deydi, haqiqiy son **50**
+   (46 mavjud + 4 platforma). SQL/testlar haqiqiy songa mos, hujjat matni
+   o'zgartirilmagan.
+4. `DELETE .../permissions/:code` (standart holatga qaytarish) ham
+   `PERMISSION_REVOKED` deb yoziladi — "qaytarish" va "aniq DENY" orasidagi
+   semantik farq audit yozuvida ko'rinmaydi.

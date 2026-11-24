@@ -4,7 +4,7 @@ import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { User, UserStore } from '../../database/entities/index.js';
+import { RolePermission, User, UserPermission, UserRole, UserStore } from '../../database/entities/index.js';
 import type { AuthUser } from '../../common/index.js';
 import { runWithTenantContext } from '../../common/tenancy/tenant-context.js';
 
@@ -20,12 +20,55 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     config: ConfigService,
     @InjectRepository(User) private readonly users: Repository<User>,
     @InjectRepository(UserStore) private readonly userStores: Repository<UserStore>,
+    @InjectRepository(RolePermission) private readonly rolePermissions: Repository<RolePermission>,
+    @InjectRepository(UserPermission) private readonly userPermissions: Repository<UserPermission>,
   ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
       secretOrKey: config.get<string>('jwt.secret')!,
     });
+  }
+
+  /**
+   * PRM-02/05 (ACCEPTANCE-2.md, A.5) — effektiv ruxsat formulasi:
+   *
+   *   effective(user, store) =
+   *     (role_permissions[user.role] ∪ user_permissions[grant=true, store])
+   *     \ user_permissions[grant=false, store]
+   *
+   * Aniq REVOKE (`granted=false`) har doim standart GRANTdan USTUN, aniq
+   * GRANT standart yo'qlikdan USTUN — shuning uchun avval rol to'plami,
+   * so'ng GRANT qo'shiladi, OXIRIDA DENY olib tashlanadi (tartib muhim).
+   *
+   * `role_permissions` — GLOBAL jadval (`store_id` yo'q, RLS yo'q) —
+   * bypasssiz oddiy so'rov xavfsiz. `user_permissions` — RLS ostida
+   * (`store_id` bor) — bu yerda (Guard bosqichi, `TenancyInterceptor`
+   * HALI kontekst o'rnatmagan) `userStores`ning yuqoridagi so'rovi BILAN
+   * BIR XIL sabab bilan ANIQ bypass bilan o'qiladi (A.3 — "ko'rinadigan
+   * bypass", xavfsiz: natija FAQAT shu `userId`+`storeId` juftligiga
+   * cheklangan, boshqa do'kon ma'lumoti oshkor bo'lmaydi).
+   *
+   * `storeId === null` — SUPERADMIN (A.4, do'konlardan tashqarida):
+   * user-level override tushunchasi yo'q (store yo'q), FAQAT rol
+   * standarti (`role_permissions[SUPERADMIN]`) qo'llanadi.
+   */
+  private async resolveEffectivePermissions(role: UserRole, userId: number, storeId: number | null): Promise<string[]> {
+    const roleRows = await this.rolePermissions.find({ where: { role } });
+    const effective = new Set(roleRows.map((r) => r.permission_code));
+
+    if (storeId === null) {
+      return [...effective];
+    }
+
+    const overrides = await runWithTenantContext({ storeId: null, bypass: true }, () =>
+      this.userPermissions.find({ where: { user_id: userId, store_id: storeId } }),
+    );
+    for (const override of overrides) {
+      if (override.granted) effective.add(override.permission_code);
+      else effective.delete(override.permission_code);
+    }
+    return [...effective];
   }
 
   /**
@@ -38,16 +81,19 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
    * bloklanishi kabi hodisalar JWTni qayta chiqarmasdan KEYINGI so'rovning
    * o'zida kuchga kirishi uchun, PRM-05/MT-07 bilan bir xil invariant).
    *
-   * Bosqich 1'da SUPERADMIN roli hali yo'q (PRM bosqichida qo'shiladi) va
-   * ko'p-do'konli login tanlash (SA-06) hali YO'Q — shuning uchun HAR bir
-   * faol foydalanuvchi AYNAN bitta do'konga biriktirilgan deb kutiladi.
-   * Agar (A.6 band 2+ bo'lsa) bir nechta qator topilsa — ENG ILK
-   * biriktirilgan ('assigned_at' ASC) olinadi (SA-06 implementatsiyasigacha
-   * vaqtincha, backlog sifatida qayd etilgan); NOLTA bo'lsa — login login
-   * darajasida muvaffaqiyatli bo'lgan bo'lsa ham bu yerda rad etiladi (SA-05
-   * sinfidagi "biriktirilmagan foydalanuvchi" holati — Bosqich 1'da amalda
-   * yuzaga kelmasligi kerak, chunki har bir yangi foydalanuvchi yaratilgan
-   * zahoti bir do'konga biriktiriladi: `UsersService.create`/`AuthService.register`).
+   * PRM/A.4 — SUPERADMIN `user_stores`da NOLTA qator bilan yaratiladi
+   * ("do'konlardan tashqarida"), shuning uchun pastdagi "biriktirilmagan
+   * foydalanuvchi" rad etilishi UNGA QO'LLANMAYDI — ALOHIDA, oldinroq
+   * yo'l bilan: `storeId: null`, faqat rol standarti asosida effektiv
+   * ruxsat. Qolgan rollar uchun eski xulq-atvor O'ZGARMAGAN: HAR bir faol
+   * foydalanuvchi AYNAN bitta do'konga biriktirilgan deb kutiladi. Agar
+   * (A.6 band 2+ bo'lsa) bir nechta qator topilsa — ENG ILK biriktirilgan
+   * ('assigned_at' ASC) olinadi (SA-06 implementatsiyasigacha vaqtincha,
+   * backlog sifatida qayd etilgan); NOLTA bo'lsa — login darajasida
+   * muvaffaqiyatli bo'lgan bo'lsa ham bu yerda rad etiladi (SA-05 sinfidagi
+   * "biriktirilmagan foydalanuvchi" holati — Bosqich 1'da amalda yuzaga
+   * kelmasligi kerak, chunki har bir yangi foydalanuvchi yaratilgan zahoti
+   * bir do'konga biriktiriladi: `UsersService.create`/`AuthService.register`).
    */
   async validate(payload: JwtPayload): Promise<AuthUser> {
     const user = await this.users.findOne({
@@ -57,6 +103,11 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 
     if (!user) throw new UnauthorizedException('Foydalanuvchi topilmadi');
     if (!user.is_active) throw new UnauthorizedException('Hisobingiz bloklangan');
+
+    if (user.role === UserRole.SUPERADMIN) {
+      const permissions = await this.resolveEffectivePermissions(user.role, user.id, null);
+      return { id: user.id, email: user.email, role: user.role, storeId: null, permissions };
+    }
 
     // MT-06 — bu `validate()` Guard bosqichida ishlaydi, ya'ni
     // `TenancyInterceptor` HALI RLS kontekstini o'rnatmagan (Interceptor'lar
@@ -89,6 +140,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       );
     }
 
-    return { id: user.id, email: user.email, role: user.role, storeId: activeAssignment.store_id };
+    const permissions = await this.resolveEffectivePermissions(user.role, user.id, activeAssignment.store_id);
+    return { id: user.id, email: user.email, role: user.role, storeId: activeAssignment.store_id, permissions };
   }
 }

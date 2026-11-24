@@ -87,8 +87,14 @@ export class AuthController {
   @Get('me')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Joriy foydalanuvchi' })
-  me(@CurrentUser() user: AuthUser) {
-    return this.auth.findById(user.id);
+  async me(@CurrentUser() user: AuthUser) {
+    // PRM-02/05 (ACCEPTANCE-2.md, A.5) — `permissions` `JwtStrategy.
+    // validate()` da HAR so'rovda (keshlanmagan) qayta hisoblangan
+    // effektiv ruxsat kodlari — frontend D.1/D.3 (`can(user, code)`)
+    // shundan foydalanadi. `User` entity'siga ustun QO'SHILMAYDI (DB
+    // ustuni emas, faqat shu javobga QO'SHIB qo'yiladi).
+    const dbUser = await this.auth.findById(user.id);
+    return Object.assign(dbUser, { permissions: user.permissions });
   }
 
   @Get('me/export')

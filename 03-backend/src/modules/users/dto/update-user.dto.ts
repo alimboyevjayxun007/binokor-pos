@@ -1,9 +1,10 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
-  IsBoolean, IsEmail, IsEnum, IsOptional, IsString, Matches, MaxLength, MinLength,
+  IsBoolean, IsEmail, IsIn, IsOptional, IsString, Matches, MaxLength, MinLength,
 } from 'class-validator';
 import { UserRole } from '../../../database/entities/enums.js';
+import { ASSIGNABLE_USER_ROLES } from './assignable-roles.js';
 
 /**
  * Foydalanuvchini tahrirlash — barcha maydonlar ixtiyoriy.
@@ -36,9 +37,9 @@ export class UpdateUserDto {
   @Matches(/^\+998\d{9}$/, { message: "Telefon raqami +998XXXXXXXXX ko'rinishida bo'lishi kerak" })
   phone?: string;
 
-  @ApiPropertyOptional({ enum: UserRole })
+  @ApiPropertyOptional({ enum: ASSIGNABLE_USER_ROLES })
   @IsOptional()
-  @IsEnum(UserRole, { message: 'Bunday rol mavjud emas' })
+  @IsIn(ASSIGNABLE_USER_ROLES, { message: 'Bunday rol mavjud emas' })
   role?: UserRole;
 
   @ApiPropertyOptional()

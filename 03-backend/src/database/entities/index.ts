@@ -25,6 +25,9 @@ export * from './warehouse-transfer.entity.js';
 export * from './warehouse-transfer-item.entity.js';
 export * from './fiscal-receipt.entity.js';
 export * from './cash-shift.entity.js';
+export * from './permission.entity.js';
+export * from './role-permission.entity.js';
+export * from './user-permission.entity.js';
 
 import { Store } from './store.entity.js';
 import { UserStore } from './user-store.entity.js';
@@ -50,6 +53,9 @@ import { WarehouseTransfer } from './warehouse-transfer.entity.js';
 import { WarehouseTransferItem } from './warehouse-transfer-item.entity.js';
 import { FiscalReceipt } from './fiscal-receipt.entity.js';
 import { CashShift } from './cash-shift.entity.js';
+import { Permission } from './permission.entity.js';
+import { RolePermission } from './role-permission.entity.js';
+import { UserPermission } from './user-permission.entity.js';
 
 /**
  * YAGONA entity ro'yxati — TypeORM konfiguratsiyasi (`app.module.ts`) VA
@@ -75,4 +81,5 @@ export const ALL_ENTITIES = [
   Supply, SupplyItem, SupplierPayment, WarehouseTransfer, WarehouseTransferItem,
   FiscalReceipt,
   CashShift,
+  Permission, RolePermission, UserPermission,
 ];

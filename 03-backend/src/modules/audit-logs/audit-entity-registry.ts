@@ -1,7 +1,7 @@
 import type { EntityTarget, ObjectLiteral } from 'typeorm';
 import {
-  Category, Customer, Order, Product, StockMovement, Supplier, Supply, Unit, User, Warehouse,
-  WarehouseTransfer,
+  Category, Customer, Order, Product, StockMovement, Supplier, Supply, Unit, User, UserPermission,
+  Warehouse, WarehouseTransfer,
 } from '../../database/entities/index.js';
 
 /**
@@ -26,4 +26,13 @@ export const AUDIT_ENTITY_REGISTRY: Record<string, EntityTarget<ObjectLiteral>> 
   units: Unit,
   supplies: Supply,
   'warehouse-transfers': WarehouseTransfer,
+  // PRM-04 (ACCEPTANCE-2.md) — `users` KALITIGA QO'SHILMAYDI (foydalanuvchi
+  // profilining o'zi emas, ruxsat OVERRIDE qatori), ALOHIDA `'permissions'`
+  // kaliti bilan. `SuperadminPermissionsService` `PERMISSION_GRANTED`/
+  // `PERMISSION_REVOKED` audit yozuvini TO'G'RIDAN-TO'G'RI (`CUSTOMER_
+  // ANONYMIZED` bilan bir xil naqsh, `customers.service.ts`) `entity:
+  // 'permissions'` bilan yozadi — bu registr yozuvi shu nom bilan
+  // KELISHGANLIKNI ta'minlaydi (va kelajakda shu yo'lga avtomatik
+  // snapshot kerak bo'lsa, tayyor turadi).
+  permissions: UserPermission,
 };

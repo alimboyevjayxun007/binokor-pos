@@ -23,6 +23,12 @@ const ROLE_BADGE: Record<UserRole, string> = {
   MENEJER: 'badge--tasdiqlangan',
   OMBORCHI: 'badge--qisman',
   SOTUVCHI: 'badge--yetkazilgan',
+  // A.4 (ACCEPTANCE-2.md) — bu sahifa `GET /users`dan keladi, u esa HAR
+  // DOIM `user_stores` orqali joriy do'konga filtrlaydi — SUPERADMIN
+  // (nolta `user_stores` qatori bilan) bu ro'yxatda HECH QACHON ko'rinmaydi.
+  // Shunga qaramay `UserRole` TIPI endi uni o'z ichiga oladi — `Record`
+  // to'liq bo'lishi uchun, amalda ishlatilmaydigan qiymat.
+  SUPERADMIN: 'badge--bekor',
 };
 
 /**
@@ -133,7 +139,12 @@ export default function UsersPage() {
       full_name: user.full_name,
       email: user.email,
       phone: user.phone ?? '',
-      role: user.role,
+      // A.4 — bu sahifaning ro'yxati (`GET /users`) SUPERADMINni HECH
+      // QACHON qaytarmaydi (yuqoridagi `ROLE_BADGE` izohiga qarang), lekin
+      // `UserRole` TIPI endi uni ham qamraydi — forma esa ATAYLAB faqat
+      // `USER_ROLES` (4 tayinlanadigan rol) bilan ishlaydi (dropdown ham
+      // shu 4tasini ko'rsatadi, `assignable-roles.ts` bilan BIR XIL qoida).
+      role: user.role as (typeof USER_ROLES)[number],
       is_active: user.is_active,
       password: '',
     });

@@ -8,8 +8,18 @@
 
 /* ===== ENUM tiplari (brief 4-bo'lim oxiri) ===== */
 
+/**
+ * A.4 (ACCEPTANCE-2.md) — `USER_ROLES` ATAYLAB 4 rol bilan QOLADI: bu
+ * massiv `UsersPage.tsx`dagi rol tayinlash dropdown'ini quradi (do'kon
+ * ADMINi xodimga rol beradi), `SUPERADMIN` esa u yerda TANLANADIGAN qiymat
+ * EMAS (platforma darajasi, do'kon ADMINi tayinlay olmaydi — PRM-06 bilan
+ * bir xil qoida, backend `UpdateUserDto`/`CreateUserDto`da `SUPERADMIN`
+ * ham xuddi shu sababdan `@IsIn` orqali rad etiladi). `UserRole` TIPI esa
+ * `SUPERADMIN`ni OLADI — backend javoblarida (masalan audit) bu qiymat
+ * kelishi mumkin, frontend buni TURINI xato demasligi uchun.
+ */
 export const USER_ROLES = ['ADMIN', 'MENEJER', 'OMBORCHI', 'SOTUVCHI'] as const;
-export type UserRole = (typeof USER_ROLES)[number];
+export type UserRole = (typeof USER_ROLES)[number] | 'SUPERADMIN';
 
 export const MOVEMENT_TYPES = ['KIRIM', 'CHIQIM', 'KORREKSIYA'] as const;
 export type MovementType = (typeof MOVEMENT_TYPES)[number];
@@ -78,6 +88,7 @@ export const USER_ROLE_LABEL: Record<UserRole, string> = {
   MENEJER: 'Menejer',
   OMBORCHI: 'Omborchi',
   SOTUVCHI: 'Sotuvchi',
+  SUPERADMIN: 'Super administrator',
 };
 
 export const MOVEMENT_TYPE_LABEL: Record<MovementType, string> = {

@@ -5,11 +5,23 @@
  * frontend ham aynan shu satrlar bilan ishlaydi (`src/shared/types/domain.ts`).
  */
 
+/**
+ * A.4 (ACCEPTANCE-2.md) — `SUPERADMIN` 5-qiymat sifatida MAVJUD enumga
+ * qo'shiladi, ALOHIDA jadval/login-realm EMAS. Sabab: `RolesGuard`
+ * (`roles.guard.ts`) oddiy `required.includes(user.role)` tekshiruvi —
+ * SUPERADMIN shu enumning bir qiymati bo'lgani uchun, `@Roles(ADMIN,
+ * MENEJER)` bilan belgilangan 30+ MAVJUD endpoint uni HECH QANDAY qo'shimcha
+ * kod o'zgarishisiz AVTOMATIK rad etadi (ro'yxatda yo'q) — aynan talab
+ * qilingan "ustun, lekin do'kon ichiga aralashmaydi" xususiyati.
+ * `user_stores`da SUPERADMIN uchun NOLTA qator yaratiladi (PRM/A.4) — shu
+ * bilan "do'konlardan tashqarida" tabiiy ta'minlanadi.
+ */
 export enum UserRole {
   ADMIN = 'ADMIN',
   MENEJER = 'MENEJER',
   OMBORCHI = 'OMBORCHI',
   SOTUVCHI = 'SOTUVCHI',
+  SUPERADMIN = 'SUPERADMIN',
 }
 
 export enum MovementType {

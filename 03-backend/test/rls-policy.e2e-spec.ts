@@ -112,13 +112,18 @@ describe('MT-06/MT-09 — RLS strukturaviy muvofiqlik (e2e)', () => {
     expect(missing).toEqual([]);
   });
 
-  it("A.1dagi 12 'to'g'ridan-to'g'ri' jadval + order_number_counters + user_stores — aniq ro'yxat bilan mos", async () => {
+  it("A.1dagi 12 'to'g'ridan-to'g'ri' jadval + order_number_counters + user_stores + user_permissions — aniq ro'yxat bilan mos", async () => {
     const withColumn = await tablesWithStoreIdColumn();
     const expected = new Set([
       'categories', 'suppliers', 'warehouses', 'products', 'stock',
       'stock_movements', 'customers', 'orders', 'supplies',
       'warehouse_transfers', 'fiscal_receipts', 'cash_shifts',
       'order_number_counters', 'user_stores',
+      // PRM-02 (28-permissions-model.sql) — `user_permissions` store-skopli
+      // override, KRITIK texnik shart bo'yicha RLS ro'yxatiga qo'shildi
+      // (`permissions`/`role_permissions` esa GLOBAL — store_id yo'q,
+      // shuning uchun bu ro'yxatda YO'Q).
+      'user_permissions',
       // audit_logs — store_id BOR, lekin RLS'dan istisno (yuqoridagi testlar).
       'audit_logs',
     ]);

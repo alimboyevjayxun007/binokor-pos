@@ -8,7 +8,7 @@ import configuration from './config/configuration.js';
 import { envValidationSchema } from './config/validation.js';
 import { ALL_ENTITIES } from './database/entities/index.js';
 
-import { HttpExceptionFilter, ResponseInterceptor, RolesGuard } from './common/index.js';
+import { HttpExceptionFilter, ResponseInterceptor, RolesGuard, PermissionsGuard } from './common/index.js';
 import { TenancyInterceptor } from './common/interceptors/tenancy.interceptor.js';
 import { ensurePgRlsPatchApplied } from './common/tenancy/pg-rls.patch.js';
 import { JwtAuthGuard } from './modules/auth/jwt-auth.guard.js';
@@ -39,6 +39,7 @@ import { WarehouseTransfersModule } from './modules/warehouse-transfers/warehous
 import { FiscalModule } from './modules/fiscal/fiscal.module.js';
 import { CashShiftsModule } from './modules/cash-shifts/cash-shifts.module.js';
 import { ShopConfigModule } from './modules/shop-config/shop-config.module.js';
+import { SuperadminModule } from './modules/superadmin/superadmin.module.js';
 
 @Module({
   imports: [
@@ -106,6 +107,8 @@ import { ShopConfigModule } from './modules/shop-config/shop-config.module.js';
     CashShiftsModule,
     // DE-FIX band 1 — `GET /config/receipt` (POS-02 chek rekvizitlari).
     ShopConfigModule,
+    // PRM-01/02/04/06/07 — SUPERADMIN ruxsat boshqaruvi (`/superadmin/*`).
+    SuperadminModule,
   ],
   providers: [
     // Tartib muhim: avval so'rov tezligi, keyin autentifikatsiya, keyin rol tekshiruvi.
@@ -114,6 +117,12 @@ import { ShopConfigModule } from './modules/shop-config/shop-config.module.js';
     { provide: APP_GUARD, useClass: AuditedThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
+    // PRM-03 (ACCEPTANCE-2.md, A.5) — `RolesGuard`dan KEYIN, bir xil
+    // zanjirda: faqat `@RequirePermission(...)` bilan belgilangan YANGI
+    // endpointlarga ta'sir qiladi (mavjud 78 endpointda bu dekorator yo'q
+    // — ularga HECH NARSA o'zgarmaydi). Ikkalasi bo'lsa — AND (zanjirning
+    // tabiiy natijasi).
+    { provide: APP_GUARD, useClass: PermissionsGuard },
     // MT-06 — BIRINCHI interceptor: RLS kontekstini (`app.current_store_id`)
     // ResponseInterceptor/AuditInterceptor VA butun controller/servis
     // zanjiridan OLDIN o'rnatadi (Guard'lar — demak `request.user` —

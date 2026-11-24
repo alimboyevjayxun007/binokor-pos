@@ -12,11 +12,28 @@ import type { UserRole } from '../../database/entities/enums.js';
  * bo'lgan foydalanuvchi aynan bitta do'konga biriktirilgan) — `null` tipi
  * kelajakdagi SUPERADMIN (A.4) uchun oldindan tayyorlangan.
  */
+/**
+ * PRM (ACCEPTANCE-2.md, A.4) — SUPERADMIN uchun `storeId` HAR DOIM `null`
+ * (`user_stores`da nolta qator — do'konlardan tashqarida).
+ *
+ * `permissions` — PRM-02/05 (A.5) — effektiv ruxsat kodlari ro'yxati,
+ * `JwtStrategy.validate()` da HAR so'rovda (keshlanmagan) A.5 formulasi
+ * bo'yicha qayta hisoblanadi: `role_permissions[role] ∪ user_permissions[
+ * grant=true] \ user_permissions[grant=false]`. Faqat YANGI
+ * `PermissionsGuard`/`@RequirePermission` shu maydondan foydalanadi —
+ * mavjud `RolesGuard` unga UMUMAN tegmaydi (ikki tizim parallel, A.5).
+ * IXTIYORIY (`?`) — real HTTP oqimida `JwtStrategy` HAR DOIM to'ldiradi,
+ * lekin ko'plab mavjud `*.service.spec.ts` testlari `AuthUser` obyektini
+ * qo'lda (HTTP'siz) yasaydi va bu maydonga MUTLAQO ahamiyatsiz (PRM
+ * doirasidan oldingi testlar — ularning BIRORTASI o'zgartirilmaydi,
+ * regressiya xavfi); `PermissionsGuard` yo'qligida bo'sh ro'yxat deb oladi.
+ */
 export interface AuthUser {
   id: number;
   email: string;
   role: UserRole;
   storeId: number | null;
+  permissions?: string[];
 }
 
 /**

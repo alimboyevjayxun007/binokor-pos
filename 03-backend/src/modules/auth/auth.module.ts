@@ -4,7 +4,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import type ms from 'ms';
-import { Store, User, UserStore } from '../../database/entities/index.js';
+import { RolePermission, Store, User, UserPermission, UserStore } from '../../database/entities/index.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { JwtStrategy } from './jwt.strategy.js';
@@ -12,7 +12,9 @@ import { LoginAttemptsService } from './login-attempts.service.js';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([User, Store, UserStore]),
+    // PRM-02/05 — `JwtStrategy.validate()` effektiv ruxsatni (A.5 formulasi)
+    // hisoblashi uchun `RolePermission`/`UserPermission` repolari kerak.
+    TypeOrmModule.forFeature([User, Store, UserStore, RolePermission, UserPermission]),
     PassportModule.register({ defaultStrategy: 'jwt' }),
     JwtModule.registerAsync({
       imports: [ConfigModule],
