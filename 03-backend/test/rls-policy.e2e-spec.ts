@@ -21,7 +21,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { UserRole } from '../src/database/entities/index.js';
 import { createAllRoleSessions, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
-import { createCategory, createProduct, createUnit, createWarehouse, createSupplier } from './helpers/fixtures.js';
+import {
+  createCategory, createProduct, createUnit, createWarehouse, createSupplier, resolveMainStoreId,
+} from './helpers/fixtures.js';
+import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
+import { withSuperadminContext } from '../src/database/with-superadmin-context.js';
 
 /** A.7/AUD-01 — ATAYLAB RLS'dan chetlantirilgan, HUJJATLASHTIRILGAN YAGONA istisno. */
 const DOCUMENTED_RLS_EXCEPTIONS = new Set(['audit_logs']);
@@ -135,4 +139,77 @@ describe('MT-06/MT-09 — RLS strukturaviy muvofiqlik (e2e)', () => {
       expect(after[0].v === '' || after[0].v === null).toBe(true);
     });
   });
+
+  /**
+   * MT-06 — XATTI-HARAKAT testlari (strukturaviy emas): yuqoridagi testlar
+   * faqat "policy/RLS-flag mavjudligini" tekshiradi, lekin RLS CHINDAN
+   * BLOKLAYAPTIMI (kimdir `.env`dan `DB_APP_USER`ni olib tashlasa ham
+   * SEZILMASDAN qolishi mumkin edi — shu "teshik" shu bilan yopiladi.
+   */
+  it(
+    "ilova ulanadigan rol rolbypassrls=false VA rolsuper=false (`.env`dan DB_APP_USER olib tashlansa " +
+      'bu test DARHOL yiqiladi)',
+    async () => {
+      const rows: { rolsuper: boolean; rolbypassrls: boolean }[] = await dataSource.query(
+        'SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user',
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.rolsuper).toBe(false);
+      expect(rows[0]!.rolbypassrls).toBe(false);
+    },
+  );
+
+  it(
+    "RLS yoqilgan HAR BIR jadval: kontekstsiz holatda 0 qator, 'Asosiy do'kon' konteksti bilan esa " +
+      "FAQAT shu do'konning qatorlari (pg-rls.patch.ts/tenant-context.ts CHINDAN ishlayotganining isboti)",
+    async () => {
+      const withColumn = await tablesWithStoreIdColumn();
+      const rlsTables = [...withColumn].filter((t) => !DOCUMENTED_RLS_EXCEPTIONS.has(t));
+      expect(rlsTables.length).toBeGreaterThan(0);
+
+      const mainStoreId = await resolveMainStoreId(dataSource);
+
+      for (const table of rlsTables) {
+        // Joriy "it" o'z AsyncLocalStorage kontekstida boshlanadi — hech
+        // qanday `runWithTenantContext` chaqirilmagan, demak bu — "kontekst
+        // yo'q" holati (`pg-rls.patch.ts`dagi standart: hech narsa ko'rinmaydi).
+        const withoutCtx = await dataSource.query(`SELECT count(*)::int AS c FROM "${table}"`);
+        expect(withoutCtx[0].c).toBe(0);
+
+        // ANIQ `mainStoreId` kontekstida — faqat shu do'kon qatorlari ko'rinishi kerak.
+        const scoped = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+          dataSource.query(`SELECT count(*)::int AS c FROM "${table}"`),
+        );
+        // Haqiqiy (RLS'dan MUSTAQIL, `withSuperadminContext()` orqali
+        // bypass qilingan) "Asosiy do'kon" qatorlari soni — RLS orqali
+        // ko'ringan son bilan ANIQ teng bo'lishi kerak (ko'proq ham, kamroq
+        // ham emas — ikkisi ham noto'g'ri izolyatsiya belgisi bo'lardi).
+        const trueCount = await withSuperadminContext(dataSource, () =>
+          dataSource.query(`SELECT count(*)::int AS c FROM "${table}" WHERE store_id = $1`, [mainStoreId]),
+        );
+        expect(scoped[0].c).toBe(trueCount[0].c);
+      }
+    },
+  );
+
+  /**
+   * `27-rls-enforcement-role.sql` — "yangi jadval qo'shilganda `binokor_app`
+   * ga GRANT berish unutilishi" real xavfidan himoya qiluvchi
+   * `ALTER DEFAULT PRIVILEGES` mavjudligini tasdiqlovchi strukturaviy test.
+   */
+  it(
+    "ALTER DEFAULT PRIVILEGES — public sxemadagi yangi jadval/sequence'lar ham avtomatik binokor_app'ga GRANT qilinadi",
+    async () => {
+      const rows: { defaclobjtype: string; acl: string }[] = await dataSource.query(`
+        SELECT a.defaclobjtype, a.defaclacl::text AS acl
+        FROM pg_default_acl a
+        JOIN pg_namespace n ON n.oid = a.defaclnamespace
+        WHERE n.nspname = 'public'
+      `);
+      const tableAcl = rows.find((r) => r.defaclobjtype === 'r'); // 'r' — jadvallar
+      const seqAcl = rows.find((r) => r.defaclobjtype === 'S'); // 'S' — sequence'lar
+      expect(tableAcl?.acl).toContain('binokor_app=');
+      expect(seqAcl?.acl).toContain('binokor_app=');
+    },
+  );
 });

@@ -16,6 +16,7 @@ import {
 } from '../src/database/entities/index.js';
 import { createAllRoleSessions, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
 import { createCategory, createUnit, createWarehouse, resolveMainStoreId } from './helpers/fixtures.js';
+import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
 
 const SUFFIX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -30,6 +31,7 @@ describe("RET-06 — filiallararo tovar ko'chirish (e2e)", () => {
   let warehouseBId: number;
   let productId: number;
   let productId2: number;
+  let mainStoreId: number;
 
   beforeAll(async () => {
     const moduleRef: TestingModule = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -40,6 +42,7 @@ describe("RET-06 — filiallararo tovar ko'chirish (e2e)", () => {
     await app.init();
     dataSource = app.get(DataSource);
 
+    mainStoreId = await resolveMainStoreId(dataSource);
     sessions = await createAllRoleSessions(app, dataSource, SUFFIX);
     const adminToken = sessions[UserRole.ADMIN].token;
 
@@ -51,20 +54,22 @@ describe("RET-06 — filiallararo tovar ko'chirish (e2e)", () => {
     // To'g'ridan-to'g'ri `Product` repozitoriysi orqali — `supplies.e2e-spec.ts`
     // dagi izohga qarang: `POST /products` D1 agentining RET-01
     // (`base_unit_id`) ishi davom etayotgani sababli vaqtincha beqaror.
+    // MT-06 — `products` RLS ostida, yozuv ANIQ `mainStoreId` kontekstida.
     const productRepo = dataSource.getRepository(Product);
-    const storeId = await resolveMainStoreId(dataSource);
     async function makeProduct(tag: string): Promise<number> {
-      const product = await productRepo.save(productRepo.create({
-        store_id: storeId,
-        sku: `E2E-RET06-${tag}-${SUFFIX}`,
-        name: `E2E RET-06 mahsulot ${tag} ${SUFFIX}`,
-        category_id: categoryId,
-        unit_id: unitId,
-        base_unit_id: unitId,
-        purchase_price: 5000,
-        sale_price: 9000,
-        min_stock: 1,
-      }));
+      const product = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+        productRepo.save(productRepo.create({
+          store_id: mainStoreId,
+          sku: `E2E-RET06-${tag}-${SUFFIX}`,
+          name: `E2E RET-06 mahsulot ${tag} ${SUFFIX}`,
+          category_id: categoryId,
+          unit_id: unitId,
+          base_unit_id: unitId,
+          purchase_price: 5000,
+          sale_price: 9000,
+          min_stock: 1,
+        })),
+      );
       return product.id;
     }
     productId = await makeProduct('1');
@@ -84,19 +89,27 @@ describe("RET-06 — filiallararo tovar ko'chirish (e2e)", () => {
   }, 60_000);
 
   afterAll(async () => {
-    await dataSource.query(
-      'DELETE FROM warehouse_transfer_items WHERE transfer_id IN (SELECT id FROM warehouse_transfers WHERE from_warehouse_id = $1 OR to_warehouse_id = $1)',
-      [warehouseAId],
-    );
-    await dataSource.getRepository(WarehouseTransfer).delete({ from_warehouse_id: warehouseAId });
-    await dataSource.getRepository(StockMovement).delete({ product_id: productId });
-    await dataSource.getRepository(StockMovement).delete({ product_id: productId2 });
-    await dataSource.getRepository(Stock).delete({ product_id: productId });
-    await dataSource.getRepository(Stock).delete({ product_id: productId2 });
-    await dataSource.getRepository(Product).delete([productId, productId2]);
-    await dataSource.getRepository(Warehouse).delete(warehouseAId);
-    await dataSource.getRepository(Warehouse).delete(warehouseBId);
-    await dataSource.getRepository(Category).delete(categoryId);
+    // MT-06 — `warehouse_transfers`/`stock_movements`/`stock`/`products`/
+    // `warehouses`/`categories` RLS ostida. Birinchi so'rov aralash: ichki
+    // `SELECT id FROM warehouse_transfers` RLS ostidagi jadvaldan o'qiydi,
+    // shuning uchun u HAM kontekstga o'ralishi kerak (`warehouse_transfer_items`
+    // o'zi RLS ostida EMAS, lekin aks holda ichki SELECT 0 qator topadi).
+    // `units` RLS ostida EMAS.
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+      await dataSource.query(
+        'DELETE FROM warehouse_transfer_items WHERE transfer_id IN (SELECT id FROM warehouse_transfers WHERE from_warehouse_id = $1 OR to_warehouse_id = $1)',
+        [warehouseAId],
+      );
+      await dataSource.getRepository(WarehouseTransfer).delete({ from_warehouse_id: warehouseAId });
+      await dataSource.getRepository(StockMovement).delete({ product_id: productId });
+      await dataSource.getRepository(StockMovement).delete({ product_id: productId2 });
+      await dataSource.getRepository(Stock).delete({ product_id: productId });
+      await dataSource.getRepository(Stock).delete({ product_id: productId2 });
+      await dataSource.getRepository(Product).delete([productId, productId2]);
+      await dataSource.getRepository(Warehouse).delete(warehouseAId);
+      await dataSource.getRepository(Warehouse).delete(warehouseBId);
+      await dataSource.getRepository(Category).delete(categoryId);
+    });
     await dataSource.getRepository(Unit).delete(unitId);
     await deleteRoleSessions(dataSource, sessions);
     await app.close();
@@ -107,7 +120,10 @@ describe("RET-06 — filiallararo tovar ko'chirish (e2e)", () => {
   }
 
   async function quantityAt(warehouseId: number, product: number): Promise<number> {
-    const stock = await dataSource.getRepository(Stock).findOne({ where: { product_id: product, warehouse_id: warehouseId } });
+    // MT-06 — `stock` RLS ostida.
+    const stock = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      dataSource.getRepository(Stock).findOne({ where: { product_id: product, warehouse_id: warehouseId } }),
+    );
     return Number(stock?.quantity ?? 0);
   }
 
@@ -218,9 +234,12 @@ describe("RET-06 — filiallararo tovar ko'chirish (e2e)", () => {
       // Omborga FAQAT bitta marta 8 ta kirim tushgan bo'lishi kerak — 16, 24... emas.
       expect(await quantityAt(warehouseBId, productId)).toBe(beforeB + 8);
 
-      const movementCount = await dataSource.getRepository(StockMovement).count({
-        where: { reference_type: MovementReference.TRANSFER, reference_id: parallelTransferId, warehouse_id: warehouseBId },
-      });
+      // MT-06 — `stock_movements` RLS ostida.
+      const movementCount = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+        dataSource.getRepository(StockMovement).count({
+          where: { reference_type: MovementReference.TRANSFER, reference_id: parallelTransferId, warehouse_id: warehouseBId },
+        }),
+      );
       expect(movementCount).toBe(1);
     },
   );

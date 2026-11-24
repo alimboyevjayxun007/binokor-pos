@@ -16,8 +16,10 @@ import { DataSource } from 'typeorm';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
-import { AuditLog, Store, User, UserRole, UserStore } from '../src/database/entities/index.js';
+import { AuditLog, User, UserRole, UserStore } from '../src/database/entities/index.js';
 import { createAllRoleSessions, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
+import { resolveMainStoreId } from './helpers/fixtures.js';
+import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
 
 const SUFFIX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -57,10 +59,14 @@ describe("SEC-01 — foydalanuvchilar ro'yxati, isActive filtri va RBAC (e2e)", 
     // bo'lmasa `UsersService.findAll`/`findOne` endi uni UMUMAN ko'rmaydi
     // (MT-03 — boshqa do'kon xodimini "taxmin qilib" ko'rish mumkin emas).
     // Shu testda ADMIN BILAN BIR XIL do'konga biriktiriladi.
-    const mainStore = await dataSource.getRepository(Store).findOneBy({ name: "Asosiy do'kon" });
-    if (!mainStore) throw new Error("\"Asosiy do'kon\" topilmadi — 26-stores-and-tenancy.sql qo'llanganmi?");
-    await dataSource.getRepository(UserStore).save(
-      dataSource.getRepository(UserStore).create({ user_id: pendingUserId, store_id: mainStore.id }),
+    const mainStoreId = await resolveMainStoreId(dataSource);
+    // MT-06 — `user_stores` RLS ostida: to'g'ridan-to'g'ri (HTTP'siz) yozuv
+    // ANIQ do'kon kontekstida bajariladi, aks holda policy yozuvni rad etadi
+    // (`helpers/roles.ts` bilan BIR XIL naqsh).
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      dataSource.getRepository(UserStore).save(
+        dataSource.getRepository(UserStore).create({ user_id: pendingUserId, store_id: mainStoreId }),
+      ),
     );
   }, 60_000);
 

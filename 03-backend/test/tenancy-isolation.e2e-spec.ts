@@ -18,6 +18,7 @@ import { AppModule } from '../src/app.module.js';
 import { AuditLog, Store, Unit, User, UserRole, UserStore } from '../src/database/entities/index.js';
 import { createUnit } from './helpers/fixtures.js';
 import { buildStoreFixture, createSessionForStore, type StoreFixtureIds } from './fixtures/two-store.fixture.js';
+import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
 
 const SUFFIX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -51,23 +52,29 @@ describe("MT — ko'p-do'konlilik izolyatsiya matritsasi (e2e)", () => {
     // FK RESTRICT tartibida: avval sotuvlar/omborga bog'liq yozuvlar, keyin
     // mahsulot/mijoz/ta'minotchi/ombor/kategoriya, oxirida foydalanuvchi/do'kon.
     for (const ctx of [A, B]) {
-      await dataSource.query('DELETE FROM order_items WHERE order_id IN (SELECT id FROM orders WHERE store_id = $1)', [ctx.storeId]);
-      await dataSource.query('DELETE FROM payments WHERE order_id IN (SELECT id FROM orders WHERE store_id = $1)', [ctx.storeId]);
-      await dataSource.query('DELETE FROM orders WHERE store_id = $1', [ctx.storeId]);
-      await dataSource.query('DELETE FROM stock_movements WHERE store_id = $1', [ctx.storeId]);
-      await dataSource.query('DELETE FROM stock WHERE store_id = $1', [ctx.storeId]);
-      await dataSource.query('DELETE FROM warehouse_transfer_items WHERE transfer_id IN (SELECT id FROM warehouse_transfers WHERE store_id = $1)', [ctx.storeId]);
-      await dataSource.query('DELETE FROM warehouse_transfers WHERE store_id = $1', [ctx.storeId]);
-      await dataSource.query('DELETE FROM supply_items WHERE supply_id IN (SELECT id FROM supplies WHERE store_id = $1)', [ctx.storeId]);
-      await dataSource.query('DELETE FROM supplies WHERE store_id = $1', [ctx.storeId]);
-      await dataSource.query('DELETE FROM cash_shifts WHERE store_id = $1', [ctx.storeId]);
-      await dataSource.query('DELETE FROM products WHERE store_id = $1', [ctx.storeId]);
-      await dataSource.query('DELETE FROM customers WHERE store_id = $1', [ctx.storeId]);
-      await dataSource.query('DELETE FROM suppliers WHERE store_id = $1', [ctx.storeId]);
-      await dataSource.query('DELETE FROM warehouses WHERE store_id = $1', [ctx.storeId]);
-      await dataSource.query('DELETE FROM categories WHERE store_id = $1', [ctx.storeId]);
-      await dataSource.query('DELETE FROM order_number_counters WHERE store_id = $1', [ctx.storeId]);
-      await dataSource.getRepository(UserStore).delete({ store_id: ctx.storeId });
+      // MT-06 — tozalash HAM "do'konga tegishli" amal, ANIQ o'z do'koni
+      // kontekstida (bypass EMAS) — aks holda RLS bu DELETE'larni 0 qatorga
+      // tenglab, keyingi `User`/`Store` o'chirish FK RESTRICT bilan "iflos"
+      // baza qoldirardi (keyingi test fayliga "oqib" ketardi).
+      await runWithTenantContext({ storeId: ctx.storeId, bypass: false }, async () => {
+        await dataSource.query('DELETE FROM order_items WHERE order_id IN (SELECT id FROM orders WHERE store_id = $1)', [ctx.storeId]);
+        await dataSource.query('DELETE FROM payments WHERE order_id IN (SELECT id FROM orders WHERE store_id = $1)', [ctx.storeId]);
+        await dataSource.query('DELETE FROM orders WHERE store_id = $1', [ctx.storeId]);
+        await dataSource.query('DELETE FROM stock_movements WHERE store_id = $1', [ctx.storeId]);
+        await dataSource.query('DELETE FROM stock WHERE store_id = $1', [ctx.storeId]);
+        await dataSource.query('DELETE FROM warehouse_transfer_items WHERE transfer_id IN (SELECT id FROM warehouse_transfers WHERE store_id = $1)', [ctx.storeId]);
+        await dataSource.query('DELETE FROM warehouse_transfers WHERE store_id = $1', [ctx.storeId]);
+        await dataSource.query('DELETE FROM supply_items WHERE supply_id IN (SELECT id FROM supplies WHERE store_id = $1)', [ctx.storeId]);
+        await dataSource.query('DELETE FROM supplies WHERE store_id = $1', [ctx.storeId]);
+        await dataSource.query('DELETE FROM cash_shifts WHERE store_id = $1', [ctx.storeId]);
+        await dataSource.query('DELETE FROM products WHERE store_id = $1', [ctx.storeId]);
+        await dataSource.query('DELETE FROM customers WHERE store_id = $1', [ctx.storeId]);
+        await dataSource.query('DELETE FROM suppliers WHERE store_id = $1', [ctx.storeId]);
+        await dataSource.query('DELETE FROM warehouses WHERE store_id = $1', [ctx.storeId]);
+        await dataSource.query('DELETE FROM categories WHERE store_id = $1', [ctx.storeId]);
+        await dataSource.query('DELETE FROM order_number_counters WHERE store_id = $1', [ctx.storeId]);
+        await dataSource.getRepository(UserStore).delete({ store_id: ctx.storeId });
+      });
       await dataSource.getRepository(User).delete(ctx.admin.id);
       await dataSource.getRepository(Store).delete(ctx.storeId);
     }
@@ -87,9 +94,13 @@ describe("MT — ko'p-do'konlilik izolyatsiya matritsasi (e2e)", () => {
       const res = await authedA('post', `/api/v1/categories?storeId=${B.storeId}`)
         .send({ name: `MT-02 kategoriya ${SUFFIX}` })
         .expect(201);
-      const row = await dataSource.query('SELECT store_id FROM categories WHERE id = $1', [res.body.data.id]);
+      const row = await runWithTenantContext({ storeId: A.storeId, bypass: false }, () =>
+        dataSource.query('SELECT store_id FROM categories WHERE id = $1', [res.body.data.id]),
+      );
       expect(Number(row[0].store_id)).toBe(A.storeId);
-      await dataSource.query('DELETE FROM categories WHERE id = $1', [res.body.data.id]);
+      await runWithTenantContext({ storeId: A.storeId, bypass: false }, () =>
+        dataSource.query('DELETE FROM categories WHERE id = $1', [res.body.data.id]),
+      );
     });
 
     it("DTO'larda store_id/storeId maydoni yo'qligi (grep-asosli, MT-02)", async () => {
@@ -116,7 +127,9 @@ describe("MT — ko'p-do'konlilik izolyatsiya matritsasi (e2e)", () => {
     });
     it('DELETE /categories/:A_id — B uchun 404, yozuv o\'zgarmaydi', async () => {
       await authedB('delete', `/api/v1/categories/${A.categoryId}`).expect(404);
-      const row = await dataSource.query('SELECT id FROM categories WHERE id = $1', [A.categoryId]);
+      const row = await runWithTenantContext({ storeId: A.storeId, bypass: false }, () =>
+        dataSource.query('SELECT id FROM categories WHERE id = $1', [A.categoryId]),
+      );
       expect(row).toHaveLength(1);
     });
   });

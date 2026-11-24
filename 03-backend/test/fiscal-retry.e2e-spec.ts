@@ -19,7 +19,9 @@ import { runFiscalRetry } from '../src/database/fiscal-retry.js';
 import { createAllRoleSessions, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
 import {
   addStock, createCategory, createCustomer, createOrder, createProduct, createUnit, createWarehouse,
+  resolveMainStoreId,
 } from './helpers/fixtures.js';
+import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
 
 const SUFFIX = `fretry${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
@@ -31,6 +33,7 @@ describe('E1 — fiscal:retry fon-job va offlayn-urinish oynasi (e2e)', () => {
   let unitId: number;
   let warehouseId: number;
   let customerId: number;
+  let mainStoreId: number;
   const productIds: number[] = [];
   const orderIds: number[] = [];
 
@@ -43,6 +46,7 @@ describe('E1 — fiscal:retry fon-job va offlayn-urinish oynasi (e2e)', () => {
     await app.init();
     dataSource = app.get(DataSource);
 
+    mainStoreId = await resolveMainStoreId(dataSource);
     sessions = await createAllRoleSessions(app, dataSource, SUFFIX);
     const adminToken = sessions[UserRole.ADMIN].token;
     categoryId = await createCategory(app, adminToken, SUFFIX);
@@ -52,19 +56,29 @@ describe('E1 — fiscal:retry fon-job va offlayn-urinish oynasi (e2e)', () => {
   });
 
   afterAll(async () => {
+    // MT-06 — `fiscal_receipts`/`orders`/`stock_movements`/`products`/
+    // `customers`/`categories` RLS ostida; `payments`/`order_items`/
+    // `audit_logs` esa EMAS (store_id ustuni yo'q) — ANIQ kontekst FAQAT
+    // kerakli jadvallar uchun.
     if (orderIds.length > 0) {
-      await dataSource.getRepository(FiscalReceipt).delete({ order_id: In(orderIds) });
+      await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+        dataSource.getRepository(FiscalReceipt).delete({ order_id: In(orderIds) }),
+      );
       await dataSource.getRepository(Payment).delete({ order_id: In(orderIds) });
       await dataSource.getRepository(OrderItem).delete({ order_id: In(orderIds) });
       await dataSource.getRepository(AuditLog).delete({ entity: 'orders', entity_id: In(orderIds.map(String)) });
-      await dataSource.getRepository(Order).delete(orderIds);
+      await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+        dataSource.getRepository(Order).delete(orderIds),
+      );
     }
-    if (productIds.length > 0) {
-      await dataSource.getRepository(StockMovement).delete({ product_id: In(productIds) });
-      await dataSource.getRepository(Product).delete(productIds);
-    }
-    await dataSource.getRepository(Customer).delete(customerId);
-    await dataSource.getRepository(Category).delete(categoryId);
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+      if (productIds.length > 0) {
+        await dataSource.getRepository(StockMovement).delete({ product_id: In(productIds) });
+        await dataSource.getRepository(Product).delete(productIds);
+      }
+      await dataSource.getRepository(Customer).delete(customerId);
+      await dataSource.getRepository(Category).delete(categoryId);
+    });
     await deleteRoleSessions(dataSource, sessions);
     await app.close();
   });
@@ -86,7 +100,9 @@ describe('E1 — fiscal:retry fon-job va offlayn-urinish oynasi (e2e)', () => {
     // Yangi sotuv yaratilgandagi fire-and-forget fiskallashtirish tugaguncha kutamiz.
     const deadline = Date.now() + 2000;
     while (Date.now() < deadline) {
-      const count = await dataSource.getRepository(FiscalReceipt).count({ where: { order_id: orderId } });
+      const count = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+        dataSource.getRepository(FiscalReceipt).count({ where: { order_id: orderId } }),
+      );
       if (count > 0) break;
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
@@ -99,12 +115,16 @@ describe('E1 — fiscal:retry fon-job va offlayn-urinish oynasi (e2e)', () => {
     const result = await runFiscalRetry(dataSource, { apiKey: '', baseUrl: '', maxRetries: 10, orderIds: [orderId] });
     expect(result.checked).toBeGreaterThanOrEqual(1);
 
-    const order = await dataSource.getRepository(Order).findOneOrFail({ where: { id: orderId } });
+    const order = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      dataSource.getRepository(Order).findOneOrFail({ where: { id: orderId } }),
+    );
     expect(order.fiscal_status).toBe(FiscalStatus.SOZLANMAGAN);
     expect(order.fiscal_retry_count).toBe(1);
     expect(order.fiscal_last_retry_at).not.toBeNull();
 
-    const receipts = await dataSource.getRepository(FiscalReceipt).find({ where: { order_id: orderId } });
+    const receipts = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      dataSource.getRepository(FiscalReceipt).find({ where: { order_id: orderId } }),
+    );
     // 1-tasi — sotuv yaratilgandagi ichki urinish, 2-tasi — fon-job.
     expect(receipts.length).toBeGreaterThanOrEqual(2);
 
@@ -162,29 +182,36 @@ describe('E1 — fiscal:retry fon-job va offlayn-urinish oynasi (e2e)', () => {
     // "Job A" — qatorni qulflab, hali COMMIT QILMAYMIZ (boshqa fon-job
     // nusxasi SHU PAYTDA ishlab turganini simulyatsiya qiladi).
     let jobBResult: { checked: number; succeeded: number; exhausted: number } | undefined;
-    await dataSource.transaction(async (manager) => {
-      const lockedOrder = await manager
-        .getRepository(Order)
-        .createQueryBuilder('o')
-        .setLock('pessimistic_write', undefined, ['o'])
-        .where('o.id = :orderId', { orderId })
-        .getOne();
-      expect(lockedOrder).not.toBeNull();
+    // MT-06 — "Job A" o'qishi RLS ostida (`orders`), ANIQ `mainStoreId`
+    // kontekstida; `runFiscalRetry` (Job B) o'z `withSuperadminContext()`
+    // qoplamasiga ega, tashqi kontekstdan mustaqil.
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      dataSource.transaction(async (manager) => {
+        const lockedOrder = await manager
+          .getRepository(Order)
+          .createQueryBuilder('o')
+          .setLock('pessimistic_write', undefined, ['o'])
+          .where('o.id = :orderId', { orderId })
+          .getOne();
+        expect(lockedOrder).not.toBeNull();
 
-      // "Job B" — aynan shu sotuv ustida, qator ALLAQACHON band paytida
-      // (alohida ulanish/tranzaksiya orqali, `dataSource` yangi connection
-      // oladi, shuning uchun o'z-o'zini bloklamaydi).
-      jobBResult = await runFiscalRetry(dataSource, {
-        apiKey: '', baseUrl: '', maxRetries: 10, orderIds: [orderId],
-      });
-      // Job A hali hech narsa o'zgartirmadi (faqat o'qib qulfladi) — shuning
-      // uchun tranzaksiya shu yerda oddiy qaytib, COMMIT bo'ladi (qulf bo'shaydi).
-    });
+        // "Job B" — aynan shu sotuv ustida, qator ALLAQACHON band paytida
+        // (alohida ulanish/tranzaksiya orqali, `dataSource` yangi connection
+        // oladi, shuning uchun o'z-o'zini bloklamaydi).
+        jobBResult = await runFiscalRetry(dataSource, {
+          apiKey: '', baseUrl: '', maxRetries: 10, orderIds: [orderId],
+        });
+        // Job A hali hech narsa o'zgartirmadi (faqat o'qib qulfladi) — shuning
+        // uchun tranzaksiya shu yerda oddiy qaytib, COMMIT bo'ladi (qulf bo'shaydi).
+      }),
+    );
 
     // Job B qatorni band deb topib, HECH QANDAY sotuvni ishlov bermagan.
     expect(jobBResult?.checked).toBe(0);
 
-    const afterSkip = await dataSource.getRepository(Order).findOneOrFail({ where: { id: orderId } });
+    const afterSkip = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      dataSource.getRepository(Order).findOneOrFail({ where: { id: orderId } }),
+    );
     expect(afterSkip.fiscal_retry_count).toBe(0);
     expect(afterSkip.fiscal_last_retry_at).toBeNull();
 
@@ -194,10 +221,14 @@ describe('E1 — fiscal:retry fon-job va offlayn-urinish oynasi (e2e)', () => {
     });
     expect(normalRun.checked).toBe(1);
 
-    const order = await dataSource.getRepository(Order).findOneOrFail({ where: { id: orderId } });
+    const order = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      dataSource.getRepository(Order).findOneOrFail({ where: { id: orderId } }),
+    );
     expect(order.fiscal_retry_count).toBe(1);
 
-    const receipts = await dataSource.getRepository(FiscalReceipt).find({ where: { order_id: orderId } });
+    const receipts = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      dataSource.getRepository(FiscalReceipt).find({ where: { order_id: orderId } }),
+    );
     // 1-tasi — sotuv yaratilgandagi ICHKI urinish, 2-tasi — YAGONA fon-job
     // urinishi. "Job B"ning band paytidagi urinishi HECH QANDAY yozuv
     // qoldirmagan — dublikat yo'q, jami 2, 3 EMAS.
@@ -218,14 +249,18 @@ describe('E1 — fiscal:retry fon-job va offlayn-urinish oynasi (e2e)', () => {
     const result = await runFiscalRetry(dataSource, { apiKey: '', baseUrl: '', maxRetries: 1, orderIds: [orderId] });
     expect(result.exhausted).toBeGreaterThanOrEqual(1);
 
-    const order = await dataSource.getRepository(Order).findOneOrFail({ where: { id: orderId } });
+    const order = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      dataSource.getRepository(Order).findOneOrFail({ where: { id: orderId } }),
+    );
     expect(order.fiscal_status).toBe(FiscalStatus.URINISH_TUGADI);
     expect(order.fiscal_retry_count).toBe(1);
 
     // Chegaradan oshgan sotuv fon-job KEYINGI yurishida qayta tanlanmaydi
     // (SOZLANMAGAN/KUTILMOQDA emas) — qo'lda tekshirish kerak.
     const secondRun = await runFiscalRetry(dataSource, { apiKey: '', baseUrl: '', maxRetries: 1, orderIds: [orderId] });
-    const refreshed = await dataSource.getRepository(Order).findOneOrFail({ where: { id: orderId } });
+    const refreshed = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      dataSource.getRepository(Order).findOneOrFail({ where: { id: orderId } }),
+    );
     expect(refreshed.fiscal_retry_count).toBe(1);
     void secondRun;
   });
@@ -234,9 +269,11 @@ describe('E1 — fiscal:retry fon-job va offlayn-urinish oynasi (e2e)', () => {
     const orderId = await makeOrder();
     // Offlayn oynadan "o'tgan" holatni simulyatsiya qilish uchun yaratilgan
     // vaqtni to'g'ridan-to'g'ri eskirtiramiz (haqiqiy 48 soat kutish o'rniga).
-    await dataSource.getRepository(Order).update(orderId, {
-      created_at: new Date(Date.now() - 50 * 60 * 60 * 1000),
-    });
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      dataSource.getRepository(Order).update(orderId, {
+        created_at: new Date(Date.now() - 50 * 60 * 60 * 1000),
+      }),
+    );
 
     const res = await request(app.getHttpServer())
       .get('/api/v1/fiscal/offline-warnings')

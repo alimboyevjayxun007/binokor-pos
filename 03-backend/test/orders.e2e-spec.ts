@@ -18,8 +18,9 @@ import {
 import { createAllRoleSessions, createRoleSession, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
 import {
   addStock, createCategory, createCustomer, createOrder as createOrderFixture, createProduct, createUnit,
-  createWarehouse,
+  createWarehouse, resolveMainStoreId,
 } from './helpers/fixtures.js';
+import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
 
 const SUFFIX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const ALLOWED_ROLES = [UserRole.ADMIN, UserRole.MENEJER, UserRole.SOTUVCHI];
@@ -34,6 +35,7 @@ describe("SEC-04 — OMBORCHI kassa/sotuv qila olmaydi (e2e)", () => {
   let warehouseId: number;
   let productId: number;
   let customerId: number;
+  let mainStoreId: number;
   const createdOrderIds: number[] = [];
 
   beforeAll(async () => {
@@ -45,6 +47,7 @@ describe("SEC-04 — OMBORCHI kassa/sotuv qila olmaydi (e2e)", () => {
     await app.init();
     dataSource = app.get(DataSource);
 
+    mainStoreId = await resolveMainStoreId(dataSource);
     sessions = await createAllRoleSessions(app, dataSource, SUFFIX);
     const adminToken = sessions[UserRole.ADMIN].token;
 
@@ -82,16 +85,21 @@ describe("SEC-04 — OMBORCHI kassa/sotuv qila olmaydi (e2e)", () => {
       new Set([...createdOrderIds, ...relatedItems.map((item) => item.order_id)]),
     );
 
-    if (orderIds.length > 0) {
-      await dataSource.getRepository(Payment).delete({ order_id: In(orderIds) });
-      await orderItemRepo.delete({ order_id: In(orderIds) });
-      await dataSource.getRepository(Order).delete(orderIds);
-    }
-    await dataSource.getRepository(StockMovement).delete({ product_id: productId });
-    await dataSource.getRepository(Product).delete(productId);
-    await dataSource.getRepository(Customer).delete(customerId);
-    await dataSource.getRepository(Warehouse).delete(warehouseId);
-    await dataSource.getRepository(Category).delete(categoryId);
+    // MT-06 — `orders`/`stock_movements`/`products`/`customers`/`warehouses`/
+    // `categories` RLS ostida (`payments`/`order_items` esa EMAS), ANIQ
+    // `mainStoreId` kontekstida tozalanadi.
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+      if (orderIds.length > 0) {
+        await dataSource.getRepository(Payment).delete({ order_id: In(orderIds) });
+        await orderItemRepo.delete({ order_id: In(orderIds) });
+        await dataSource.getRepository(Order).delete(orderIds);
+      }
+      await dataSource.getRepository(StockMovement).delete({ product_id: productId });
+      await dataSource.getRepository(Product).delete(productId);
+      await dataSource.getRepository(Customer).delete(customerId);
+      await dataSource.getRepository(Warehouse).delete(warehouseId);
+      await dataSource.getRepository(Category).delete(categoryId);
+    });
     await dataSource.getRepository(Unit).delete(unitId);
     await deleteRoleSessions(dataSource, sessions);
     await app.close();
@@ -554,6 +562,7 @@ describe('DE-FIX band 3/4 — narx override audit va qarz limiti override (e2e)'
   let categoryId: number;
   let unitId: number;
   let warehouseId: number;
+  let mainStoreId: number;
   const createdOrderIds: number[] = [];
   const createdProductIds: number[] = [];
   const createdCustomerIds: number[] = [];
@@ -567,6 +576,7 @@ describe('DE-FIX band 3/4 — narx override audit va qarz limiti override (e2e)'
     await app.init();
     dataSource = app.get(DataSource);
 
+    mainStoreId = await resolveMainStoreId(dataSource);
     sessions = await createAllRoleSessions(app, dataSource, `${SUFFIX}-defix34`);
     const adminToken = sessions[UserRole.ADMIN].token;
 
@@ -581,15 +591,18 @@ describe('DE-FIX band 3/4 — narx override audit va qarz limiti override (e2e)'
       await dataSource.getRepository(AuditLog).delete({ entity: 'orders', entity_id: In(createdOrderIds.map(String)) });
       await dataSource.getRepository(Payment).delete({ order_id: In(createdOrderIds) });
       await orderItemRepo.delete({ order_id: In(createdOrderIds) });
-      await dataSource.getRepository(Order).delete(createdOrderIds);
     }
-    if (createdProductIds.length > 0) {
-      await dataSource.getRepository(StockMovement).delete({ product_id: In(createdProductIds) });
-      await dataSource.getRepository(Product).delete(createdProductIds);
-    }
-    if (createdCustomerIds.length > 0) await dataSource.getRepository(Customer).delete(createdCustomerIds);
-    await dataSource.getRepository(Warehouse).delete(warehouseId);
-    await dataSource.getRepository(Category).delete(categoryId);
+    // MT-06 — RLS ostidagi jadvallarga ANIQ `mainStoreId` kontekstida.
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+      if (createdOrderIds.length > 0) await dataSource.getRepository(Order).delete(createdOrderIds);
+      if (createdProductIds.length > 0) {
+        await dataSource.getRepository(StockMovement).delete({ product_id: In(createdProductIds) });
+        await dataSource.getRepository(Product).delete(createdProductIds);
+      }
+      if (createdCustomerIds.length > 0) await dataSource.getRepository(Customer).delete(createdCustomerIds);
+      await dataSource.getRepository(Warehouse).delete(warehouseId);
+      await dataSource.getRepository(Category).delete(categoryId);
+    });
     await dataSource.getRepository(Unit).delete(unitId);
     await deleteRoleSessions(dataSource, sessions);
     await app.close();

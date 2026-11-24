@@ -18,7 +18,9 @@ import {
 import { createAllRoleSessions, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
 import {
   addStock, createCategory, createCustomer, createOrder, createProduct, createUnit, createWarehouse,
+  resolveMainStoreId,
 } from './helpers/fixtures.js';
+import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
 
 const SUFFIX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -31,6 +33,7 @@ describe('PII niqoblash va anonimlashtirish — mijozlar (e2e)', () => {
   let unitId: number;
   let warehouseId: number;
   let productId: number;
+  let mainStoreId: number;
 
   beforeAll(async () => {
     const moduleRef: TestingModule = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -41,6 +44,7 @@ describe('PII niqoblash va anonimlashtirish — mijozlar (e2e)', () => {
     await app.init();
     dataSource = app.get(DataSource);
 
+    mainStoreId = await resolveMainStoreId(dataSource);
     sessions = await createAllRoleSessions(app, dataSource, SUFFIX);
     const adminToken = sessions[UserRole.ADMIN].token;
 
@@ -66,10 +70,13 @@ describe('PII niqoblash va anonimlashtirish — mijozlar (e2e)', () => {
   }, 60_000);
 
   afterAll(async () => {
-    await dataSource.getRepository(StockMovement).delete({ product_id: productId });
-    await dataSource.getRepository(Product).delete(productId);
-    await dataSource.getRepository(Warehouse).delete(warehouseId);
-    await dataSource.getRepository(Category).delete(categoryId);
+    // MT-06 — RLS ostidagi jadvallarga tozalash ANIQ `mainStoreId` kontekstida.
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+      await dataSource.getRepository(StockMovement).delete({ product_id: productId });
+      await dataSource.getRepository(Product).delete(productId);
+      await dataSource.getRepository(Warehouse).delete(warehouseId);
+      await dataSource.getRepository(Category).delete(categoryId);
+    });
     await dataSource.getRepository(Unit).delete(unitId);
     await deleteRoleSessions(dataSource, sessions);
     await app.close();
@@ -96,7 +103,9 @@ describe('PII niqoblash va anonimlashtirish — mijozlar (e2e)', () => {
     });
 
     afterAll(async () => {
-      await dataSource.getRepository(Customer).delete(customerId);
+      await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+        dataSource.getRepository(Customer).delete(customerId),
+      );
     });
 
     it("GET /customers — OMBORCHI javobida phone/address/inn/email yo'q", async () => {
@@ -145,12 +154,19 @@ describe('PII niqoblash va anonimlashtirish — mijozlar (e2e)', () => {
     });
 
     afterAll(async () => {
+      // `payments`/`order_items` — store_id USTUNI yo'q (RLS'dan tashqarida,
+      // MT-06 strukturaviy testiga qarang), `orders`/`customers` esa RLS
+      // ostida, shuning uchun ANIQ `mainStoreId` kontekstida.
       if (orderId) {
         await dataSource.getRepository(Payment).delete({ order_id: orderId });
         await dataSource.getRepository(OrderItem).delete({ order_id: orderId });
-        await dataSource.getRepository(Order).delete(orderId);
+        await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+          dataSource.getRepository(Order).delete(orderId),
+        );
       }
-      await dataSource.getRepository(Customer).delete(customerWithSalesId);
+      await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+        dataSource.getRepository(Customer).delete(customerWithSalesId),
+      );
     });
 
     it('DELETE — sotuvi bor mijoz uchun 409', async () => {
@@ -218,7 +234,9 @@ describe('PII niqoblash va anonimlashtirish — mijozlar (e2e)', () => {
     it('Sotuvsiz mijoz uchun DELETE hozirgidek jismonan o\'chiradi', async () => {
       const soloCustomerId = await createCustomer(app, sessions[UserRole.ADMIN].token, `solo-${SUFFIX}`);
       await authed(UserRole.ADMIN).delete(`/api/v1/customers/${soloCustomerId}`).expect(204);
-      const check = await dataSource.getRepository(Customer).findOne({ where: { id: soloCustomerId } });
+      const check = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+        dataSource.getRepository(Customer).findOne({ where: { id: soloCustomerId } }),
+      );
       expect(check).toBeNull();
     });
   });
@@ -233,7 +251,11 @@ describe('PII niqoblash va anonimlashtirish — mijozlar (e2e)', () => {
     const createdIds: number[] = [];
 
     afterAll(async () => {
-      if (createdIds.length) await dataSource.getRepository(Customer).delete(createdIds);
+      if (createdIds.length) {
+        await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+          dataSource.getRepository(Customer).delete(createdIds),
+        );
+      }
     });
 
     it('POST /customers — OMBORCHI uchun 403', async () => {
@@ -314,10 +336,12 @@ describe('PII niqoblash va anonimlashtirish — mijozlar (e2e)', () => {
         await dataSource.getRepository(Payment).delete({ order_id: orderId });
         await dataSource.getRepository(OrderItem).delete({ order_id: orderId });
       }
-      if (fifoOrderIds.length) await dataSource.getRepository(Order).delete(fifoOrderIds);
-      await dataSource.getRepository(StockMovement).delete({ product_id: fifoProductId });
-      await dataSource.getRepository(Product).delete(fifoProductId);
-      await dataSource.getRepository(Customer).delete(fifoCustomerId);
+      await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+        if (fifoOrderIds.length) await dataSource.getRepository(Order).delete(fifoOrderIds);
+        await dataSource.getRepository(StockMovement).delete({ product_id: fifoProductId });
+        await dataSource.getRepository(Product).delete(fifoProductId);
+        await dataSource.getRepository(Customer).delete(fifoCustomerId);
+      });
     });
 
     it("ochiq buyurtma yo'q mijozga to'lov -> 409", async () => {
@@ -327,7 +351,9 @@ describe('PII niqoblash va anonimlashtirish — mijozlar (e2e)', () => {
         .send({ amount: 1000, method: 'NAQD' })
         .expect(409);
       expect(res.body.message).toContain("to'lanmagan buyurtmalari yo'q");
-      await dataSource.getRepository(Customer).delete(soloId);
+      await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+        dataSource.getRepository(Customer).delete(soloId),
+      );
     });
 
     it("umumiy qarzdan ortiq to'lov -> 409 (tranzaksiya bekor, hech narsa yozilmaydi)", async () => {
@@ -431,10 +457,12 @@ describe('PII niqoblash va anonimlashtirish — mijozlar (e2e)', () => {
       } finally {
         await dataSource.getRepository(Payment).delete({ order_id: raceOrder.id as number });
         await dataSource.getRepository(OrderItem).delete({ order_id: raceOrder.id as number });
-        await dataSource.getRepository(Order).delete(raceOrder.id as number);
-        await dataSource.getRepository(StockMovement).delete({ product_id: raceProduct.id });
-        await dataSource.getRepository(Product).delete(raceProduct.id);
-        await dataSource.getRepository(Customer).delete(raceCustomerId);
+        await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+          await dataSource.getRepository(Order).delete(raceOrder.id as number);
+          await dataSource.getRepository(StockMovement).delete({ product_id: raceProduct.id });
+          await dataSource.getRepository(Product).delete(raceProduct.id);
+          await dataSource.getRepository(Customer).delete(raceCustomerId);
+        });
       }
     }, 30_000);
   });

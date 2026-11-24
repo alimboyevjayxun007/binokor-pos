@@ -22,7 +22,8 @@ import {
   Category, Order, OrderItem, Payment, Product, Stock, StockMovement, Unit, User, UserRole, Warehouse,
 } from '../src/database/entities/index.js';
 import { createAllRoleSessions, createRoleSession, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
-import { addStock, createCategory, createOrder, createUnit, createWarehouse } from './helpers/fixtures.js';
+import { addStock, createCategory, createOrder, createUnit, createWarehouse, resolveMainStoreId } from './helpers/fixtures.js';
+import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
 
 const SUFFIX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -34,6 +35,7 @@ describe('DAT-05 — bog\'liq yozuv bilan DELETE -> 409 (500 emas)', () => {
 
   let categoryId: number;
   let unitId: number;
+  let mainStoreId: number;
 
   beforeAll(async () => {
     const moduleRef: TestingModule = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -44,6 +46,7 @@ describe('DAT-05 — bog\'liq yozuv bilan DELETE -> 409 (500 emas)', () => {
     await app.init();
     dataSource = app.get(DataSource);
 
+    mainStoreId = await resolveMainStoreId(dataSource);
     sessions = await createAllRoleSessions(app, dataSource, SUFFIX);
     adminToken = sessions[UserRole.ADMIN].token;
 
@@ -53,7 +56,9 @@ describe('DAT-05 — bog\'liq yozuv bilan DELETE -> 409 (500 emas)', () => {
 
   afterAll(async () => {
     await deleteRoleSessions(dataSource, sessions);
-    await dataSource.getRepository(Category).delete(categoryId);
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      dataSource.getRepository(Category).delete(categoryId),
+    );
     await dataSource.getRepository(Unit).delete(unitId);
     await app.close();
   });
@@ -85,9 +90,11 @@ describe('DAT-05 — bog\'liq yozuv bilan DELETE -> 409 (500 emas)', () => {
     }, 30_000);
 
     afterAll(async () => {
-      await dataSource.getRepository(StockMovement).delete({ product_id: productId });
-      await dataSource.getRepository(Product).delete(productId);
-      await dataSource.getRepository(Warehouse).delete(warehouseId);
+      await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+        await dataSource.getRepository(StockMovement).delete({ product_id: productId });
+        await dataSource.getRepository(Product).delete(productId);
+        await dataSource.getRepository(Warehouse).delete(warehouseId);
+      });
     });
 
     it("DELETE /products/:id -> 409 (500 emas), aniq o'zbekcha xabar", async () => {
@@ -123,14 +130,18 @@ describe('DAT-05 — bog\'liq yozuv bilan DELETE -> 409 (500 emas)', () => {
       await addStock(app, adminToken, { productId, warehouseId, quantity: 5 });
       // Qoldiqni 0 ga qaytarish — `hasStock` (quantity>0) tekshiruvi EMAS,
       // aynan `stock_movements` tarixi FK cheklovi sinalishi uchun.
-      await dataSource.getRepository(Stock)
-        .update({ warehouse_id: warehouseId, product_id: productId }, { quantity: 0 });
+      await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+        dataSource.getRepository(Stock)
+          .update({ warehouse_id: warehouseId, product_id: productId }, { quantity: 0 }),
+      );
     }, 30_000);
 
     afterAll(async () => {
-      await dataSource.getRepository(StockMovement).delete({ product_id: productId });
-      await dataSource.getRepository(Product).delete(productId);
-      await dataSource.getRepository(Warehouse).delete(warehouseId);
+      await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+        await dataSource.getRepository(StockMovement).delete({ product_id: productId });
+        await dataSource.getRepository(Product).delete(productId);
+        await dataSource.getRepository(Warehouse).delete(warehouseId);
+      });
     });
 
     it("DELETE /warehouses/:id -> 409 (500 emas), qoldiq 0 bo'lsa ham (harakat tarixi bor)", async () => {
@@ -171,9 +182,11 @@ describe('DAT-05 — bog\'liq yozuv bilan DELETE -> 409 (500 emas)', () => {
     }, 30_000);
 
     afterAll(async () => {
-      await dataSource.getRepository(StockMovement).delete({ product_id: productId });
-      await dataSource.getRepository(Product).delete(productId);
-      await dataSource.getRepository(Warehouse).delete(warehouseId);
+      await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+        await dataSource.getRepository(StockMovement).delete({ product_id: productId });
+        await dataSource.getRepository(Product).delete(productId);
+        await dataSource.getRepository(Warehouse).delete(warehouseId);
+      });
       await dataSource.getRepository(User).delete(movementUser.id);
     });
 
@@ -242,10 +255,12 @@ describe('DAT-05 — bog\'liq yozuv bilan DELETE -> 409 (500 emas)', () => {
     afterAll(async () => {
       await dataSource.getRepository(Payment).delete({ order_id: orderId });
       await dataSource.getRepository(OrderItem).delete({ order_id: orderId });
-      await dataSource.getRepository(Order).delete(orderId);
-      await dataSource.getRepository(StockMovement).delete({ product_id: productId });
-      await dataSource.getRepository(Product).delete(productId);
-      await dataSource.getRepository(Warehouse).delete(warehouseId);
+      await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+        await dataSource.getRepository(Order).delete(orderId);
+        await dataSource.getRepository(StockMovement).delete({ product_id: productId });
+        await dataSource.getRepository(Product).delete(productId);
+        await dataSource.getRepository(Warehouse).delete(warehouseId);
+      });
       await dataSource.getRepository(User).delete(paymentUser.id);
     });
 

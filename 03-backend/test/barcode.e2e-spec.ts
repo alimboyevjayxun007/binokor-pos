@@ -13,7 +13,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { Category, Product, StockMovement, UserRole } from '../src/database/entities/index.js';
 import { createAllRoleSessions, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
-import { addStock, createCategory, createUnit, createWarehouse } from './helpers/fixtures.js';
+import { addStock, createCategory, createUnit, createWarehouse, resolveMainStoreId } from './helpers/fixtures.js';
+import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
 
 const SUFFIX = `bc${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 let skuCounter = 0;
@@ -25,6 +26,7 @@ describe('POS-01 — shtrix-kod bo\'yicha tez qidiruv (e2e)', () => {
   let categoryId: number;
   let unitId: number;
   let warehouseId: number;
+  let mainStoreId: number;
   const productIds: number[] = [];
 
   beforeAll(async () => {
@@ -36,6 +38,7 @@ describe('POS-01 — shtrix-kod bo\'yicha tez qidiruv (e2e)', () => {
     await app.init();
     dataSource = app.get(DataSource);
 
+    mainStoreId = await resolveMainStoreId(dataSource);
     sessions = await createAllRoleSessions(app, dataSource, SUFFIX);
     const adminToken = sessions[UserRole.ADMIN].token;
     categoryId = await createCategory(app, adminToken, SUFFIX);
@@ -44,11 +47,15 @@ describe('POS-01 — shtrix-kod bo\'yicha tez qidiruv (e2e)', () => {
   });
 
   afterAll(async () => {
-    if (productIds.length > 0) {
-      await dataSource.getRepository(StockMovement).delete({ product_id: In(productIds) });
-      await dataSource.getRepository(Product).delete(productIds);
-    }
-    await dataSource.getRepository(Category).delete(categoryId);
+    // MT-06 — `stock_movements`/`products`/`categories` RLS ostida, tozalash
+    // ANIQ `mainStoreId` kontekstida (aks holda DELETE 0 qatorga tegadi).
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+      if (productIds.length > 0) {
+        await dataSource.getRepository(StockMovement).delete({ product_id: In(productIds) });
+        await dataSource.getRepository(Product).delete(productIds);
+      }
+      await dataSource.getRepository(Category).delete(categoryId);
+    });
     await deleteRoleSessions(dataSource, sessions);
     await app.close();
   });

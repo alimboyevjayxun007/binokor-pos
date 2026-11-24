@@ -16,6 +16,7 @@ import { AppModule } from '../src/app.module.js';
 import {
   AuditLog, Category, Product, Store, Unit, User, UserRole, UserStore,
 } from '../src/database/entities/index.js';
+import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
 
 const TEST_EMAIL = `e2e-audit-${Date.now()}@binokor.uz`;
 const TEST_PASSWORD = 'Parol123!';
@@ -63,8 +64,10 @@ describe('Audit jurnali (e2e)', () => {
     const mainStore = await dataSource.getRepository(Store).findOneBy({ name: "Asosiy do'kon" });
     if (!mainStore) throw new Error("\"Asosiy do'kon\" topilmadi — 26-stores-and-tenancy.sql qo'llanganmi?");
     mainStoreId = mainStore.id;
-    await dataSource.getRepository(UserStore).save(
-      dataSource.getRepository(UserStore).create({ user_id: adminUser.id, store_id: mainStoreId }),
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      dataSource.getRepository(UserStore).save(
+        dataSource.getRepository(UserStore).create({ user_id: adminUser.id, store_id: mainStoreId }),
+      ),
     );
 
     const adminLogin = await request(app.getHttpServer())
@@ -178,25 +181,31 @@ describe('Audit jurnali (e2e)', () => {
   it("narx o'zgarishi (PATCH /products/:id) uchun to'g'ri audit yozuvi yaratiladi (ACCEPTANCE.md SYS-02)", async () => {
     // `binokor_test` seed qilinmagan — mahsulot uchun kerakli minimal FK
     // (kategoriya, o'lchov birligi) to'g'ridan-to'g'ri repozitoriy orqali yaratiladi.
+    // MT-06 — `categories`/`products` RLS ostida, shuning uchun ANIQ
+    // `mainStoreId` kontekstida (bypass EMAS).
     const categories = dataSource.getRepository(Category);
     const units = dataSource.getRepository(Unit);
     const products = dataSource.getRepository(Product);
 
-    const category = await categories.save(
-      categories.create({ store_id: mainStoreId, name: `Audit-test kategoriya ${Date.now()}`, slug: `audit-test-kat-${Date.now()}` }),
+    const category = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      categories.save(
+        categories.create({ store_id: mainStoreId, name: `Audit-test kategoriya ${Date.now()}`, slug: `audit-test-kat-${Date.now()}` }),
+      ),
     );
     const unit = await units.save(units.create({ name: `Audit-test birlik ${Date.now()}`, short_name: 'dona' }));
-    const product = await products.save(
-      products.create({
-        store_id: mainStoreId,
-        sku: `AUDIT-TEST-${Date.now()}`,
-        name: 'Audit test mahsuloti',
-        category_id: category.id,
-        unit_id: unit.id,
-        base_unit_id: unit.id,
-        purchase_price: 10_000,
-        sale_price: 15_000,
-      }),
+    const product = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      products.save(
+        products.create({
+          store_id: mainStoreId,
+          sku: `AUDIT-TEST-${Date.now()}`,
+          name: 'Audit test mahsuloti',
+          category_id: category.id,
+          unit_id: unit.id,
+          base_unit_id: unit.id,
+          purchase_price: 10_000,
+          sale_price: 15_000,
+        }),
+      ),
     );
 
     const res = await request(app.getHttpServer())
@@ -228,8 +237,10 @@ describe('Audit jurnali (e2e)', () => {
     expect(row!.new_value).not.toHaveProperty('name');
 
     // Tozalash — keyingi test(lar)ga ta'sir qilmasligi uchun.
-    await products.delete({ id: product.id });
-    await categories.delete({ id: category.id });
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+      await products.delete({ id: product.id });
+      await categories.delete({ id: category.id });
+    });
     await units.delete({ id: unit.id });
   });
 
@@ -238,8 +249,10 @@ describe('Audit jurnali (e2e)', () => {
     const units = dataSource.getRepository(Unit);
     const products = dataSource.getRepository(Product);
 
-    const category = await categories.save(
-      categories.create({ store_id: mainStoreId, name: `Audit-create kategoriya ${Date.now()}`, slug: `audit-create-kat-${Date.now()}` }),
+    const category = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      categories.save(
+        categories.create({ store_id: mainStoreId, name: `Audit-create kategoriya ${Date.now()}`, slug: `audit-create-kat-${Date.now()}` }),
+      ),
     );
     const unit = await units.save(units.create({ name: `Audit-create birlik ${Date.now()}`, short_name: 'dona' }));
 
@@ -264,8 +277,10 @@ describe('Audit jurnali (e2e)', () => {
     expect(row!.new_value!.sku).toBe(sku);
     expect(Number(row!.new_value!.sale_price)).toBe(8_000);
 
-    await products.delete({ id: createdId });
-    await categories.delete({ id: category.id });
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+      await products.delete({ id: createdId });
+      await categories.delete({ id: category.id });
+    });
     await units.delete({ id: unit.id });
   });
 
@@ -274,21 +289,25 @@ describe('Audit jurnali (e2e)', () => {
     const units = dataSource.getRepository(Unit);
     const products = dataSource.getRepository(Product);
 
-    const category = await categories.save(
-      categories.create({ store_id: mainStoreId, name: `Audit-delete kategoriya ${Date.now()}`, slug: `audit-delete-kat-${Date.now()}` }),
+    const category = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      categories.save(
+        categories.create({ store_id: mainStoreId, name: `Audit-delete kategoriya ${Date.now()}`, slug: `audit-delete-kat-${Date.now()}` }),
+      ),
     );
     const unit = await units.save(units.create({ name: `Audit-delete birlik ${Date.now()}`, short_name: 'dona' }));
-    const product = await products.save(
-      products.create({
-        store_id: mainStoreId,
-        sku: `AUDIT-DELETE-${Date.now()}`,
-        name: 'Audit delete mahsuloti',
-        category_id: category.id,
-        unit_id: unit.id,
-        base_unit_id: unit.id,
-        purchase_price: 1_000,
-        sale_price: 2_000,
-      }),
+    const product = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      products.save(
+        products.create({
+          store_id: mainStoreId,
+          sku: `AUDIT-DELETE-${Date.now()}`,
+          name: 'Audit delete mahsuloti',
+          category_id: category.id,
+          unit_id: unit.id,
+          base_unit_id: unit.id,
+          purchase_price: 1_000,
+          sale_price: 2_000,
+        }),
+      ),
     );
 
     const res = await request(app.getHttpServer())
@@ -305,7 +324,7 @@ describe('Audit jurnali (e2e)', () => {
     expect(row!.old_value!.sku).toBe(product.sku);
     expect(row!.new_value).toBeNull();
 
-    await categories.delete({ id: category.id });
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () => categories.delete({ id: category.id }));
     await units.delete({ id: unit.id });
   });
 
@@ -314,21 +333,25 @@ describe('Audit jurnali (e2e)', () => {
     const units = dataSource.getRepository(Unit);
     const products = dataSource.getRepository(Product);
 
-    const category = await categories.save(
-      categories.create({ store_id: mainStoreId, name: `Audit-400 kategoriya ${Date.now()}`, slug: `audit-400-kat-${Date.now()}` }),
+    const category = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      categories.save(
+        categories.create({ store_id: mainStoreId, name: `Audit-400 kategoriya ${Date.now()}`, slug: `audit-400-kat-${Date.now()}` }),
+      ),
     );
     const unit = await units.save(units.create({ name: `Audit-400 birlik ${Date.now()}`, short_name: 'dona' }));
-    const product = await products.save(
-      products.create({
-        store_id: mainStoreId,
-        sku: `AUDIT-400-${Date.now()}`,
-        name: 'Audit 400 mahsuloti',
-        category_id: category.id,
-        unit_id: unit.id,
-        base_unit_id: unit.id,
-        purchase_price: 1_000,
-        sale_price: 2_000,
-      }),
+    const product = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      products.save(
+        products.create({
+          store_id: mainStoreId,
+          sku: `AUDIT-400-${Date.now()}`,
+          name: 'Audit 400 mahsuloti',
+          category_id: category.id,
+          unit_id: unit.id,
+          base_unit_id: unit.id,
+          purchase_price: 1_000,
+          sale_price: 2_000,
+        }),
+      ),
     );
 
     // `sale_price: -1` — DTO'dagi `@Min(0)` qoidasini buzadi, 400 kutiladi.
@@ -349,11 +372,15 @@ describe('Audit jurnali (e2e)', () => {
     // ko'rsatadi (bazadagi qiymat haqiqatan o'zgarmagan).
     expect(row!.new_value).toBeNull();
 
-    const unchanged = await products.findOne({ where: { id: product.id } });
+    const unchanged = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      products.findOne({ where: { id: product.id } }),
+    );
     expect(Number(unchanged!.sale_price)).toBe(2_000);
 
-    await products.delete({ id: product.id });
-    await categories.delete({ id: category.id });
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+      await products.delete({ id: product.id });
+      await categories.delete({ id: category.id });
+    });
     await units.delete({ id: unit.id });
   });
 
@@ -390,21 +417,25 @@ describe('Audit jurnali (e2e)', () => {
     const units = dataSource.getRepository(Unit);
     const products = dataSource.getRepository(Product);
 
-    const category = await categories.save(
-      categories.create({ store_id: mainStoreId, name: `Audit-noop kategoriya ${Date.now()}`, slug: `audit-noop-kat-${Date.now()}` }),
+    const category = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      categories.save(
+        categories.create({ store_id: mainStoreId, name: `Audit-noop kategoriya ${Date.now()}`, slug: `audit-noop-kat-${Date.now()}` }),
+      ),
     );
     const unit = await units.save(units.create({ name: `Audit-noop birlik ${Date.now()}`, short_name: 'dona' }));
-    const product = await products.save(
-      products.create({
-        store_id: mainStoreId,
-        sku: `AUDIT-NOOP-${Date.now()}`,
-        name: 'Audit noop mahsuloti',
-        category_id: category.id,
-        unit_id: unit.id,
-        base_unit_id: unit.id,
-        purchase_price: 3_000,
-        sale_price: 7_000,
-      }),
+    const product = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      products.save(
+        products.create({
+          store_id: mainStoreId,
+          sku: `AUDIT-NOOP-${Date.now()}`,
+          name: 'Audit noop mahsuloti',
+          category_id: category.id,
+          unit_id: unit.id,
+          base_unit_id: unit.id,
+          purchase_price: 3_000,
+          sale_price: 7_000,
+        }),
+      ),
     );
 
     const res = await request(app.getHttpServer())
@@ -421,8 +452,10 @@ describe('Audit jurnali (e2e)', () => {
     expect(row!.old_value).toBeNull();
     expect(row!.new_value).toBeNull();
 
-    await products.delete({ id: product.id });
-    await categories.delete({ id: category.id });
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+      await products.delete({ id: product.id });
+      await categories.delete({ id: category.id });
+    });
     await units.delete({ id: unit.id });
   });
 

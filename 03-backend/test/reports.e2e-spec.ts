@@ -16,7 +16,9 @@ import {
 import { createAllRoleSessions, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
 import {
   addStock, createCategory, createCustomer, createOrder, createProduct, createUnit, createWarehouse,
+  resolveMainStoreId,
 } from './helpers/fixtures.js';
+import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
 
 const SUFFIX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const DENIED_ROLES = [UserRole.OMBORCHI, UserRole.SOTUVCHI];
@@ -32,6 +34,7 @@ describe('GET /reports/top-products (e2e)', () => {
   let customerId: number;
   let productId: number;
   let orderId: number;
+  let mainStoreId: number;
 
   const QUANTITY = 500;
   const UNIT_PRICE = 9000;
@@ -46,6 +49,7 @@ describe('GET /reports/top-products (e2e)', () => {
     await app.init();
     dataSource = app.get(DataSource);
 
+    mainStoreId = await resolveMainStoreId(dataSource);
     sessions = await createAllRoleSessions(app, dataSource, SUFFIX);
     const adminToken = sessions[UserRole.ADMIN].token;
 
@@ -83,16 +87,23 @@ describe('GET /reports/top-products (e2e)', () => {
   }, 60_000);
 
   afterAll(async () => {
+    // MT-06 — `orders`/`stock_movements`/`products`/`customers`/`warehouses`/
+    // `categories` RLS ostida: to'g'ridan-to'g'ri tozalash ANIQ `mainStoreId`
+    // kontekstida. `payments`/`order_items`/`units` RLS ostida EMAS.
     if (orderId) {
       await dataSource.getRepository(Payment).delete({ order_id: orderId });
       await dataSource.getRepository(OrderItem).delete({ order_id: orderId });
-      await dataSource.getRepository(Order).delete(orderId);
+      await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+        dataSource.getRepository(Order).delete(orderId),
+      );
     }
-    await dataSource.getRepository(StockMovement).delete({ product_id: productId });
-    await dataSource.getRepository(Product).delete(productId);
-    await dataSource.getRepository(Customer).delete(customerId);
-    await dataSource.getRepository(Warehouse).delete(warehouseId);
-    await dataSource.getRepository(Category).delete(categoryId);
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+      await dataSource.getRepository(StockMovement).delete({ product_id: productId });
+      await dataSource.getRepository(Product).delete(productId);
+      await dataSource.getRepository(Customer).delete(customerId);
+      await dataSource.getRepository(Warehouse).delete(warehouseId);
+      await dataSource.getRepository(Category).delete(categoryId);
+    });
     await dataSource.getRepository(Unit).delete(unitId);
     await deleteRoleSessions(dataSource, sessions);
     await app.close();
@@ -237,14 +248,19 @@ describe('GET /reports/top-products (e2e)', () => {
     }, 30_000);
 
     afterAll(async () => {
+      // MT-06 — `orders`/`stock_movements`/`products` RLS ostida.
       if (ownOrderId) {
         await dataSource.getRepository(Payment).delete({ order_id: ownOrderId });
         await dataSource.getRepository(OrderItem).delete({ order_id: ownOrderId });
-        await dataSource.getRepository(Order).delete(ownOrderId);
+        await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+          dataSource.getRepository(Order).delete(ownOrderId),
+        );
       }
       if (ownProductId) {
-        await dataSource.getRepository(StockMovement).delete({ product_id: ownProductId });
-        await dataSource.getRepository(Product).delete(ownProductId);
+        await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+          await dataSource.getRepository(StockMovement).delete({ product_id: ownProductId });
+          await dataSource.getRepository(Product).delete(ownProductId);
+        });
       }
     });
 

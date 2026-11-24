@@ -13,6 +13,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { Store, User, UserRole, UserStore } from '../src/database/entities/index.js';
+import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
 
 const SUFFIX = `mt07-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 const PASSWORD = 'Parol123!';
@@ -48,13 +49,18 @@ describe("MT-07 — do'kon bloklanishi (is_active=false) e2e", () => {
       }),
     );
     userId = user.id;
-    await dataSource.getRepository(UserStore).save(
-      dataSource.getRepository(UserStore).create({ user_id: userId, store_id: storeId }),
+    // MT-06 — `user_stores` RLS ostida, ANIQ ushbu yangi do'kon kontekstida.
+    await runWithTenantContext({ storeId, bypass: false }, () =>
+      dataSource.getRepository(UserStore).save(
+        dataSource.getRepository(UserStore).create({ user_id: userId, store_id: storeId }),
+      ),
     );
   }, 60_000);
 
   afterAll(async () => {
-    await dataSource.getRepository(UserStore).delete({ store_id: storeId });
+    await runWithTenantContext({ storeId, bypass: false }, () =>
+      dataSource.getRepository(UserStore).delete({ store_id: storeId }),
+    );
     await dataSource.getRepository(User).delete(userId);
     await dataSource.getRepository(Store).delete(storeId);
     await app.close();

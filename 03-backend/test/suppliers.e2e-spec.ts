@@ -14,7 +14,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { Category, Product, Supplier, Unit, UserRole } from '../src/database/entities/index.js';
 import { createAllRoleSessions, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
-import { createCategory, createSupplier, createUnit } from './helpers/fixtures.js';
+import { createCategory, createSupplier, createUnit, resolveMainStoreId } from './helpers/fixtures.js';
+import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
 
 const SUFFIX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const ALLOWED_ROLES = [UserRole.ADMIN, UserRole.MENEJER];
@@ -29,6 +30,7 @@ describe('SEC-03 — ta\'minotchilar himoyasi (e2e)', () => {
   let unitId: number;
   let supplierId: number;
   let productId: number;
+  let mainStoreId: number;
 
   beforeAll(async () => {
     const moduleRef: TestingModule = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -39,6 +41,7 @@ describe('SEC-03 — ta\'minotchilar himoyasi (e2e)', () => {
     await app.init();
     dataSource = app.get(DataSource);
 
+    mainStoreId = await resolveMainStoreId(dataSource);
     sessions = await createAllRoleSessions(app, dataSource, SUFFIX);
     const adminToken = sessions[UserRole.ADMIN].token;
 
@@ -64,9 +67,13 @@ describe('SEC-03 — ta\'minotchilar himoyasi (e2e)', () => {
   }, 60_000);
 
   afterAll(async () => {
-    await dataSource.getRepository(Product).delete(productId);
-    await dataSource.getRepository(Supplier).delete(supplierId);
-    await dataSource.getRepository(Category).delete(categoryId);
+    // MT-06 — `products`/`suppliers`/`categories` RLS ostida: tozalash
+    // ANIQ `mainStoreId` kontekstida (`units` RLS ostida EMAS).
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+      await dataSource.getRepository(Product).delete(productId);
+      await dataSource.getRepository(Supplier).delete(supplierId);
+      await dataSource.getRepository(Category).delete(categoryId);
+    });
     await dataSource.getRepository(Unit).delete(unitId);
     await deleteRoleSessions(dataSource, sessions);
     await app.close();

@@ -17,6 +17,7 @@ import {
 } from '../src/database/entities/index.js';
 import { createAllRoleSessions, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
 import { createCategory, createSupplier, createUnit, createWarehouse, resolveMainStoreId } from './helpers/fixtures.js';
+import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
 
 const SUFFIX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const DENIED_ROLES = [UserRole.OMBORCHI, UserRole.SOTUVCHI];
@@ -31,6 +32,7 @@ describe('RET-05 — ta\'minotchi fakturalari va qarz (e2e)', () => {
   let warehouseId: number;
   let supplierId: number;
   let productId: number;
+  let mainStoreId: number;
 
   beforeAll(async () => {
     const moduleRef: TestingModule = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -41,6 +43,7 @@ describe('RET-05 — ta\'minotchi fakturalari va qarz (e2e)', () => {
     await app.init();
     dataSource = app.get(DataSource);
 
+    mainStoreId = await resolveMainStoreId(dataSource);
     sessions = await createAllRoleSessions(app, dataSource, SUFFIX);
     const adminToken = sessions[UserRole.ADMIN].token;
 
@@ -54,35 +57,46 @@ describe('RET-05 — ta\'minotchi fakturalari va qarz (e2e)', () => {
     // hozir D1 agentining RET-01 (`base_unit_id`) ishi davom etayotgani
     // sababli vaqtincha beqaror; bu RET-05 testlarini D1 ishidan
     // mustaqil qiladi, baribir haqiqiy baza yozuvi (soxtalashtirish emas).
+    // MT-06 — `products` RLS ostida, yozuv ANIQ `mainStoreId` kontekstida.
     const productRepo = dataSource.getRepository(Product);
-    const storeId = await resolveMainStoreId(dataSource);
-    const product = await productRepo.save(productRepo.create({
-      store_id: storeId,
-      sku: `E2E-RET05-${SUFFIX}`,
-      name: `E2E RET-05 mahsulot ${SUFFIX}`,
-      category_id: categoryId,
-      unit_id: unitId,
-      base_unit_id: unitId,
-      supplier_id: supplierId,
-      purchase_price: 10000,
-      sale_price: 20000,
-      min_stock: 1,
-    }));
+    const product = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      productRepo.save(productRepo.create({
+        store_id: mainStoreId,
+        sku: `E2E-RET05-${SUFFIX}`,
+        name: `E2E RET-05 mahsulot ${SUFFIX}`,
+        category_id: categoryId,
+        unit_id: unitId,
+        base_unit_id: unitId,
+        supplier_id: supplierId,
+        purchase_price: 10000,
+        sale_price: 20000,
+        min_stock: 1,
+      })),
+    );
     productId = product.id;
   }, 60_000);
 
   afterAll(async () => {
     // FK RESTRICT tartibida: supply_items -> supplies -> supplier_payments,
     // keyin mahsulot/ombor/kategoriya/birlik, oxirida sessiyalar.
-    await dataSource.query('DELETE FROM supply_items WHERE supply_id IN (SELECT id FROM supplies WHERE supplier_id = $1)', [supplierId]);
-    await dataSource.getRepository(Supply).delete({ supplier_id: supplierId });
-    await dataSource.getRepository(SupplierPayment).delete({ supplier_id: supplierId });
-    await dataSource.getRepository(StockMovement).delete({ product_id: productId });
-    await dataSource.getRepository(Stock).delete({ product_id: productId });
-    await dataSource.getRepository(Product).delete(productId);
-    await dataSource.getRepository(Supplier).delete(supplierId);
-    await dataSource.getRepository(Warehouse).delete(warehouseId);
-    await dataSource.getRepository(Category).delete(categoryId);
+    // MT-06 — `supplies`/`stock`/`stock_movements`/`products`/`suppliers`/
+    // `warehouses`/`categories` RLS ostida. Birinchi so'rov aralash: ichki
+    // `SELECT id FROM supplies` RLS ostidagi jadvaldan o'qiydi, shuning
+    // uchun u HAM kontekstga o'ralishi kerak (aks holda 0 qator topiladi va
+    // `supply_items` jim qoladi). `supplier_payments`/`units` RLS ostida EMAS.
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+      await dataSource.query('DELETE FROM supply_items WHERE supply_id IN (SELECT id FROM supplies WHERE supplier_id = $1)', [supplierId]);
+      await dataSource.getRepository(Supply).delete({ supplier_id: supplierId });
+      // `supplier_payments` RLS ostida EMAS, lekin FK RESTRICT tartibi
+      // sababli `suppliers`ni o'chirishdan OLDIN bo'lishi SHART.
+      await dataSource.getRepository(SupplierPayment).delete({ supplier_id: supplierId });
+      await dataSource.getRepository(StockMovement).delete({ product_id: productId });
+      await dataSource.getRepository(Stock).delete({ product_id: productId });
+      await dataSource.getRepository(Product).delete(productId);
+      await dataSource.getRepository(Supplier).delete(supplierId);
+      await dataSource.getRepository(Warehouse).delete(warehouseId);
+      await dataSource.getRepository(Category).delete(categoryId);
+    });
     await dataSource.getRepository(Unit).delete(unitId);
     await deleteRoleSessions(dataSource, sessions);
     await app.close();
@@ -93,7 +107,10 @@ describe('RET-05 — ta\'minotchi fakturalari va qarz (e2e)', () => {
   }
 
   async function stockQuantity(): Promise<number> {
-    const stock = await dataSource.getRepository(Stock).findOne({ where: { product_id: productId, warehouse_id: warehouseId } });
+    // MT-06 — `stock` RLS ostida.
+    const stock = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      dataSource.getRepository(Stock).findOne({ where: { product_id: productId, warehouse_id: warehouseId } }),
+    );
     return Number(stock?.quantity ?? 0);
   }
 
@@ -122,9 +139,12 @@ describe('RET-05 — ta\'minotchi fakturalari va qarz (e2e)', () => {
     const after = await stockQuantity();
     expect(after).toBe(before + 100);
 
-    const movement = await dataSource.getRepository(StockMovement).findOne({
-      where: { reference_id: supplyId, product_id: productId },
-    });
+    // MT-06 — `stock_movements` RLS ostida.
+    const movement = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      dataSource.getRepository(StockMovement).findOne({
+        where: { reference_id: supplyId, product_id: productId },
+      }),
+    );
     expect(movement).toBeTruthy();
     expect(movement?.type).toBe('KIRIM');
     expect(movement?.reference_type).toBe('SUPPLY');
@@ -273,32 +293,39 @@ describe('RET-05 — ta\'minotchi fakturalari va qarz (e2e)', () => {
     let wacProductId: number;
 
     beforeAll(async () => {
+      // MT-06 — `products` RLS ostida, yozuv ANIQ `mainStoreId` kontekstida.
       const productRepo = dataSource.getRepository(Product);
-      const storeId = await resolveMainStoreId(dataSource);
-      const product = await productRepo.save(productRepo.create({
-        store_id: storeId,
-        sku: `E2E-WAC-${SUFFIX}`,
-        name: `E2E o'rtacha tannarx mahsuloti ${SUFFIX}`,
-        category_id: categoryId,
-        unit_id: unitId,
-        base_unit_id: unitId,
-        supplier_id: supplierId,
-        purchase_price: 100, // boshlang'ich (hech qachon ishlatilmasligi kerak — qoldiq 0)
-        sale_price: 500,
-        min_stock: 1,
-      }));
+      const product = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+        productRepo.save(productRepo.create({
+          store_id: mainStoreId,
+          sku: `E2E-WAC-${SUFFIX}`,
+          name: `E2E o'rtacha tannarx mahsuloti ${SUFFIX}`,
+          category_id: categoryId,
+          unit_id: unitId,
+          base_unit_id: unitId,
+          supplier_id: supplierId,
+          purchase_price: 100, // boshlang'ich (hech qachon ishlatilmasligi kerak — qoldiq 0)
+          sale_price: 500,
+          min_stock: 1,
+        })),
+      );
       wacProductId = product.id;
     });
 
     afterAll(async () => {
+      // `supply_items` RLS ostida EMAS (shunchaki `product_id` ustunga
+      // filtrlanadi, RLS ostidagi jadvaldan ichki SELECT yo'q), lekin
+      // `stock_movements`/`stock`/`products` RLS ostida — MT-06.
       await dataSource.query(
         'DELETE FROM supply_items WHERE product_id = $1',
         [wacProductId],
       );
-      await dataSource.getRepository(StockMovement).delete({ product_id: wacProductId });
-      await dataSource.getRepository(Stock).delete({ product_id: wacProductId });
+      await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+        await dataSource.getRepository(StockMovement).delete({ product_id: wacProductId });
+        await dataSource.getRepository(Stock).delete({ product_id: wacProductId });
+        await dataSource.getRepository(Product).delete(wacProductId);
+      });
       await dataSource.getRepository(AuditLog).delete({ entity: 'products', entity_id: String(wacProductId) });
-      await dataSource.getRepository(Product).delete(wacProductId);
     });
 
     it("qoldiq 0 bo'lganda birinchi faktura — purchase_price to'g'ridan-to'g'ri kelgan narxga teng bo'ladi", async () => {
@@ -311,7 +338,10 @@ describe('RET-05 — ta\'minotchi fakturalari va qarz (e2e)', () => {
         })
         .expect(201);
 
-      const product = await dataSource.getRepository(Product).findOne({ where: { id: wacProductId } });
+      // MT-06 — `products` RLS ostida.
+      const product = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+        dataSource.getRepository(Product).findOne({ where: { id: wacProductId } }),
+      );
       expect(Number(product!.purchase_price)).toBe(200);
     });
 
@@ -327,7 +357,10 @@ describe('RET-05 — ta\'minotchi fakturalari va qarz (e2e)', () => {
         })
         .expect(201);
 
-      const product = await dataSource.getRepository(Product).findOne({ where: { id: wacProductId } });
+      // MT-06 — `products` RLS ostida.
+      const product = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+        dataSource.getRepository(Product).findOne({ where: { id: wacProductId } }),
+      );
       expect(Number(product!.purchase_price)).toBe(300);
     });
 

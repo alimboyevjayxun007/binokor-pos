@@ -15,7 +15,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { Category, Product, StockMovement, Unit, UserRole, Warehouse } from '../src/database/entities/index.js';
 import { createAllRoleSessions, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
-import { createCategory, createUnit, createWarehouse } from './helpers/fixtures.js';
+import { createCategory, createUnit, createWarehouse, resolveMainStoreId } from './helpers/fixtures.js';
+import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
 
 const SUFFIX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const ALL_ROLES = [UserRole.ADMIN, UserRole.MENEJER, UserRole.OMBORCHI, UserRole.SOTUVCHI];
@@ -29,6 +30,7 @@ describe('SEC-02 — stock-movements.product tannarxni oshkor qilmaydi (e2e)', (
   let unitId: number;
   let warehouseId: number;
   let productId: number;
+  let mainStoreId: number;
 
   beforeAll(async () => {
     const moduleRef: TestingModule = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -39,6 +41,7 @@ describe('SEC-02 — stock-movements.product tannarxni oshkor qilmaydi (e2e)', (
     await app.init();
     dataSource = app.get(DataSource);
 
+    mainStoreId = await resolveMainStoreId(dataSource);
     sessions = await createAllRoleSessions(app, dataSource, SUFFIX);
     const adminToken = sessions[UserRole.ADMIN].token;
 
@@ -63,10 +66,14 @@ describe('SEC-02 — stock-movements.product tannarxni oshkor qilmaydi (e2e)', (
   }, 60_000);
 
   afterAll(async () => {
-    await dataSource.getRepository(StockMovement).delete({ product_id: productId });
-    await dataSource.getRepository(Product).delete(productId);
-    await dataSource.getRepository(Warehouse).delete(warehouseId);
-    await dataSource.getRepository(Category).delete(categoryId);
+    // MT-06 — `stock_movements`/`products`/`warehouses`/`categories` RLS
+    // ostida: tozalash ANIQ `mainStoreId` kontekstida (`units` RLS ostida EMAS).
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+      await dataSource.getRepository(StockMovement).delete({ product_id: productId });
+      await dataSource.getRepository(Product).delete(productId);
+      await dataSource.getRepository(Warehouse).delete(warehouseId);
+      await dataSource.getRepository(Category).delete(categoryId);
+    });
     await dataSource.getRepository(Unit).delete(unitId);
     await deleteRoleSessions(dataSource, sessions);
     await app.close();

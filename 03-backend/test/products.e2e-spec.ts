@@ -13,7 +13,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { Category, Product, StockMovement, Supplier, Unit, UserRole, Warehouse } from '../src/database/entities/index.js';
 import { createAllRoleSessions, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
-import { addStock, createCategory, createSupplier, createWarehouse, createUnit } from './helpers/fixtures.js';
+import { addStock, createCategory, createSupplier, createWarehouse, createUnit, resolveMainStoreId } from './helpers/fixtures.js';
+import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
 
 const SUFFIX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const ALL_ROLES = [UserRole.ADMIN, UserRole.MENEJER, UserRole.OMBORCHI, UserRole.SOTUVCHI];
@@ -30,6 +31,7 @@ describe("SEC-02 — tannarx niqoblash (e2e)", () => {
   let warehouseId: number;
   let supplierId: number;
   let productId: number;
+  let mainStoreId: number;
 
   beforeAll(async () => {
     const moduleRef: TestingModule = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -40,6 +42,7 @@ describe("SEC-02 — tannarx niqoblash (e2e)", () => {
     await app.init();
     dataSource = app.get(DataSource);
 
+    mainStoreId = await resolveMainStoreId(dataSource);
     sessions = await createAllRoleSessions(app, dataSource, SUFFIX);
     const adminToken = sessions[UserRole.ADMIN].token;
 
@@ -70,11 +73,13 @@ describe("SEC-02 — tannarx niqoblash (e2e)", () => {
   }, 60_000);
 
   afterAll(async () => {
-    await dataSource.getRepository(StockMovement).delete({ product_id: productId });
-    await dataSource.getRepository(Product).delete(productId);
-    await dataSource.getRepository(Supplier).delete(supplierId);
-    await dataSource.getRepository(Warehouse).delete(warehouseId);
-    await dataSource.getRepository(Category).delete(categoryId);
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+      await dataSource.getRepository(StockMovement).delete({ product_id: productId });
+      await dataSource.getRepository(Product).delete(productId);
+      await dataSource.getRepository(Supplier).delete(supplierId);
+      await dataSource.getRepository(Warehouse).delete(warehouseId);
+      await dataSource.getRepository(Category).delete(categoryId);
+    });
     await dataSource.getRepository(Unit).delete(unitId);
     await deleteRoleSessions(dataSource, sessions);
     await app.close();
@@ -205,6 +210,7 @@ describe('GET /products — warehouseId -> warehouse_stock (DAT-04, e2e)', () =>
   let warehouseAId: number;
   let warehouseBId: number;
   let productId: number;
+  let mainStoreId: number;
 
   const SUFFIX2 = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -217,6 +223,7 @@ describe('GET /products — warehouseId -> warehouse_stock (DAT-04, e2e)', () =>
     await app.init();
     dataSource = app.get(DataSource);
 
+    mainStoreId = await resolveMainStoreId(dataSource);
     sessions = await createAllRoleSessions(app, dataSource, SUFFIX2);
     const adminToken = sessions[UserRole.ADMIN].token;
 
@@ -245,10 +252,12 @@ describe('GET /products — warehouseId -> warehouse_stock (DAT-04, e2e)', () =>
   }, 60_000);
 
   afterAll(async () => {
-    await dataSource.getRepository(StockMovement).delete({ product_id: productId });
-    await dataSource.getRepository(Product).delete(productId);
-    await dataSource.getRepository(Warehouse).delete([warehouseAId, warehouseBId]);
-    await dataSource.getRepository(Category).delete(categoryId);
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+      await dataSource.getRepository(StockMovement).delete({ product_id: productId });
+      await dataSource.getRepository(Product).delete(productId);
+      await dataSource.getRepository(Warehouse).delete([warehouseAId, warehouseBId]);
+      await dataSource.getRepository(Category).delete(categoryId);
+    });
     await dataSource.getRepository(Unit).delete(unitId);
     await deleteRoleSessions(dataSource, sessions);
     await app.close();
@@ -321,6 +330,7 @@ describe('GET /products — stock_level: umumiy vs aniq ombor (UX-2-FIX, e2e)', 
   let healthyProductId: number;
   /** A=30, B=20 — umumiy 50 <= min_stock(100) — haqiqatan ham kritik. */
   let criticalProductId: number;
+  let mainStoreId: number;
 
   const SUFFIX3 = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-lvl`;
 
@@ -333,6 +343,7 @@ describe('GET /products — stock_level: umumiy vs aniq ombor (UX-2-FIX, e2e)', 
     await app.init();
     dataSource = app.get(DataSource);
 
+    mainStoreId = await resolveMainStoreId(dataSource);
     sessions = await createAllRoleSessions(app, dataSource, SUFFIX3);
     const adminToken = sessions[UserRole.ADMIN].token;
 
@@ -377,10 +388,12 @@ describe('GET /products — stock_level: umumiy vs aniq ombor (UX-2-FIX, e2e)', 
   }, 60_000);
 
   afterAll(async () => {
-    await dataSource.getRepository(StockMovement).delete({ product_id: In([healthyProductId, criticalProductId]) });
-    await dataSource.getRepository(Product).delete([healthyProductId, criticalProductId]);
-    await dataSource.getRepository(Warehouse).delete([warehouseAId, warehouseBId]);
-    await dataSource.getRepository(Category).delete(categoryId);
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+      await dataSource.getRepository(StockMovement).delete({ product_id: In([healthyProductId, criticalProductId]) });
+      await dataSource.getRepository(Product).delete([healthyProductId, criticalProductId]);
+      await dataSource.getRepository(Warehouse).delete([warehouseAId, warehouseBId]);
+      await dataSource.getRepository(Category).delete(categoryId);
+    });
     await dataSource.getRepository(Unit).delete(unitId);
     await deleteRoleSessions(dataSource, sessions);
     await app.close();
@@ -454,8 +467,10 @@ describe('GET /products — stock_level: umumiy vs aniq ombor (UX-2-FIX, e2e)', 
       const lowStock = await authed3('/api/v1/products/low-stock?limit=1').expect(200);
       expect(lowStock.body.meta.total).toBe(after.body.data.low_stock_count);
     } finally {
-      await dataSource.getRepository(StockMovement).delete({ product_id: extraProductId });
-      await dataSource.getRepository(Product).delete(extraProductId);
+      await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+        await dataSource.getRepository(StockMovement).delete({ product_id: extraProductId });
+        await dataSource.getRepository(Product).delete(extraProductId);
+      });
     }
 
     const restored = await authed3('/api/v1/reports/dashboard').expect(200);
@@ -480,6 +495,7 @@ describe('sortBy=purchase_price — rolga qarab cheklov (qo\'shimcha, e2e)', () 
   let unitId: number;
   let warehouseId: number;
   let productIds: number[] = [];
+  let mainStoreId: number;
 
   const SUFFIX3 = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   // Narxlar yaratilish tartibidan ATAYLAB farqli — shunda `purchase_price`
@@ -496,6 +512,7 @@ describe('sortBy=purchase_price — rolga qarab cheklov (qo\'shimcha, e2e)', () 
     await app.init();
     dataSource = app.get(DataSource);
 
+    mainStoreId = await resolveMainStoreId(dataSource);
     sessions = await createAllRoleSessions(app, dataSource, SUFFIX3);
     const adminToken = sessions[UserRole.ADMIN].token;
 
@@ -522,10 +539,12 @@ describe('sortBy=purchase_price — rolga qarab cheklov (qo\'shimcha, e2e)', () 
   }, 60_000);
 
   afterAll(async () => {
-    await dataSource.getRepository(StockMovement).delete({ product_id: In(productIds) });
-    await dataSource.getRepository(Product).delete(productIds);
-    await dataSource.getRepository(Warehouse).delete(warehouseId);
-    await dataSource.getRepository(Category).delete(categoryId);
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+      await dataSource.getRepository(StockMovement).delete({ product_id: In(productIds) });
+      await dataSource.getRepository(Product).delete(productIds);
+      await dataSource.getRepository(Warehouse).delete(warehouseId);
+      await dataSource.getRepository(Category).delete(categoryId);
+    });
     await dataSource.getRepository(Unit).delete(unitId);
     await deleteRoleSessions(dataSource, sessions);
     await app.close();
@@ -595,6 +614,7 @@ describe("POST/GET /products — ko'p o'lchov birligi + 3 narx (RET-01/RET-02, e
   let baseUnitId: number; // tonna
   let bagUnitId: number; // qop
   let productId: number;
+  let mainStoreId: number;
 
   const SUFFIX4 = `ret0102-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -607,6 +627,7 @@ describe("POST/GET /products — ko'p o'lchov birligi + 3 narx (RET-01/RET-02, e
     await app.init();
     dataSource = app.get(DataSource);
 
+    mainStoreId = await resolveMainStoreId(dataSource);
     sessions = await createAllRoleSessions(app, dataSource, SUFFIX4);
     const adminToken = sessions[UserRole.ADMIN].token;
 
@@ -638,8 +659,10 @@ describe("POST/GET /products — ko'p o'lchov birligi + 3 narx (RET-01/RET-02, e
   }, 60_000);
 
   afterAll(async () => {
-    await dataSource.getRepository(Product).delete(productId);
-    await dataSource.getRepository(Category).delete(categoryId);
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+      await dataSource.getRepository(Product).delete(productId);
+      await dataSource.getRepository(Category).delete(categoryId);
+    });
     await dataSource.getRepository(Unit).delete([baseUnitId, bagUnitId]);
     await deleteRoleSessions(dataSource, sessions);
     await app.close();
@@ -733,7 +756,9 @@ describe("POST/GET /products — ko'p o'lchov birligi + 3 narx (RET-01/RET-02, e
       expect(listItem.units[0]).toMatchObject({ id: baseUnitId, factor_to_base: 1 });
       expect(listItem.units[0].name).not.toBe(legacyUnit!.name);
     } finally {
-      await dataSource.getRepository(Product).delete(mismatchProductId);
+      await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+        dataSource.getRepository(Product).delete(mismatchProductId),
+      );
       await dataSource.getRepository(Unit).delete(legacyUnitId);
     }
   });
@@ -751,6 +776,7 @@ describe('POS-04 — MXIK/IKPU kodi va QQS (e2e)', () => {
   let sessions: Record<UserRole, RoleSession>;
   let categoryId: number;
   let unitId: number;
+  let mainStoreId: number;
 
   const SUFFIX_POS04 = `pos04-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const productIds: number[] = [];
@@ -764,6 +790,7 @@ describe('POS-04 — MXIK/IKPU kodi va QQS (e2e)', () => {
     await app.init();
     dataSource = app.get(DataSource);
 
+    mainStoreId = await resolveMainStoreId(dataSource);
     sessions = await createAllRoleSessions(app, dataSource, SUFFIX_POS04);
     const adminToken = sessions[UserRole.ADMIN].token;
     categoryId = await createCategory(app, adminToken, SUFFIX_POS04);
@@ -771,8 +798,10 @@ describe('POS-04 — MXIK/IKPU kodi va QQS (e2e)', () => {
   });
 
   afterAll(async () => {
-    if (productIds.length > 0) await dataSource.getRepository(Product).delete(productIds);
-    await dataSource.getRepository(Category).delete(categoryId);
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+      if (productIds.length > 0) await dataSource.getRepository(Product).delete(productIds);
+      await dataSource.getRepository(Category).delete(categoryId);
+    });
     await deleteRoleSessions(dataSource, sessions);
     await app.close();
   });

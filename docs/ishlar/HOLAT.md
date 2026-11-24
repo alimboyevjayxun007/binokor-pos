@@ -1488,3 +1488,90 @@ Nachalnik ko'rigi shu bo'shliqni yopish ustida ishlagan (`27-rls-enforcement-rol
 3. **2-bosqich davomi**: PRM (ruxsatlar, tayyor 49 kodli katalog —
    `PRM-RUXSATLAR.md`), SA (superadmin backend + panel, tayyor 6 sahifali spetsifikatsiya
    — `SA-PANEL-SPEC.md`), AUD-02..05, SA-06 (ko'p-do'konli login tanlash).
+
+---
+
+## MT-RLS yopildi — RLS endi AMALDA majburlanadi (2026-11-24)
+
+Yuqoridagi navbatning **1-bandi bajarildi**. Ish ikki bosqichda bordi: birinchi ishchi
+agent 12 spec faylini moslab to'xtatildi, ikkinchisi qolganini tugatdi; manager oraliqda
+`users.e2e-spec.ts` ni o'zi yopdi.
+
+### Nima qilindi
+- `03-backend/.env` da **`DB_APP_USER=binokor_app` yoqildi**. Bu rol `rolsuper=f`,
+  `rolbypassrls=f` — demak 14 jadvaldagi `store_isolation` siyosatlari **chindan
+  qo'llanadi** (ilgari ilova `postgres` SUPERUSER bilan ulanib, `FORCE ROW LEVEL
+  SECURITY` ni ham chetlab o'tardi).
+- **18 ta e2e spec fayli** yangi rolga moslandi: to'g'ridan-to'g'ri (HTTP'siz)
+  `dataSource` murojaatlari `runWithTenantContext({ storeId, bypass: false })` ga o'raldi.
+  Faqat RLS ostidagi 14 jadval o'raldi; `users`/`stores`/`units`/`payments`/`order_items`/
+  `audit_logs` va h.k. ataylab tashqarida qoldirildi.
+- Ikkita noodatiy naqsh alohida hal qilindi: (1) **aralash SQL** —
+  `DELETE FROM supply_items WHERE supply_id IN (SELECT ... FROM supplies)` — ichki
+  `SELECT` RLS jadvalidan o'qigani uchun butunlay kontekstga olindi; (2) `supplies` da
+  **FK RESTRICT tartibi** kontekst chegarasi bilan to'qnashdi (`supplier_payments`
+  `suppliers` dan oldin o'chirilishi shart) — kontekst blokining ichiga, lekin to'g'ri
+  tartibda joylashtirildi.
+- `rls-policy.e2e-spec.ts` ga **xatti-harakat testlari** qo'shildi (ilgari faqat
+  strukturaviy testlar bor edi — aynan shuning uchun bu teshik testdan o'tib ketgandi):
+  ulangan rol `rolsuper=false` **va** `rolbypassrls=false`; kontekstsiz holatda 14
+  jadvalning har biri **0 qator**, `Asosiy do'kon` konteksti bilan esa haqiqiy son.
+  `.env` dan `DB_APP_USER` olib tashlansa — test darhol yiqiladi.
+- `27-rls-enforcement-role.sql` da `ALTER DEFAULT PRIVILEGES` **allaqachon bor ekan**
+  (77-78 qator); SQL ga tegilmadi, faqat test qamrovi qo'shildi.
+
+### O'lchov (`./tekshiruvlar.sh --unit 2 --e2e 5 --front 3`, ishchi agent)
+backend unit **177/177** ×2 · backend e2e **339/339** ×5 (336 + 3 yangi xatti-harakat
+testi) · frontend **202/202** ×3 · tsc/lint/build ✅ · migratsiyalar 01..27 uzluksiz ·
+`ALL_ENTITIES` 24 ✅ · `.skip`/`.only` yo'q ✅.
+
+---
+
+## 🔴 HODISA (2026-11-23): e2e testlar `binokor_db` ga yozib yubordi
+
+Darvozaning strukturaviy invarianti qizil: **kutilgan 48/18/109/93, haqiqiy
+216/81/220/98** (products/customers/orders/payments).
+
+**Sabab (manager aniqladi).** Ishchi agent buni "mening sessiyamdan oldin, ehtimol
+avvalgi 2-bosqich ishida" deb baholagan edi — bu **noto'g'ri**. Qatorlarning vaqt
+belgisi aniq ko'rsatadi: ifloslanish **2026-11-23, 16:18 dan** boshlangan, ya'ni
+**aynan shu sessiyada, MT-RLS ishchi agenti ishga tushirilgandan keyin**. Qatorlar
+shubhasiz test artefaktlari: `E2E SEC-02 mahsulot …`, `E2E-LVL-…`, do'konlar
+`MT-A-…`/`MT10-…`.
+
+**Mexanizm — repo darajasidagi haqiqiy nuqson:** `npm run test:e2e` skripti `DB_NAME`
+ni **o'zi o'rnatmaydi**. To'g'ri ishlashi uchun chaqiruvchi `DB_NAME=binokor_test`
+berishi SHART (`tekshiruvlar.sh:283` shunday qiladi). Buni unutib oddiy
+`npm run test:e2e` yurgizilsa — `.env` dagi `DB_NAME=binokor_db` kuchga kiradi va
+butun e2e to'plami ishlab turgan do'kon bazasiga yozadi. `vitest.config.e2e.ts`
+izohida "barcha fayllar `binokor_test` ga ulanadi" deb **yozilgan**, lekin buni
+hech narsa **majburlamagan** — hujjatdagi ogohlantirish yetarli emasligini hodisaning
+o'zi isbotladi.
+
+**Tuzatildi:** himoya endi `03-backend/vitest.config.e2e.ts` ning O'ZIDA — `DB_NAME`
+berilmasa majburan `binokor_test` qo'yiladi, nomida `test` bo'lmagan baza ko'rsatilsa
+esa test **umuman ishga tushmay** ochiq xato beradi. Ikkala yo'l ham amalda sinaldi.
+Konfiguratsiya darajasida bo'lgani uchun himoya har qanday chaqiruv usuliga
+(npm skript, to'g'ridan-to'g'ri `vitest`, IDE, CI) ta'sir qiladi.
+
+**Muhimi — ma'lumot YO'QOLMAGAN:** seed qatorlari butun (216−168=**48** mahsulot,
+81−63=**18** mijoz), faqat ortiqcha test qatorlari qo'shilgan. Taxminiy ortiqcha:
+products **+168**, customers **+63**, orders **+111**, payments **+5**,
+warehouses **+112**, users **+212**, categories **+70**, suppliers **+20**,
+stores **+12**, stock_movements **+236**.
+
+### ⏳ Ochiq band — `binokor_db` tozalanishi kerak
+Manager ma'lumotni **o'chirmadi**: bu qaytarib bo'lmaydigan amal va loyiha qoidasi
+(`binokor_db` ma'lumotlari o'chirilmaydi) uni egasining ANIQ qaroriga bog'laydi.
+Tozalash boshlanmaguncha `tekshiruvlar.sh` darvozasi **qizil qoladi** — bu to'g'ri,
+chunki invariant haqiqatan buzilgan.
+
+Tavsiya etilgan yo'l: avval backup, so'ng artefaktlarni belgisi bo'yicha aniqlab
+(`E2E`/`MT-A`/`MT10`/`e2e-…@binokor.uz` naqshlari + `created_at >= 2026-11-23`)
+FK tartibida o'chirish, keyin darvozani qayta yuritish.
+
+### Yangilangan navbat
+1. **`binokor_db` tozalash** (yuqoridagi ochiq band — egasining qarori kerak).
+2. Toza o'rnatish sinovi **yakuniy 339** bilan; `assignDelivery()` uchun e2e test;
+   `POST /orders` HTTP kod izchilligi (400 vs 404).
+3. **2-bosqich davomi**: PRM → SA → AUD-02..05 → SA-06.

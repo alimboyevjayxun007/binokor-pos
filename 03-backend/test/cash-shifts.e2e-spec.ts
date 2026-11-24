@@ -17,7 +17,9 @@ import {
 import { createAllRoleSessions, createRoleSession, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
 import {
   addStock, createCategory, createCustomer, createOrder, createProduct, createUnit, createWarehouse,
+  resolveMainStoreId,
 } from './helpers/fixtures.js';
+import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
 
 const SUFFIX = `cashshift-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -28,6 +30,7 @@ describe('POS-03 — kassa smenasi (X/Z hisobot, e2e)', () => {
   let categoryId: number;
   let unitId: number;
   let customerId: number;
+  let mainStoreId: number;
   const warehouseIds: number[] = [];
   const productIds: number[] = [];
   const orderIds: number[] = [];
@@ -42,6 +45,7 @@ describe('POS-03 — kassa smenasi (X/Z hisobot, e2e)', () => {
     await app.init();
     dataSource = app.get(DataSource);
 
+    mainStoreId = await resolveMainStoreId(dataSource);
     sessions = await createAllRoleSessions(app, dataSource, SUFFIX);
     const adminToken = sessions[UserRole.ADMIN].token;
     categoryId = await createCategory(app, adminToken, SUFFIX);
@@ -50,19 +54,22 @@ describe('POS-03 — kassa smenasi (X/Z hisobot, e2e)', () => {
   });
 
   afterAll(async () => {
-    if (shiftIds.length > 0) await dataSource.getRepository(CashShift).delete(shiftIds);
-    if (orderIds.length > 0) {
-      await dataSource.getRepository(FiscalReceipt).delete({ order_id: In(orderIds) });
-      await dataSource.getRepository(Payment).delete({ order_id: In(orderIds) });
-      await dataSource.getRepository(OrderItem).delete({ order_id: In(orderIds) });
-      await dataSource.getRepository(Order).delete(orderIds);
-    }
-    if (productIds.length > 0) {
-      await dataSource.getRepository(StockMovement).delete({ product_id: In(productIds) });
-      await dataSource.getRepository(Product).delete(productIds);
-    }
-    await dataSource.getRepository(Customer).delete(customerId);
-    await dataSource.getRepository(Category).delete(categoryId);
+    // MT-06 — RLS ostidagi jadvallarga tozalash ANIQ `mainStoreId` kontekstida.
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+      if (shiftIds.length > 0) await dataSource.getRepository(CashShift).delete(shiftIds);
+      if (orderIds.length > 0) {
+        await dataSource.getRepository(FiscalReceipt).delete({ order_id: In(orderIds) });
+        await dataSource.getRepository(Payment).delete({ order_id: In(orderIds) });
+        await dataSource.getRepository(OrderItem).delete({ order_id: In(orderIds) });
+        await dataSource.getRepository(Order).delete(orderIds);
+      }
+      if (productIds.length > 0) {
+        await dataSource.getRepository(StockMovement).delete({ product_id: In(productIds) });
+        await dataSource.getRepository(Product).delete(productIds);
+      }
+      await dataSource.getRepository(Customer).delete(customerId);
+      await dataSource.getRepository(Category).delete(categoryId);
+    });
     await deleteRoleSessions(dataSource, sessions);
     await app.close();
   });
@@ -119,9 +126,9 @@ describe('POS-03 — kassa smenasi (X/Z hisobot, e2e)', () => {
     shiftIds.push(succeeded[0]!.body.data.id);
 
     // DB'da ham haqiqatda faqat BITTA OCHIQ smena qolgani tasdiqlanadi.
-    const openCount = await dataSource
-      .getRepository(CashShift)
-      .count({ where: { warehouse_id: warehouseId, status: 'OCHIQ' } });
+    const openCount = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      dataSource.getRepository(CashShift).count({ where: { warehouse_id: warehouseId, status: 'OCHIQ' } }),
+    );
     expect(openCount).toBe(1);
   });
 
@@ -250,7 +257,9 @@ describe('POS-03 — kassa smenasi (X/Z hisobot, e2e)', () => {
 
     // Natija DB darajasida ham izchil — faqat BITTA yopilish qayd etilgan,
     // `actual_cash` g'olib so'rovnikiga teng (boshqasi bilan "aralashmagan").
-    const row = await dataSource.getRepository(CashShift).findOneOrFail({ where: { id: shiftId } });
+    const row = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      dataSource.getRepository(CashShift).findOneOrFail({ where: { id: shiftId } }),
+    );
     expect(row.status).toBe('YOPIQ');
     expect(row.actual_cash).toBe(succeeded[0]!.body.data.actual_cash);
   });
@@ -343,6 +352,7 @@ describe('POS-03 — CASH_SHIFT_REQUIRED=true (alohida ilova nusxasi)', () => {
   let warehouseId: number;
   let customerId: number;
   let productId: number;
+  let mainStoreId: number;
 
   const SUFFIX_REQ = `csr${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
   const originalFlag = process.env.CASH_SHIFT_REQUIRED;
@@ -358,6 +368,7 @@ describe('POS-03 — CASH_SHIFT_REQUIRED=true (alohida ilova nusxasi)', () => {
     await app.init();
     dataSource = app.get(DataSource);
 
+    mainStoreId = await resolveMainStoreId(dataSource);
     sessions = await createAllRoleSessions(app, dataSource, SUFFIX_REQ);
     const adminToken = sessions[UserRole.ADMIN].token;
     categoryId = await createCategory(app, adminToken, SUFFIX_REQ);
@@ -373,13 +384,15 @@ describe('POS-03 — CASH_SHIFT_REQUIRED=true (alohida ilova nusxasi)', () => {
 
   afterAll(async () => {
     process.env.CASH_SHIFT_REQUIRED = originalFlag;
-    if (warehouseId) await dataSource.getRepository(CashShift).delete({ warehouse_id: warehouseId });
-    if (productId) {
-      await dataSource.getRepository(StockMovement).delete({ product_id: productId });
-      await dataSource.getRepository(Product).delete(productId);
-    }
-    if (customerId) await dataSource.getRepository(Customer).delete(customerId);
-    if (categoryId) await dataSource.getRepository(Category).delete(categoryId);
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+      if (warehouseId) await dataSource.getRepository(CashShift).delete({ warehouse_id: warehouseId });
+      if (productId) {
+        await dataSource.getRepository(StockMovement).delete({ product_id: productId });
+        await dataSource.getRepository(Product).delete(productId);
+      }
+      if (customerId) await dataSource.getRepository(Customer).delete(customerId);
+      if (categoryId) await dataSource.getRepository(Category).delete(categoryId);
+    });
     await deleteRoleSessions(dataSource, sessions);
     await app.close();
   });
@@ -409,7 +422,9 @@ describe('POS-03 — CASH_SHIFT_REQUIRED=true (alohida ilova nusxasi)', () => {
         payment: { amount: 25_000, method: 'PLASTIK' },
       })
       .expect(201);
-    await dataSource.getRepository(Order).delete(res.body.data.id);
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      dataSource.getRepository(Order).delete(res.body.data.id),
+    );
   });
 
   it('smena ochilgandan keyin naqd sotuv davom etadi', async () => {
@@ -430,7 +445,9 @@ describe('POS-03 — CASH_SHIFT_REQUIRED=true (alohida ilova nusxasi)', () => {
       })
       .expect(201);
 
-    await dataSource.getRepository(Order).delete(res.body.data.id);
-    await dataSource.getRepository(CashShift).delete(openRes.body.data.id);
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+      await dataSource.getRepository(Order).delete(res.body.data.id);
+      await dataSource.getRepository(CashShift).delete(openRes.body.data.id);
+    });
   });
 });

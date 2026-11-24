@@ -23,7 +23,9 @@ import {
 import { createAllRoleSessions, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
 import {
   addStock, createCategory, createCustomer, createOrder, createUnit, createWarehouse,
+  resolveMainStoreId,
 } from './helpers/fixtures.js';
+import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
 
 const SUFFIX = `fiscal-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -48,6 +50,7 @@ describe('POS-04/POS-05 — QQS snapshot va fiskal holat-mashinasi (e2e, kalitsi
   let unitId: number;
   let warehouseId: number;
   let customerId: number;
+  let mainStoreId: number;
 
   const productIds: number[] = [];
   const orderIds: number[] = [];
@@ -63,6 +66,7 @@ describe('POS-04/POS-05 — QQS snapshot va fiskal holat-mashinasi (e2e, kalitsi
     await app.init();
     dataSource = app.get(DataSource);
 
+    mainStoreId = await resolveMainStoreId(dataSource);
     sessions = await createAllRoleSessions(app, dataSource, SUFFIX);
     const adminToken = sessions[UserRole.ADMIN].token;
     categoryId = await createCategory(app, adminToken, SUFFIX);
@@ -74,20 +78,28 @@ describe('POS-04/POS-05 — QQS snapshot va fiskal holat-mashinasi (e2e, kalitsi
   afterAll(async () => {
     // RESTRICT FK tartibi: fiscal_receipts -> payments -> order_items -> orders
     // -> stock_movements -> products/customers/categories (`test/orders.e2e-spec.ts`
-    // dagi tozalash naqshi bilan BIR XIL).
+    // dagi tozalash naqshi bilan BIR XIL). MT-06 — RLS ostidagi jadvallarga
+    // (payments/order_items bundan mustasno — store_id ustuni yo'q) ANIQ
+    // `mainStoreId` kontekstida.
     if (orderIds.length > 0) {
-      await dataSource.getRepository(FiscalReceipt).delete({ order_id: In(orderIds) });
+      await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+        dataSource.getRepository(FiscalReceipt).delete({ order_id: In(orderIds) }),
+      );
       await dataSource.getRepository(Payment).delete({ order_id: In(orderIds) });
       await dataSource.getRepository(OrderItem).delete({ order_id: In(orderIds) });
-      await dataSource.getRepository(Order).delete(orderIds);
+      await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+        dataSource.getRepository(Order).delete(orderIds),
+      );
     }
-    if (productIds.length > 0) {
-      await dataSource.getRepository(StockMovement).delete({ product_id: In(productIds) });
-      await dataSource.getRepository(Product).delete(productIds);
-    }
-    await dataSource.getRepository(Customer).delete(customerId);
-    if (extraCustomerIds.length > 0) await dataSource.getRepository(Customer).delete(extraCustomerIds);
-    await dataSource.getRepository(Category).delete(categoryId);
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+      if (productIds.length > 0) {
+        await dataSource.getRepository(StockMovement).delete({ product_id: In(productIds) });
+        await dataSource.getRepository(Product).delete(productIds);
+      }
+      await dataSource.getRepository(Customer).delete(customerId);
+      if (extraCustomerIds.length > 0) await dataSource.getRepository(Customer).delete(extraCustomerIds);
+      await dataSource.getRepository(Category).delete(categoryId);
+    });
     await deleteRoleSessions(dataSource, sessions);
     await app.close();
   });
@@ -96,7 +108,9 @@ describe('POS-04/POS-05 — QQS snapshot va fiskal holat-mashinasi (e2e, kalitsi
   async function waitForFiscalStatus(orderId: number, timeoutMs = 2000): Promise<void> {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-      const count = await dataSource.getRepository(FiscalReceipt).count({ where: { order_id: orderId } });
+      const count = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+        dataSource.getRepository(FiscalReceipt).count({ where: { order_id: orderId } }),
+      );
       if (count > 0) return;
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
@@ -541,6 +555,7 @@ describe('POS-05 — FISCAL_ENFORCEMENT=BLOCK rejimi (alohida ilova nusxasi)', (
   let warehouseId: number;
   let customerId: number;
   let productId: number;
+  let mainStoreId: number;
 
   const SUFFIX_BLOCK = `fiscalblock-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const originalEnforcement = process.env.FISCAL_ENFORCEMENT;
@@ -558,6 +573,7 @@ describe('POS-05 — FISCAL_ENFORCEMENT=BLOCK rejimi (alohida ilova nusxasi)', (
     await app.init();
     dataSource = app.get(DataSource);
 
+    mainStoreId = await resolveMainStoreId(dataSource);
     sessions = await createAllRoleSessions(app, dataSource, SUFFIX_BLOCK);
     const adminToken = sessions[UserRole.ADMIN].token;
     categoryId = await createCategory(app, adminToken, SUFFIX_BLOCK);
@@ -581,16 +597,21 @@ describe('POS-05 — FISCAL_ENFORCEMENT=BLOCK rejimi (alohida ilova nusxasi)', (
     process.env.FISCAL_ENFORCEMENT = originalEnforcement;
     // BLOCK rejimi `POST /orders`ni OLDINDAN to'xtatadi — sotuv yozilmagan,
     // faqat `addStock` (KIRIM) qoldirgan `stock_movements` tozalanadi.
-    await dataSource.getRepository(StockMovement).delete({ product_id: productId });
-    await dataSource.getRepository(Product).delete(productId);
-    await dataSource.getRepository(Customer).delete(customerId);
-    await dataSource.getRepository(Category).delete(categoryId);
+    // MT-06 — ANIQ `mainStoreId` kontekstida.
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+      await dataSource.getRepository(StockMovement).delete({ product_id: productId });
+      await dataSource.getRepository(Product).delete(productId);
+      await dataSource.getRepository(Customer).delete(customerId);
+      await dataSource.getRepository(Category).delete(categoryId);
+    });
     await deleteRoleSessions(dataSource, sessions);
     await app.close();
   });
 
   it("kalitsiz + BLOCK: POST /orders 503 bilan rad etiladi, HECH NARSA yozilmaydi", async () => {
-    const beforeCount = await dataSource.getRepository(Order).count();
+    const beforeCount = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      dataSource.getRepository(Order).count(),
+    );
 
     const res = await request(app.getHttpServer())
       .post('/api/v1/orders')
@@ -603,7 +624,9 @@ describe('POS-05 — FISCAL_ENFORCEMENT=BLOCK rejimi (alohida ilova nusxasi)', (
       .expect(503);
     expect(JSON.stringify(res.body.message)).toContain("to'xtatilgan");
 
-    const afterCount = await dataSource.getRepository(Order).count();
+    const afterCount = await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+      dataSource.getRepository(Order).count(),
+    );
     expect(afterCount).toBe(beforeCount);
   });
 
