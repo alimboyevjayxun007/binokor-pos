@@ -19,6 +19,7 @@ import { AuditLog, Store, Unit, User, UserRole, UserStore } from '../src/databas
 import { createUnit } from './helpers/fixtures.js';
 import { buildStoreFixture, createSessionForStore, type StoreFixtureIds } from './fixtures/two-store.fixture.js';
 import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
+import { createSuperadminSession, deleteSuperadminSession, type RoleSession } from './helpers/roles.js';
 
 const SUFFIX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -28,6 +29,7 @@ describe("MT — ko'p-do'konlilik izolyatsiya matritsasi (e2e)", () => {
   let A: StoreFixtureIds;
   let B: StoreFixtureIds;
   let unitId: number;
+  let superadmin: RoleSession;
   // MT-03 — orders describe blokida yaratiladi, fiscal_receipts blokida
   // (pastroqda, aka-uka describe) ham kerak — shuning uchun tashqi
   // ko'lamda e'lon qilinadi (ichki `describe` funksiyalari alohida
@@ -46,9 +48,11 @@ describe("MT — ko'p-do'konlilik izolyatsiya matritsasi (e2e)", () => {
     unitId = await createUnit(dataSource, `mt-${SUFFIX}`);
     A = await buildStoreFixture(app, dataSource, `MT-A-${SUFFIX}`, unitId, SUFFIX);
     B = await buildStoreFixture(app, dataSource, `MT-B-${SUFFIX}`, unitId, SUFFIX);
+    superadmin = await createSuperadminSession(app, dataSource, SUFFIX);
   }, 120_000);
 
   afterAll(async () => {
+    await deleteSuperadminSession(dataSource, superadmin);
     // FK RESTRICT tartibida: avval sotuvlar/omborga bog'liq yozuvlar, keyin
     // mahsulot/mijoz/ta'minotchi/ombor/kategoriya, oxirida foydalanuvchi/do'kon.
     for (const ctx of [A, B]) {
@@ -400,6 +404,54 @@ describe("MT — ko'p-do'konlilik izolyatsiya matritsasi (e2e)", () => {
       );
       expect(createdRows).toHaveLength(1);
       expect(Number(createdRows[0].store_id)).toBe(A.storeId);
+    });
+  });
+
+  describe("SA-09 — SUPERADMIN do'kon-skopli endpointga kirsa", () => {
+    function authedSuperadmin(method: 'get' | 'post', path: string) {
+      return request(app.getHttpServer())[method](path).set('Authorization', `Bearer ${superadmin.token}`);
+    }
+
+    /**
+     * `TenancyInterceptor` (`tenancy.interceptor.ts`) — SUPERADMIN uchun
+     * `@Roles(...)` dekoratorsiz ("ochiq", istisnosiz HAR BIR autentifikatsiyadan
+     * o'tgan rolga ruxsat beradigan) endpointlarni ERTA, ANIQ 403 bilan
+     * rad etadi — HECH QACHON `storeId=null` sababli "jim" 200+`[]`
+     * qaytarmaydi (qabul mezonining ANIQ matni).
+     */
+    it.each([
+      ['get', '/api/v1/products'],
+      ['get', '/api/v1/customers'],
+      ['get', '/api/v1/orders'],
+      ['get', '/api/v1/warehouses'],
+      ['get', '/api/v1/stock'],
+      ['get', '/api/v1/categories'],
+      ['get', '/api/v1/stock-movements'],
+      ['get', '/api/v1/reports/dashboard'],
+    ] as const)('%s %s -> 403 ("do\'kon konteksti talab qiladi"), 200+[] EMAS', async (method, path) => {
+      const res = await authedSuperadmin(method, path).expect(403);
+      expect(JSON.stringify(res.body)).toContain("do'kon konteksti");
+    });
+
+    it("POST /orders -> 403 (bo'sh/yaroqsiz body bo'lsa HAM — tekshiruv validatsiyadan OLDIN, controller darajasiga YETMASDAN)", async () => {
+      await authedSuperadmin('post', '/api/v1/orders').send({}).expect(403);
+    });
+
+    it("GET /units -> 200 (A.1dagi YAGONA global jadval, SA-09ning ANIQ istisnosi)", async () => {
+      await authedSuperadmin('get', '/api/v1/units').expect(200);
+    });
+
+    it("GET /config/receipt -> 200 (bazaga UMUMAN murojaat qilmaydi — .env dan, do'kon-skopli EMAS)", async () => {
+      await authedSuperadmin('get', '/api/v1/config/receipt').expect(200);
+    });
+
+    it("GET /auth/me -> 200 (foydalanuvchining O'Z profili — tenant resursi EMAS)", async () => {
+      const res = await authedSuperadmin('get', '/api/v1/auth/me').expect(200);
+      expect(res.body.data.role).toBe('SUPERADMIN');
+    });
+
+    it("GET /suppliers -> 403 (OLDINDAN mavjud yo'l — @Roles(ADMIN,MENEJER) ro'yxatida SUPERADMIN yo'q, RolesGuard TABIIY rad etadi, TenancyInterceptor'ga YETMAYDI)", async () => {
+      await authedSuperadmin('get', '/api/v1/suppliers').expect(403);
     });
   });
 });

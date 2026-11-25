@@ -1,5 +1,5 @@
 import {
-  BadRequestException, ConflictException, Injectable, UnauthorizedException,
+  BadRequestException, ConflictException, ForbiddenException, Injectable, UnauthorizedException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { JwtService } from '@nestjs/jwt';
@@ -9,7 +9,9 @@ import { Repository } from 'typeorm';
 import bcrypt from 'bcrypt';
 import { Store, User, UserRole, UserStore } from '../../database/entities/index.js';
 import { runWithTenantContext } from '../../common/tenancy/tenant-context.js';
-import type { ChangePasswordDto, LoginDto, RegisterDto, UpdateProfileDto } from './dto/auth.dto.js';
+import type {
+  ChangePasswordDto, LoginDto, RegisterDto, SelectStoreDto, UpdateProfileDto,
+} from './dto/auth.dto.js';
 import type { JwtPayload } from './jwt.strategy.js';
 import { LoginAttemptsService } from './login-attempts.service.js';
 
@@ -33,6 +35,33 @@ export interface PendingRegistrationResult {
   pending: true;
   message: string;
   user: User;
+}
+
+/**
+ * SA-05 (ACCEPTANCE-2.md) — hisob FAOL, parol to'g'ri, LEKIN `user_stores`da
+ * nolta qator (va u SUPERADMIN ham EMAS). `PendingRegistrationResult` bilan
+ * BIR XIL uslub (token YO'Q, aniq xabar) — lekin ATAYLAB ALOHIDA maydon nomi
+ * (`blocked`, `pending` emas): SEC-01dagi "hisob hali tasdiqlanmagan" bilan
+ * "hisob faol, lekin muallaq" ikki xil tashxis — frontend buni ANIQ
+ * ajratishi uchun shart (bitta "pending" bo'lsa, ikki sababni chalkashtirib
+ * qo'yardi).
+ */
+export interface BlockedLoginResult {
+  blocked: true;
+  message: string;
+}
+
+/**
+ * SA-06/A.6 (ACCEPTANCE-2.md) — 2+ FAOL do'konga biriktirilgan foydalanuvchi
+ * login qilganda: token HALI YO'Q, do'kon tanlovi kutiladi.
+ * `preauth_token` — qisqa muddatli (2 daqiqa), FAQAT `POST /auth/select-store`
+ * uchun yaroqli (`JwtStrategy.validate()` boshqa HAR QANDAY endpointda uni
+ * rad etadi — `scope: 'pre-auth'`).
+ */
+export interface PendingStoreSelectionResult {
+  pending_store_selection: true;
+  stores: Array<{ id: number; name: string }>;
+  preauth_token: string;
 }
 
 /** Xodimning o'z ma'lumotlarini eksport qilishi (O'RQ-547) — `password_hash` HECH QACHON. */
@@ -119,7 +148,7 @@ export class AuthService {
     };
   }
 
-  async login(dto: LoginDto): Promise<AuthResult> {
+  async login(dto: LoginDto): Promise<AuthResult | BlockedLoginResult | PendingStoreSelectionResult> {
     // SYS-01 — avval shu email ketma-ket xato urinishlar tufayli vaqtincha
     // bloklanmaganini tekshiramiz (brute-force himoyasi).
     this.loginAttempts.assertNotLocked(dto.email);
@@ -140,8 +169,97 @@ export class AuthService {
       throw new UnauthorizedException('Hisobingiz bloklangan. Administratorga murojaat qiling.');
     }
 
+    // SA-05/SA-06 (ACCEPTANCE-2.md, A.4/A.6) — SUPERADMIN uchun `user_stores`
+    // tekshiruvi UMUMAN ishlamaydi ("do'konlardan tashqarida", tabiiy nolta
+    // qator — `JwtStrategy.validate()` dagi BIR XIL istisno).
+    //
+    // MUHIM (MT-07 bilan chegara): bu yerda `store.is_active` TEKSHIRILMAYDI
+    // — faqat BIRIKTIRISH SONI (0 / 1 / 2+). Do'kon FAOL/NOFAOL ekanligini
+    // tekshirish — MT-07/A.3 bo'yicha ATAYLAB keyingi bosqichga qoldirilgan:
+    // 1 ta biriktirish uchun `JwtStrategy.validate()` (HAR keyingi so'rovda),
+    // 2+ biriktirish uchun `selectStore()` (tanlangan do'kon ANIQ shu yerda
+    // tekshiriladi). Agar bu yerda `is_active`ga qarab filtrlansak,
+    // `mt07-store-deactivation.e2e-spec.ts`dagi "do'kon nofaol bo'lsa HAM
+    // login MUVAFFAQIYATLI, keyingi so'rov 401" invarianti buzilardi (login
+    // o'zi "blocked" qaytarib qo'yardi) — SA-05 FAQAT "hali HECH QACHON
+    // biriktirilmagan" holatiga tegishli, "endi nofaol" holatiga EMAS.
+    if (user.role !== UserRole.SUPERADMIN) {
+      const assignments = await runWithTenantContext({ storeId: null, bypass: true }, () =>
+        this.userStores.find({ where: { user_id: user.id }, relations: { store: true } }),
+      );
+
+      if (assignments.length === 0) {
+        // SA-05 — parol TO'G'RI, hisob FAOL, lekin hech qanday do'konga
+        // biriktirilmagan. SEC-01dagi "is_active=false" bilan BIR XIL
+        // `loginAttempts` siyosati — bu muvaffaqiyat HAM, xato HAM emas
+        // (hisob haqiqiy, lekin kirish berilmaydi), shuning uchun
+        // success/failure hisoblagichi o'zgarmaydi.
+        return {
+          blocked: true,
+          message: "Sizga hali hech qanday do'kon biriktirilmagan. Administratorga murojaat qiling.",
+        };
+      }
+
+      if (assignments.length > 1) {
+        // SA-06/A.6 — 2+ do'kon: parol TO'G'RI tasdiqlangan (haqiqiy
+        // progress), shuning uchun `recordSuccess` — lekin YAKUNIY token
+        // HALI chiqarilmaydi, faqat qisqa muddatli pre-auth token
+        // (`POST /auth/select-store` uchun, boshqa HECH BIR endpointda
+        // ishlamaydi — `JwtStrategy.validate()`). Nofaol do'kon HAM
+        // ro'yxatda ko'rsatiladi (MT-07 ruhi — rad etish TANLASHDA, oldindan
+        // yashirish emas); `selectStore()` uni ANIQ 403 bilan rad etadi.
+        this.loginAttempts.recordSuccess(dto.email);
+        const preauth_token = await this.jwt.signAsync(
+          { sub: user.id, email: user.email, role: user.role, scope: 'pre-auth' } as JwtPayload,
+          { expiresIn: '2m' },
+        );
+        return {
+          pending_store_selection: true,
+          stores: assignments.map((a) => ({ id: a.store_id, name: a.store!.name })),
+          preauth_token,
+        };
+      }
+    }
+
     this.loginAttempts.recordSuccess(dto.email);
     return { ...(await this.issueTokens(user)), user: await this.findById(user.id) };
+  }
+
+  /**
+   * SA-06 (ACCEPTANCE-2.md, A.6) — `POST /auth/select-store`: 2+ do'konli
+   * foydalanuvchi `login()` dan olgan pre-auth tokeni + tanlagan `store_id`
+   * bilan YAKUNIY tokenni oladi. Guard zanjiridan TASHQARIDA (`@Public()`),
+   * shuning uchun pre-auth token bu yerda QO'LDA tekshiriladi.
+   */
+  async selectStore(dto: SelectStoreDto): Promise<AuthResult> {
+    let payload: JwtPayload;
+    try {
+      payload = await this.jwt.verifyAsync<JwtPayload>(dto.preauth_token);
+    } catch {
+      throw new UnauthorizedException("Tanlov tokeni yaroqsiz yoki muddati tugagan. Qaytadan tizimga kiring.");
+    }
+    if (payload.scope !== 'pre-auth') {
+      throw new UnauthorizedException('Tanlov tokeni yaroqsiz.');
+    }
+
+    const user = await this.users.findOne({ where: { id: payload.sub } });
+    if (!user || !user.is_active) throw new UnauthorizedException('Foydalanuvchi topilmadi');
+
+    // MT-02/A.3 — `store_id` mijoz so'rovidan kelsa HAM, foydalanuvchi
+    // HAQIQATAN shu do'konga (FAOL holda) biriktirilganligi ANIQ tekshiriladi
+    // — "aytilgan narsa" emas, "bazadagi haqiqat" tasdiqlanadi.
+    const assignment = await runWithTenantContext({ storeId: null, bypass: true }, () =>
+      this.userStores.findOne({
+        where: { user_id: user.id, store_id: dto.store_id },
+        relations: { store: true },
+      }),
+    );
+    if (!assignment || !assignment.store?.is_active) {
+      throw new ForbiddenException("Bu do'konga kirish huquqingiz yo'q");
+    }
+
+    this.loginAttempts.recordSuccess(user.email);
+    return { ...(await this.issueTokens(user, dto.store_id)), user: await this.findById(user.id) };
   }
 
   async refresh(token: string): Promise<AuthTokens> {
@@ -157,7 +275,12 @@ export class AuthService {
     const user = await this.users.findOne({ where: { id: payload.sub } });
     if (!user || !user.is_active) throw new UnauthorizedException('Foydalanuvchi topilmadi');
 
-    return this.issueTokens(user);
+    // SA-06 — refresh tokenida HAM `storeId` bo'lsa (2+ do'konli
+    // foydalanuvchi oldin `selectStore()` orqali tanlagan), yangi access
+    // token HAM shu do'konni saqlab qolishi SHART — aks holda refresh
+    // qilgandan keyin tanlangan do'kon "yo'qolib", eng ilk biriktirilgan
+    // do'konga sirpancha qaytib ketardi (bu jim regressiya bo'lardi).
+    return this.issueTokens(user, payload.storeId);
   }
 
   async findById(id: number): Promise<User> {
@@ -197,8 +320,17 @@ export class AuthService {
     return this.users.save(user);
   }
 
-  private async issueTokens(user: Pick<User, 'id' | 'email' | 'role'>): Promise<AuthTokens> {
-    const payload: JwtPayload = { sub: user.id, email: user.email, role: user.role };
+  /**
+   * `storeId` — FAQAT `selectStore()` beradi (SA-06, 2+ do'konli
+   * foydalanuvchi ANIQ tanlagan do'kon). Oddiy `login()`/`register()`
+   * chaqiruvi bu argumentsiz — token ESKI shaklda (`{sub,email,role}`)
+   * qoladi, `JwtStrategy.validate()` eng ilk biriktirilgan do'konni
+   * o'zi hisoblaydi (REGRESSIYA yo'q).
+   */
+  private async issueTokens(user: Pick<User, 'id' | 'email' | 'role'>, storeId?: number): Promise<AuthTokens> {
+    const payload: JwtPayload = {
+      sub: user.id, email: user.email, role: user.role, ...(storeId !== undefined ? { storeId } : {}),
+    };
 
     const [access_token, refresh_token] = await Promise.all([
       this.jwt.signAsync(payload),

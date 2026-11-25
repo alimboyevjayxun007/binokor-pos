@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagg
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service.js';
 import {
-  ChangePasswordDto, LoginDto, RefreshDto, RegisterDto, UpdateProfileDto,
+  ChangePasswordDto, LoginDto, RefreshDto, RegisterDto, SelectStoreDto, UpdateProfileDto,
 } from './dto/auth.dto.js';
 import { CurrentUser, Public, type AuthUser } from '../../common/index.js';
 
@@ -71,6 +71,18 @@ export class AuthController {
   @ApiOperation({ summary: 'Tokenni yangilash' })
   refresh(@Body() dto: RefreshDto) {
     return this.auth.refresh(dto.refresh_token);
+  }
+
+  @Public()
+  @Throttle(AUTH_THROTTLE)
+  @Post('select-store')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "SA-06: 2+ do'konli foydalanuvchi — tanlangan do'kon uchun yakuniy token" })
+  @ApiResponse({ status: 200, description: 'Tokenlar va foydalanuvchi ma\'lumoti' })
+  @ApiResponse({ status: 401, description: 'Tanlov tokeni yaroqsiz yoki muddati tugagan' })
+  @ApiResponse({ status: 403, description: "Bu do'konga kirish huquqi yo'q" })
+  selectStore(@Body() dto: SelectStoreDto) {
+    return this.auth.selectStore(dto);
   }
 
   @Post('logout')

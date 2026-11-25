@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
-  IsEmail, IsOptional, IsString, Matches, MaxLength, MinLength, ValidateIf,
+  IsEmail, IsInt, IsOptional, IsString, Matches, MaxLength, MinLength, ValidateIf,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
 
@@ -45,6 +45,17 @@ export class RefreshDto {
   @ApiProperty()
   @IsString()
   refresh_token: string;
+}
+
+/** SA-06 — `POST /auth/select-store`: `login()` dagi `pending_store_selection` javobidan keyin. */
+export class SelectStoreDto {
+  @ApiProperty({ description: "`pending_store_selection` javobidagi qisqa muddatli (2 daqiqa) token" })
+  @IsString()
+  preauth_token: string;
+
+  @ApiProperty({ example: 1 })
+  @IsInt({ message: "Do'kon ID si butun son bo'lishi kerak" })
+  store_id: number;
 }
 
 export class ChangePasswordDto {

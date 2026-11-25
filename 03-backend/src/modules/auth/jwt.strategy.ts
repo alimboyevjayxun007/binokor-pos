@@ -12,6 +12,24 @@ export interface JwtPayload {
   sub: number;
   email: string;
   role: string;
+  /**
+   * SA-06 (ACCEPTANCE-2.md, A.6) — 2+ do'konli foydalanuvchi `POST
+   * /auth/select-store` orqali ANIQ tanlagan do'kon. IXTIYORIY — mavjud
+   * BARCHA tokenlar (1 do'konli foydalanuvchi, `issueTokens()` standart
+   * chaqiruvi) bu maydonsiz imzolanadi, `JwtStrategy.validate()` bu holda
+   * ESKI xulq-atvorni (eng ilk biriktirilgan do'kon) saqlaydi — REGRESSIYA
+   * yo'q. Faqat `AuthService.selectStore()` buni ANIQ beradi.
+   */
+  storeId?: number;
+  /**
+   * SA-06 — qisqa muddatli "pre-auth" token belgisi (`AuthService.login()`
+   * 2+ do'konli holatda chiqaradi). `JwtStrategy.validate()` BU qiymatni
+   * ko'rganda DARHOL rad etadi — bu token FAQAT `AuthService.selectStore()`
+   * ichida QO'LDA (`jwt.verifyAsync`, Guard zanjiridan TASHQARIDA) tekshiriladi,
+   * standart himoyalangan endpointlarda HECH QACHON ishlamaydi (A.3 ruhi —
+   * "yarim-autentifikatsiya" to'liq tokendan ANIQ ajratilgan bo'lishi kerak).
+   */
+  scope?: 'pre-auth';
 }
 
 @Injectable()
@@ -96,6 +114,15 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
    * bir do'konga biriktiriladi: `UsersService.create`/`AuthService.register`).
    */
   async validate(payload: JwtPayload): Promise<AuthUser> {
+    // SA-06 — "pre-auth" token (`AuthService.login()` 2+ do'konli holatda
+    // chiqargan) standart Guard zanjiri (bu `validate()`) orqali HECH
+    // QACHON o'tmaydi — faqat `AuthService.selectStore()` ichida, Guard'dan
+    // TASHQARIDA, qo'lda tekshiriladi. Aks holda u haqiqiy access token
+    // bilan TENG huquqga ega bo'lib qolardi (do'kon tanlanmasdan oldin).
+    if (payload.scope === 'pre-auth') {
+      throw new UnauthorizedException("Bu token faqat do'kon tanlash uchun — avtorizatsiya uchun yaroqsiz.");
+    }
+
     const user = await this.users.findOne({
       where: { id: payload.sub },
       select: { id: true, email: true, role: true, is_active: true },
@@ -127,7 +154,17 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       }),
     );
 
-    const activeAssignment = assignments.find((a) => a.store?.is_active);
+    // SA-06 (A.6) — token ANIQ do'kon tanlagan bo'lsa (`payload.storeId`,
+    // FAQAT `AuthService.selectStore()` beradi), shu do'kon ishlatiladi —
+    // LEKIN "ko'r-ko'rona ishonish" EMAS (MT-02): baribir `assignments`
+    // ichida, FAOL holda, hali ham mavjudligi tekshiriladi (biriktirish
+    // keyinchalik bekor qilingan/do'kon bloklangan bo'lishi mumkin).
+    // Maydon yo'q bo'lsa (1 do'konli foydalanuvchining ODDIY tokeni) —
+    // ESKI xulq-atvor: eng ilk biriktirilgan FAOL do'kon (REGRESSIYA yo'q).
+    const activeAssignment = payload.storeId !== undefined
+      ? assignments.find((a) => a.store_id === payload.storeId && a.store?.is_active)
+      : assignments.find((a) => a.store?.is_active);
+
     if (!activeAssignment) {
       // MT-07 — do'kon bloklangan (is_active=false) bo'lsa HAM, SA-05
       // sinfidagi "hali hech qanday do'kon biriktirilmagan" holati bilan

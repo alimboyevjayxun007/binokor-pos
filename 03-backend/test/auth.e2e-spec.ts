@@ -12,9 +12,13 @@ import { Reflector } from '@nestjs/core';
 import { DataSource } from 'typeorm';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import bcrypt from 'bcrypt';
 import { AppModule } from '../src/app.module.js';
-import { User, UserRole } from '../src/database/entities/index.js';
-import { createRoleSession, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
+import { Store, User, UserRole, UserStore } from '../src/database/entities/index.js';
+import { createRoleSession, deleteRoleSessions, TEST_PASSWORD as ROLE_TEST_PASSWORD, type RoleSession } from './helpers/roles.js';
+import { createStore } from './fixtures/two-store.fixture.js';
+import { resolveMainStoreId } from './helpers/fixtures.js';
+import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
 
 /** Test foydalanuvchisi — har safar noyob email, parallel ishga tushishga chidamli. */
 const TEST_EMAIL = `e2e-auth-${Date.now()}@binokor.uz`;
@@ -273,6 +277,199 @@ describe('Autentifikatsiya (e2e)', () => {
         path: '/api/v1/auth/me',
       });
       expect(res.body.timestamp).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    });
+  });
+
+  describe("SA-05 — do'konsiz, FAOL foydalanuvchi login qilsa", () => {
+    const email = `e2e-sa05-${Date.now()}@binokor.uz`;
+    let userId: number | undefined;
+
+    afterAll(async () => {
+      if (userId !== undefined) await dataSource.getRepository(User).delete(userId).catch(() => undefined);
+    });
+
+    it("is_active=true, parol to'g'ri, user_stores NOLTA qator -> token YO'Q, aniq `blocked:true` xabar", async () => {
+      const usersRepo = dataSource.getRepository(User);
+      const saved = await usersRepo.save(usersRepo.create({
+        full_name: "SA-05 do'konsiz xodim",
+        email,
+        password_hash: await bcrypt.hash(ROLE_TEST_PASSWORD, 10),
+        role: UserRole.SOTUVCHI,
+        is_active: true,
+      }));
+      userId = saved.id;
+
+      const res = await request(app.getHttpServer())
+        .post('/api/v1/auth/login')
+        .send({ email, password: ROLE_TEST_PASSWORD })
+        .expect(200);
+
+      expect(res.body.data).toMatchObject({ blocked: true });
+      expect(res.body.data).not.toHaveProperty('access_token');
+      expect(res.body.data.message).toContain("hali hech qanday do'kon biriktirilmagan");
+    });
+
+    it("endi bitta do'konga biriktirilgandan keyin — muvaffaqiyatli login (oddiy AuthResult)", async () => {
+      const mainStoreId = await resolveMainStoreId(dataSource);
+      await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+        dataSource.getRepository(UserStore).save(
+          dataSource.getRepository(UserStore).create({ user_id: userId!, store_id: mainStoreId }),
+        ),
+      );
+
+      const res = await request(app.getHttpServer())
+        .post('/api/v1/auth/login')
+        .send({ email, password: ROLE_TEST_PASSWORD })
+        .expect(200);
+
+      expect(res.body.data).toHaveProperty('access_token');
+      expect(res.body.data).not.toHaveProperty('blocked');
+
+      await runWithTenantContext({ storeId: null, bypass: true }, () =>
+        dataSource.getRepository(UserStore).delete({ user_id: userId! }),
+      );
+    });
+  });
+
+  describe("SA-06 — ko'p-do'konli foydalanuvchi uchun login/do'kon tanlash", () => {
+    const email = `e2e-sa06-${Date.now()}@binokor.uz`;
+    let userId: number;
+    let storeA: number;
+    let storeB: number;
+
+    beforeAll(async () => {
+      storeA = await createStore(dataSource, `SA-06 A ${Date.now()}`);
+      storeB = await createStore(dataSource, `SA-06 B ${Date.now()}`);
+
+      // ADMIN — keyingi testlarda `POST /categories` orqali "qaysi do'kon
+      // kontekstida ishlayapman" tasdiqlanadi (`categories.controller.ts`
+      // POST uchun `@Roles(ADMIN, MENEJER)`; SOTUVCHI 403 olardi — bu
+      // testning rolga aloqasi yo'q, faqat storeId pin tasdiqlanadi).
+      const usersRepo = dataSource.getRepository(User);
+      const saved = await usersRepo.save(usersRepo.create({
+        full_name: "SA-06 ko'p-do'konli xodim",
+        email,
+        password_hash: await bcrypt.hash(ROLE_TEST_PASSWORD, 10),
+        role: UserRole.ADMIN,
+        is_active: true,
+      }));
+      userId = saved.id;
+
+      await runWithTenantContext({ storeId: storeA, bypass: false }, () =>
+        dataSource.getRepository(UserStore).save(
+          dataSource.getRepository(UserStore).create({ user_id: userId, store_id: storeA }),
+        ),
+      );
+      await runWithTenantContext({ storeId: storeB, bypass: false }, () =>
+        dataSource.getRepository(UserStore).save(
+          dataSource.getRepository(UserStore).create({ user_id: userId, store_id: storeB }),
+        ),
+      );
+    }, 30_000);
+
+    afterAll(async () => {
+      await runWithTenantContext({ storeId: null, bypass: true }, () =>
+        dataSource.getRepository(UserStore).delete({ user_id: userId }),
+      );
+      await dataSource.getRepository(User).delete(userId);
+      await dataSource.getRepository(Store).delete(storeA);
+      await dataSource.getRepository(Store).delete(storeB);
+    });
+
+    async function login() {
+      return request(app.getHttpServer())
+        .post('/api/v1/auth/login')
+        .send({ email, password: ROLE_TEST_PASSWORD })
+        .expect(200);
+    }
+
+    it("login -> token YO'Q, `pending_store_selection:true`, 2 ta do'kon, qisqa muddatli preauth_token", async () => {
+      const res = await login();
+      expect(res.body.data).toMatchObject({ pending_store_selection: true });
+      expect(res.body.data.stores).toHaveLength(2);
+      const numericSort = (a: number, b: number) => a - b;
+      expect(res.body.data.stores.map((s: { id: number }) => s.id).sort(numericSort)).toEqual([storeA, storeB].sort(numericSort));
+      expect(res.body.data).toHaveProperty('preauth_token');
+      expect(res.body.data).not.toHaveProperty('access_token');
+    });
+
+    it("POST /auth/select-store — foydalanuvchiga biriktirilmagan store_id -> 403", async () => {
+      const res = await login();
+      const foreignStoreId = await createStore(dataSource, `SA-06 begona ${Date.now()}`);
+      await request(app.getHttpServer())
+        .post('/api/v1/auth/select-store')
+        .send({ preauth_token: res.body.data.preauth_token, store_id: foreignStoreId })
+        .expect(403);
+      await dataSource.getRepository(Store).delete(foreignStoreId);
+    });
+
+    it('POST /auth/select-store — yaroqsiz/soxta preauth_token -> 401', async () => {
+      await request(app.getHttpServer())
+        .post('/api/v1/auth/select-store')
+        .send({ preauth_token: 'bu-yaroqsiz-token', store_id: storeA })
+        .expect(401);
+    });
+
+    it("POST /auth/select-store — to'g'ri store_id -> YAKUNIY token, KEYINGI so'rovlar AYNAN shu do'kon kontekstida ishlaydi", async () => {
+      const res = await login();
+      const selected = await request(app.getHttpServer())
+        .post('/api/v1/auth/select-store')
+        .send({ preauth_token: res.body.data.preauth_token, store_id: storeA })
+        .expect(200);
+      expect(selected.body.data).toHaveProperty('access_token');
+
+      const category = await request(app.getHttpServer())
+        .post('/api/v1/categories')
+        .set('Authorization', `Bearer ${selected.body.data.access_token}`)
+        .send({ name: `SA-06 kategoriya ${Date.now()}` })
+        .expect(201);
+
+      // `storeA` TANLANGANI uchun yangi kategoriya AYNAN shu do'konga tushishi
+      // SHART (JwtStrategy.validate() ichida payload.storeId hurmat qilingani
+      // — eng ilk biriktirilgan do'konga "sirpanib" ketmaganining isboti).
+      const row = await runWithTenantContext({ storeId: storeA, bypass: false }, () =>
+        dataSource.query('SELECT store_id FROM categories WHERE id = $1', [category.body.data.id]),
+      );
+      expect(row).toHaveLength(1);
+      expect(Number(row[0].store_id)).toBe(storeA);
+
+      await runWithTenantContext({ storeId: storeA, bypass: false }, () =>
+        dataSource.query('DELETE FROM categories WHERE id = $1', [category.body.data.id]),
+      );
+    });
+
+    it("select-store'dan keyin REFRESH ham tanlangan do'konni saqlab qoladi (regressiya himoyasi)", async () => {
+      const res = await login();
+      const selected = await request(app.getHttpServer())
+        .post('/api/v1/auth/select-store')
+        .send({ preauth_token: res.body.data.preauth_token, store_id: storeB })
+        .expect(200);
+
+      const refreshed = await request(app.getHttpServer())
+        .post('/api/v1/auth/refresh')
+        .send({ refresh_token: selected.body.data.refresh_token })
+        .expect(200);
+
+      const category = await request(app.getHttpServer())
+        .post('/api/v1/categories')
+        .set('Authorization', `Bearer ${refreshed.body.data.access_token}`)
+        .send({ name: `SA-06 refresh kategoriya ${Date.now()}` })
+        .expect(201);
+
+      const row = await runWithTenantContext({ storeId: storeB, bypass: false }, () =>
+        dataSource.query('SELECT store_id FROM categories WHERE id = $1', [category.body.data.id]),
+      );
+      expect(Number(row[0].store_id)).toBe(storeB);
+
+      await runWithTenantContext({ storeId: storeB, bypass: false }, () =>
+        dataSource.query('DELETE FROM categories WHERE id = $1', [category.body.data.id]),
+      );
+    });
+
+    it("1 do'konli foydalanuvchi uchun login OLDINGIDEK ishlaydi (REGRESSIYA yo'q)", async () => {
+      const session = await createRoleSession(app, dataSource, UserRole.SOTUVCHI, `sa06-regress-${Date.now()}`);
+      expect(session.token).toBeTruthy();
+      await deleteRoleSessions(dataSource, { [UserRole.SOTUVCHI]: session } as Record<UserRole, RoleSession>);
     });
   });
 });

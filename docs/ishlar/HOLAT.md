@@ -1733,7 +1733,8 @@ bir nechta SUPERADMIN paydo bo'lsa ko'rinadigan cheklov bo'lib qoladi.
 ### Yangilangan navbat
 1. ~~PRM ishchi + nachalnik ko'rigi~~ — ✅ yopildi.
 2. ~~`assignDelivery()` e2e testi; `POST /orders` HTTP kod izchilligi~~ — ✅ yopildi (pastga qarang).
-3. **SA** (superadmin paneli, tayyor 6 sahifali spetsifikatsiya) → **AUD-02..05** → **SA-06**.
+3. ~~**SA-backend**~~ — ✅ bajarildi, ko'rik navbatida (eng pastga qarang).
+4. **SA-frontend** (SA-08 panel, SA-06 UI modali, SA-10) → **AUD-02..05**.
 
 ---
 
@@ -1791,3 +1792,79 @@ javob BIR progonda topilishini ta'minlaydi.
 backend unit **258/258** ×2 · backend e2e **359/359** ×3 · frontend **202/202** ×2 ·
 tsc/lint/build ✅ · strukturaviy invariantlar ✅ · `binokor_db` **48/18/110/94** ✅ ·
 **UMUMIY NATIJA: PASS**.
+
+---
+
+## SA-BACKEND bajarildi (2026-11-25)
+
+SA bo'limi ikkiga bo'lindi: **backend** (shu yerda) va **frontend** (keyingi agent).
+Sabab: frontend backend javob shakllarini talab qiladi, shuning uchun ketma-ket.
+
+### O'lchov (manager mustaqil, `--unit 2 --e2e 3 --front 2`)
+backend unit **258/258** ×2 · backend e2e **413/413** ×3 (359 + **54 yangi**) ·
+frontend **202/202** ×2 · tsc/lint/build ✅ · strukturaviy invariantlar ✅ ·
+`binokor_db` **48/18/110/94** ✅ · **UMUMIY NATIJA: PASS**.
+
+Yangi migratsiya KERAK BO'LMADI — `stores`/`user_stores` MT bosqichida,
+`SUPERADMIN` enum qiymati va ruxsat jadvallari PRM bosqichida
+`01-schema.sql` ga allaqachon qo'shilgan edi (tasdiqlandi).
+
+### Bajarilgani
+- **SA-01/02** `POST/GET /superadmin/stores`, `GET /superadmin/stores/:id`.
+  Ro'yxatda har qatorda xodimlar soni, faol omborlar soni, oxirgi sotuv sanasi —
+  **N+1 YO'Q**: 3 ta batch guruhlash so'rovi (`suppliers.service.ts#computeDebts` naqshi).
+- **SA-03/04** `POST /superadmin/users`, do'konga biriktirish/ajratish.
+  `DELETE .../stores/:storeId` bitta tranzaksiyada avval `user_permissions`, keyin
+  `user_stores` ni o'chiradi (FK CASCADE yo'q — bog'liqlik `(user_id, store_id)` jufti
+  orqali, shuning uchun ilova darajasida qo'lda).
+- **SA-05** do'konsiz foydalanuvchi login qilsa: token YO'Q, `{blocked: true, message}`.
+  Maydon nomi ATAYLAB `pending` emas — SEC-01 dagi "hisob tasdiqlanmagan" bilan
+  "hisob faol, lekin biriktirilmagan" ikki xil tashxis, frontend ularni ajratishi shart.
+- **SA-06 (backend)** 2+ do'konli login → `{pending_store_selection, stores, preauth_token}`
+  (2 daqiqalik, `scope: 'pre-auth'`) + yangi `POST /auth/select-store`.
+  `JwtStrategy.validate()` pre-auth tokenni **darhol rad etadi** — u boshqa hech bir
+  endpointda ishlamaydi. `payload.storeId` ga ko'r-ko'rona ishonilmaydi: biriktirish
+  `user_stores` dan qayta tasdiqlanadi (MT-02). `refresh()` tanlangan do'konni saqlaydi
+  — aks holda yangilashdan keyin "eng ilk do'kon"ga sirpanib ketardi (ishchi testda topdi).
+- **SA-07** do'kon ADMINi tomoni PRM da allaqachon yopilgan edi (`ASSIGNABLE_USER_ROLES`),
+  tegilmadi; `POST /superadmin/users {role:'SUPERADMIN'}` endi ishlaydi.
+- **SA-09** `TenancyInterceptor` — SUPERADMIN `@Roles` siz ("ochiq") endpointga kirsa,
+  controllergacha yetmasdan aniq **403** (bo'sh `200 []` emas). Istisnolar:
+  `AuthController` (o'z profili), `UnitsController` (global jadval),
+  `ShopConfigController` (bazaga umuman tegmaydi).
+  **Manager tekshirdi:** butun blok `if (role === SUPERADMIN)` ichida — mavjud 4 rol
+  uchun bitta qator ham o'zgarmaydi, global interceptor bo'lgani uchun bu muhim edi.
+
+### Ishchi topgan va tuzatgan haqiqiy ziddiyat
+Dastlab `login()` biriktirishlarni `is_active` bo'yicha filtrlardi — bu
+`mt07-store-deactivation.e2e-spec.ts` ni BUZDI (MT-07: do'kon nofaol bo'lsa ham login
+muvaffaqiyatli, rad etish KEYINGI so'rovda). Tuzatish: `login()` endi faqat biriktirish
+SONIGA (0/1/2+) qaraydi, `is_active` tekshiruvi ataylab keyingi bosqichga
+(`JwtStrategy.validate()` yoki `selectStore()`) qoldirilgan.
+
+### 🔴 OCHIQ BAND — spetsifikatsiya talabi bajarilmagan
+`ACCEPTANCE-2.md` B-bo'lim xavf jadvalida SA-01/SA-04 uchun **parallel-so'rov (poyga)
+testi "MAJBURIY"** deb belgilangan — bir vaqtda ikki SUPERADMIN bitta foydalanuvchini
+biriktirishga urinishi. Ishchi uni yozmagan (o'zi halol qayd etgan). Himoyaning o'zi
+bazada BOR (`UNIQUE(user_id, store_id)`), lekin **test bilan qotirilmagan**.
+Bu loyihada poyga holatlari ilgari ikki marta haqiqiy nuqson bo'lgan (D1 — uchta,
+D2 — bitta kritik), shuning uchun ko'rikda MAJBURIY bajariladi.
+
+### Boshqa ochiq bandlar (ishchi halol qayd etgan)
+1. **Nofaol do'konlar login tanlov ro'yxatida ko'rsatiladi** — MT-07 izchilligi uchun
+   ataylab; tanlansa 403. SA-frontend UI da buni "nofaol" belgisi bilan ko'rsatishi kerak.
+2. **`/superadmin/*` yo'llari uchun `AUDIT_ENTITY_REGISTRY` kaliti yo'q** — audit
+   avtomatik yoziladi, lekin diff/snapshot emas, faqat tozalangan fallback. AUD-02..05
+   doirasiga tegishli bo'lishi mumkin.
+3. **`POST /superadmin/users`** faqat bitta `store_id` qabul qiladi (`store_ids[]` emas);
+   ko'p do'kon uchun SA-04 alohida chaqiriladi. Spetsifikatsiya ikkisini ham taklif qilgan.
+
+### SA-frontend agenti uchun javob shakllari
+`POST /auth/login` endi **uch xil** javob beradi: oddiy `AuthResult` (1 do'kon),
+`{blocked: true, message}` (SA-05), `{pending_store_selection: true, stores, preauth_token}`
+(SA-06). Oxirgisida UI do'kon tanlash modalini ko'rsatib,
+`POST /auth/select-store {preauth_token, store_id}` chaqiradi.
+`GET /superadmin/stores` qatorlarida `employee_count`, `active_warehouse_count`,
+`last_sale_at`; `:id` da qo'shimcha `staff[]`.
+**`USER_ROLES` ga `SUPERADMIN` QO'SHILMAYDI** — `SA-PANEL-SPEC.md` ning "0. Oldindan
+shart" bandi eskirgan (sabab `domain.ts:10-20` izohida).
