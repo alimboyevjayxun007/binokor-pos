@@ -1657,9 +1657,11 @@ ko'rib chiqilsin.
 
 ### Ishchi qoldirgan halol ochiq bandlar
 1. Bitta **flaky** frontend progoni (201/202) bir marta ko'rindi, 8+ qayta urinishda
-   takrorlanmadi, sababi aniqlanmadi. (Manager izohi: o'sha paytda IKKITA darvoza
-   bir vaqtda `binokor_test`ga yozayotgan edi — ehtimoliy sabab shu, manager
-   ikkinchisini to'xtatdi; mening 2 ta progonim 202/202 toza.)
+   takrorlanmadi, sababi aniqlanmadi.
+   **TUZATISH (nachalnik ko'rigi, 2026-11-25):** managerning "ikkita darvoza bir
+   vaqtda `binokor_test`ga yozgani uchun" degan gipotezasi **NOTO'G'RI edi** —
+   pastdagi nachalnik bo'limiga qarang, asl sabab butunlay boshqa va test
+   bazaga umuman tegmaydi.
 2. **SUPERADMIN uchun user-level override yo'q** — `user_permissions` store-skopli,
    SUPERADMIN `storeId=null`. Amaliy ta'siri hozir yo'q (bitta platforma admin),
    lekin bir nechta SUPERADMIN paydo bo'lsa ko'rinadigan cheklov.
@@ -1669,3 +1671,66 @@ ko'rib chiqilsin.
 4. `DELETE .../permissions/:code` (standart holatga qaytarish) ham
    `PERMISSION_REVOKED` deb yoziladi — "qaytarish" va "aniq DENY" orasidagi
    semantik farq audit yozuvida ko'rinmaydi.
+
+---
+
+## PRM nachalnik ko'rigi yakunlandi (2026-11-25)
+
+Ko'rik ishchi ishini tasdiqladi va **to'rtta haqiqiy nuqsonni tuzatdi**. Manager
+natijani mustaqil o'lchadi.
+
+### O'lchov (manager, `--unit 2 --e2e 3 --front 3`)
+backend unit **258/258** ×2 · backend e2e **358/358** ×3 (356 + ko'rikda qo'shilgan
+2 test) · frontend **202/202** ×3 · tsc/lint/build ✅ · strukturaviy invariantlar ✅ ·
+`binokor_db` **48/18/110/94** ✅ · **UMUMIY NATIJA: PASS**.
+
+### 🔴→✅ `01-schema.sql` bo'shlig'i yopildi va AMALDA sinaldi
+- `01-schema.sql` ga `SUPERADMIN` enum qiymati, uchta ruxsat jadvali,
+  `user_permissions` uchun `ENABLE`+`FORCE ROW LEVEL SECURITY` va `store_isolation`
+  policy, `binokor_app` GRANT'lari va 50 kodli seed qo'shildi (25 → **28**
+  `CREATE TABLE`).
+- `tekshiruvlar.sh` — bu tekshiruv **ogohlantirishdan FAIL darajasiga ko'tarildi**.
+  Asos: invariant ikki marta buzilgan va ikkinchi safar ogohlantirish natijani
+  qizartirmagani uchun ko'rikgacha yetib kelgan.
+- **Manager mustaqil tasdiqladi:** bo'm-bo'sh `binokor_clean_test` bazasiga FAQAT
+  `01-schema.sql` qo'llandi (xatosiz, 28 jadval / 50 kod / `SUPERADMIN` enumda),
+  so'ng shu bazada butun e2e yuritildi → **358/358**. Ya'ni toza o'rnatish endi
+  faqat "nom solishtiruvi" darajasida emas, **ishlayotgani bilan** isbotlangan.
+  Vaqtinchalik baza sinovdan keyin o'chirildi.
+
+### 🔬 Flaky test — asl sabab topildi (managerning gipotezasi NOTO'G'RI edi)
+Manager buni "ikkita darvoza bir vaqtda `binokor_test`ga yozgani" bilan izohlagan
+edi. Nachalnik buni rad etdi va haqiqiy sababni ko'rsatdi:
+
+> `NewOrderPage.test.tsx` dagi `typeSequence` komponentning 50ms chegarasini
+> (`barcode-scanner.util.ts`, `performance.now()` asosida) faqat haqiqiy
+> `setTimeout` kechikishi orqali nazorat qilardi. `setTimeout` **kamida**
+> shuncha kutishni kafolatlaydi, YUQORI chegarasi yo'q — mashina yuklanganda
+> nominal 5ms amalda 50ms dan oshib ketardi va skaner evristikasi ishlamay qolardi.
+
+Tasdiq: **9 progondan 4 tasida** aynan o'sha test yiqilgan. Test butunlay jarayon
+ichida ishlaydi va bazaga **umuman tegmaydi** — demak managerning gipotezasining
+asosi yo'q edi. Tuzatilgandan keyin 3 ketma-ket progon 202/202.
+
+Saboq: "parallel jarayon aybdor" — qulay, lekin tekshirilmagan taxmin edi. Flaky
+testning sababi **o'lchanmaguncha** noma'lum deb qolishi kerak.
+
+### Boshqa tuzatishlar
+- **`PERMISSION_RESET`** — uchinchi audit harakati (16 belgi, `VARCHAR(30)` ichida).
+  Endi "standart holatga qaytarish" (`DELETE`) va "aniq DENY" (`PATCH`) audit
+  yozuvida farqlanadi (ishchi ochiq bandi №4 yopildi).
+- **Privilege-escalation e2e testi** — `PATCH /users/:id {role:'SUPERADMIN'}` ADMIN
+  tokeni bilan **400** qaytarishi endi test bilan qotirildi. Tuzatishning o'zi
+  ishchida bor edi, lekin uni hech narsa ushlab turmasdi.
+- **`PRM-RUXSATLAR.md`** — "49 kod" → **50** (46 mavjud + 4 platforma), izohli
+  tuzatish bilan (ishchi ochiq bandi №3 yopildi).
+
+### Qolgan ochiq band
+**SUPERADMIN uchun user-level override yo'q** — `user_permissions` store-skopli,
+SUPERADMIN `storeId=null`. Amaliy ta'siri hozir yo'q (bitta platforma admin), lekin
+bir nechta SUPERADMIN paydo bo'lsa ko'rinadigan cheklov bo'lib qoladi.
+
+### Yangilangan navbat
+1. ~~PRM ishchi + nachalnik ko'rigi~~ — ✅ yopildi.
+2. `assignDelivery()` uchun e2e test; `POST /orders` HTTP kod izchilligi (400 vs 404).
+3. **SA** (superadmin paneli, tayyor 6 sahifali spetsifikatsiya) → **AUD-02..05** → **SA-06**.

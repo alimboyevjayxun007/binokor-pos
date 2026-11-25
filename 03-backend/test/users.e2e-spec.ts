@@ -168,4 +168,26 @@ describe("SEC-01 — foydalanuvchilar ro'yxati, isActive filtri va RBAC (e2e)", 
       await authed(UserRole.ADMIN).patch(`/api/v1/users/${pendingUserId}`).send({ is_active: false }).expect(200);
     });
   });
+
+  /**
+   * PRM/A.4 (nachalnik ko'rigi, 2026-11-25) — ishchi agent `ASSIGNABLE_USER_ROLES`
+   * + `@IsIn` bilan `UserRole`ga `SUPERADMIN` qo'shilishi ochgan huquq
+   * kengaytirish teshigini (do'kon ADMINi o'ziga/xodimiga platforma rolini
+   * tayinlab olishi) yopganini da'vo qildi (`assignable-roles.ts`), lekin
+   * bu aniq stsenariy uchun HECH QANDAY e2e test yo'q edi — faqat DTO
+   * darajasida "ishonib qoldirilgan". Shu band qo'shiladi.
+   */
+  describe('PRM — platforma rolini ADMIN token bilan tayinlash urinishi (huquq kengaytirish regressiyasi)', () => {
+    it("PATCH /users/:id {role:'SUPERADMIN'} — ADMIN tokeni bilan 400 (DTO validatsiyasi, rol o'zgarmaydi)", async () => {
+      const target = sessions[UserRole.SOTUVCHI];
+
+      await authed(UserRole.ADMIN)
+        .patch(`/api/v1/users/${target.id}`)
+        .send({ role: 'SUPERADMIN' })
+        .expect(400);
+
+      const row = await dataSource.getRepository(User).findOneBy({ id: target.id });
+      expect(row!.role).toBe(UserRole.SOTUVCHI);
+    });
+  });
 });

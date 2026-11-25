@@ -160,6 +160,21 @@ export class SuperadminPermissionsService {
    * PRM-02 — C.3 chekka holati: override BUTUNLAY o'chadi (DENY ham,
    * GRANT ham emas — rol standart holatiga avtomatik qaytadi, formula
    * uchinchi shoxga tushadi).
+   *
+   * Audit harakati — NACHALNIK TUZATISHI (2026-11-25): ILGARI bu yerda
+   * (ishchi agent qoldirgan ochiq band) `PERMISSION_REVOKED` yozilardi —
+   * xato, chunki bu operatsiya ANIQ DENY EMAS (PATCH `granted=false`dan
+   * semantik FARQLI): agar o'chirilayotgan override `granted=true`
+   * (GRANT) bo'lsa, foydalanuvchi ruxsatni YO'QOTADI (haqiqatan
+   * "revoke"ga o'xshaydi); LEKIN agar override `granted=false` (DENY)
+   * bo'lsa, o'chirish aksincha foydalanuvchiga ruxsatni QAYTARADI (rol
+   * standarti qayta ishga tushadi) — bu holatda "REVOKED" deb yozish
+   * audit jurnalini CHALKASHTIRADI (ruxsat BERILAYOTGAN amal "olib
+   * tashlandi" deb ko'rinadi). Shuning uchun uchinchi, ANIQ action —
+   * `PERMISSION_RESET` (16 belgi, `VARCHAR(30)` chegarasiga mos,
+   * `enforceFieldLengths` baribir tekshiradi) — eski `granted` qiymatidan
+   * QAT'IY NAZAR, DOIM shu harakat yoziladi ("standart holatga qaytarish"
+   * PATCH GRANT/REVOKE'dan har doim aniq ajratiladi).
    */
   async deleteUserPermission(userId: number, code: string, storeId: number, actor: AuthUser): Promise<void> {
     await this.assertUserExists(userId);
@@ -178,7 +193,7 @@ export class SuperadminPermissionsService {
         user_id: actor.id,
         user_role: actor.role,
         store_id: storeId,
-        action: 'PERMISSION_REVOKED',
+        action: 'PERMISSION_RESET',
         entity: 'permissions',
         entity_id: String(userId),
         method: 'DELETE',

@@ -306,13 +306,41 @@ describe('NewOrderPage — RET-01 (birlik) / RET-02 (narx toifasi)', () => {
  * qiladi.
  */
 describe('NewOrderPage — POS-01 (shtrix-kod va tezkor klaviatura)', () => {
+  /**
+   * NACHALNIK KO'RIGI (2026-11-25) — flaky testni tuzatish. `typeSequence`
+   * ILGARI komponentning `performance.now()`ga asoslangan 50ms chegarasini
+   * (`MAX_KEY_INTERVAL_MS`, `barcode-scanner.util.ts:23`) FAQAT haqiqiy
+   * `setTimeout(intervalMs)` kechikishi orqali nazorat qilardi — bu
+   * mashina yuklanishi (CI, parallel jarayonlar, GC pauzasi) sababli
+   * HAQIQIY kechikish nominal `intervalMs`dan (masalan 5ms) ancha oshib,
+   * 50ms chegaradan tasodifan o'tib ketishi mumkin edi (`setTimeout`
+   * KAMIDA shuncha kutishni kafolatlaydi, lekin YUQORI chegarasi yo'q).
+   * Tasdiqlangan: 9 progondan 4 tasida AYNAN shu test ("tez (skaner)
+   * kiritish...") "vi.fn() 0 marta chaqirildi" bilan yiqildi — bazaga
+   * yoki boshqa parallel darvozaga aloqasi yo'q, chunki bu test to'liq
+   * mock qilingan, DB umuman ishtirok etmaydi.
+   *
+   * Tuzatish: `performance.now()` endi SINTETIK, qattiq oshib boruvchi
+   * soat bilan almashtiriladi (`intervalMs` qadam bilan) — komponent
+   * ichidagi gap hisob-kitobi endi haqiqiy devor-vaqtidan MUSTAQIL,
+   * natija har doim deterministik. Haqiqiy `setTimeout` baribir
+   * qoldiriladi — faqat React holat yangilanishini ketma-ket
+   * qo'llash/kutish uchun, endi ENDI TEST NATIJASIGA ta'sir qilmaydi.
+   */
   async function typeSequence(input: HTMLElement, text: string, intervalMs: number) {
-    for (const char of text) {
-      fireEvent.keyDown(input, { key: char });
-      if (intervalMs > 0) {
-        // eslint-disable-next-line no-await-in-loop
-        await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    let sintetikVaqt = performance.now();
+    const nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => sintetikVaqt);
+    try {
+      for (const char of text) {
+        fireEvent.keyDown(input, { key: char });
+        sintetikVaqt += intervalMs;
+        if (intervalMs > 0) {
+          // eslint-disable-next-line no-await-in-loop
+          await new Promise((resolve) => setTimeout(resolve, intervalMs));
+        }
       }
+    } finally {
+      nowSpy.mockRestore();
     }
   }
 

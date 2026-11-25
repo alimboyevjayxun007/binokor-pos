@@ -419,17 +419,30 @@ else
   STRUKTURA_OK=0
   STRUKTURA_TAFSILOT+=("migratsiya raqamlari: BO'SHLIQ BOR")
 fi
-# Ogohlantirish darajasida: 04 dan keyingi har bir faylda CREATE TABLE bilan
-# yaratilgan jadval nomi 01-schema.sql da ham uchraydimi (eng kamida fayl
-# nomlari ro'yxati bilan solishtirish) — faqat ogohlantirish, qattiq xato EMAS.
+# FAIL darajasida (2026-11-24, PRM ko'rigi — ILGARI faqat ogohlantirish edi):
+# 04 dan keyingi har bir faylda CREATE TABLE bilan yaratilgan jadval nomi
+# 01-schema.sql da ham uchrashi SHART. Bu invariant allaqachon IKKI marta
+# buzilgan (avval SXEMA bo'limida, keyin PRM-01..07 commitida — ikkinchisida
+# ogohlantirish natijani qizartirmagani uchun e'tibordan chetda qolgan va
+# ko'rikgacha yetib keldi). `01-schema.sql` — yagona konsolidatsiyalangan
+# toza o'rnatish fayli (HOLAT.md), demak bu bo'shliq = noldan o'rnatish
+# haqiqatan BUZUQ, shunchaki "qo'lda tekshiring" emas — qattiq xato.
+SXEMA_TOLIQ_OK=1
 for f in "$DATABASE"/sql/0[4-9]-*.sql "$DATABASE"/sql/[12][0-9]-*.sql; do
   [[ -f "$f" ]] || continue
   for jadval in $(grep -ioE 'CREATE TABLE( IF NOT EXISTS)? [a-z_]+' "$f" 2>/dev/null | awk '{print $NF}'); do
     if ! grep -qiE "CREATE TABLE( IF NOT EXISTS)? ${jadval}\b" "$DATABASE/sql/01-schema.sql" 2>/dev/null; then
-      ogohlantirish "$(basename "$f") da yaratilgan '${jadval}' jadvali 01-schema.sql da topilmadi (qo'lda tekshiring)"
+      echo "  ${FAIL_BELGI} $(basename "$f") da yaratilgan '${jadval}' jadvali 01-schema.sql da topilmadi — toza o'rnatish buzuq"
+      SXEMA_TOLIQ_OK=0
+      STRUKTURA_OK=0
     fi
   done
 done
+if [[ $SXEMA_TOLIQ_OK -eq 1 ]]; then
+  STRUKTURA_TAFSILOT+=("01-schema.sql to'liqligi: mos")
+else
+  STRUKTURA_TAFSILOT+=("01-schema.sql to'liqligi: BO'SHLIQ BOR")
+fi
 
 # --- 6.6 ALL_ENTITIES massivi entity fayllari soniga mos ---
 ENTITY_FAYL_SONI=$(ls "$BACKEND/src/database/entities"/*.entity.ts 2>/dev/null | wc -l | tr -d ' ')

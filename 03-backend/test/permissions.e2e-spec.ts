@@ -238,8 +238,8 @@ describe('PRM — ruxsatlar (permission) modeli (e2e)', () => {
     });
   });
 
-  describe('PRM-04 — audit: GRANT/REVOKE audit_logs ga to\'g\'ridan-to\'g\'ri bazadan tasdiqlanadi', () => {
-    it("PERMISSION_GRANTED/PERMISSION_REVOKED yozuvlari mavjud, old_value/new_value'da password_hash YO'Q", async () => {
+  describe('PRM-04 — audit: GRANT/REVOKE/RESET audit_logs ga to\'g\'ridan-to\'g\'ri bazadan tasdiqlanadi', () => {
+    it("PERMISSION_GRANTED/PERMISSION_RESET yozuvlari mavjud (SOTUVCHI), old_value/new_value'da password_hash YO'Q", async () => {
       const rows: { action: string; old_value: unknown; new_value: unknown; entity: string }[] =
         await dataSource.query(
           `SELECT action, old_value, new_value, entity FROM audit_logs
@@ -250,12 +250,31 @@ describe('PRM — ruxsatlar (permission) modeli (e2e)', () => {
 
       expect(rows.length).toBeGreaterThan(0);
       expect(rows.some((r) => r.action === 'PERMISSION_GRANTED')).toBe(true);
-      expect(rows.some((r) => r.action === 'PERMISSION_REVOKED')).toBe(true);
+      // Nachalnik ko'rigi (2026-11-25) — SOTUVCHIga qilingan yagona DELETE
+      // ('reports.sales' override'ini o'chirish) bir GRANT'ni olib tashlagan
+      // (standart holatga qaytarish), ANIQ DENY EMAS — shuning uchun endi
+      // ALOHIDA `PERMISSION_RESET` yoziladi, `PERMISSION_REVOKED` BILAN
+      // aralashmaydi (pastdagi ADMIN testi aniq REVOKE holatini tekshiradi).
+      expect(rows.some((r) => r.action === 'PERMISSION_RESET')).toBe(true);
+      expect(rows.some((r) => r.action === 'PERMISSION_REVOKED')).toBe(false);
 
       for (const row of rows) {
         const serialized = JSON.stringify([row.old_value, row.new_value]);
         expect(serialized).not.toContain('password_hash');
       }
+    });
+
+    it("PERMISSION_REVOKED (aniq DENY, PATCH granted=false) PERMISSION_RESET (DELETE)dan ALOHIDA yoziladi (ADMIN)", async () => {
+      const rows: { action: string }[] = await dataSource.query(
+        `SELECT action FROM audit_logs WHERE entity = 'permissions' AND entity_id = $1 ORDER BY id DESC LIMIT 20`,
+        [String(roles[UserRole.ADMIN].id)],
+      );
+
+      // ADMIN uchidagi stsenariy: avval aniq DENY (PATCH granted=false —
+      // 'users.manage'ni olib tashlash), so'ng tozalash uchun DELETE
+      // (standart holatga qaytarish) — ikkisi IKKI XIL action.
+      expect(rows.some((r) => r.action === 'PERMISSION_REVOKED')).toBe(true);
+      expect(rows.some((r) => r.action === 'PERMISSION_RESET')).toBe(true);
     });
   });
 

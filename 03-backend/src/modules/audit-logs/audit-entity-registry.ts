@@ -29,10 +29,12 @@ export const AUDIT_ENTITY_REGISTRY: Record<string, EntityTarget<ObjectLiteral>> 
   // PRM-04 (ACCEPTANCE-2.md) — `users` KALITIGA QO'SHILMAYDI (foydalanuvchi
   // profilining o'zi emas, ruxsat OVERRIDE qatori), ALOHIDA `'permissions'`
   // kaliti bilan. `SuperadminPermissionsService` `PERMISSION_GRANTED`/
-  // `PERMISSION_REVOKED` audit yozuvini TO'G'RIDAN-TO'G'RI (`CUSTOMER_
-  // ANONYMIZED` bilan bir xil naqsh, `customers.service.ts`) `entity:
-  // 'permissions'` bilan yozadi — bu registr yozuvi shu nom bilan
-  // KELISHGANLIKNI ta'minlaydi (va kelajakda shu yo'lga avtomatik
-  // snapshot kerak bo'lsa, tayyor turadi).
+  // `PERMISSION_REVOKED` (PATCH, aniq GRANT/DENY) / `PERMISSION_RESET`
+  // (DELETE, standart holatga qaytarish — nachalnik ko'rigi, 2026-11-25:
+  // bu uchinchisi ILGARI xato ravishda `PERMISSION_REVOKED` deb yozilardi)
+  // audit yozuvini TO'G'RIDAN-TO'G'RI (`CUSTOMER_ANONYMIZED` bilan bir xil
+  // naqsh, `customers.service.ts`) `entity: 'permissions'` bilan yozadi —
+  // bu registr yozuvi shu nom bilan KELISHGANLIKNI ta'minlaydi (va
+  // kelajakda shu yo'lga avtomatik snapshot kerak bo'lsa, tayyor turadi).
   permissions: UserPermission,
 };

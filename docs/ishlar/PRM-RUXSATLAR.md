@@ -243,12 +243,18 @@ belgisiz, lekin izohda qayd etilgan):**
 
 # B BO'LIM — RUXSAT KODLARI KATALOGI
 
-**Jami: 49 ruxsat kodi** — 45 tasi yuqoridagi 78 endpointning haqiqiy `@Roles`
+**Jami: 50 ruxsat kodi** — 46 tasi yuqoridagi 78 endpointning haqiqiy `@Roles`
 matritsasidan **aynan** chiqarilgan (PRM-01 talabi: "qo'lda yozilgan ikki ro'yxat
 chetlashib qolmasligi" — shuning uchun C bo'limdagi konsistentlik testi shart),
 4 tasi — hali yozilmagan SUPERADMIN-only platforma endpointlari uchun (SA/AUD
 bo'limlari, ACCEPTANCE-2.md A.5 oxiridagi ro'yxat bilan bir xil, backlog, bu
 hujjat ularni **yaratmaydi**, faqat kod maydonini band qiladi).
+<!-- TUZATISH (2026-11-25, nachalnik ko'rigi): ASL matnda "49"/"45" yozilgan
+edi — B.1 jadvalining o'zi 46 mavjud kodni sanab o'tgan, demak 46+4=50, 49
+EMAS (oddiy hisob xatosi). Haqiqat manbasi — kod: `28-permissions-model.sql`
+va `04-database/sql/01-schema.sql` ikkisi ham 50 kod bilan seedlanadi,
+`role-permissions-consistency.spec.ts` buni tasdiqlaydi. -->
+
 
 **Nomlash sxemasi:** `<resurs>.<amal>` — o'qish/yozish/o'chirish odatda alohida
 (masalan `products.create`/`.update`/`.delete`), **BIROQ** bir xil rol to'plamiga
@@ -317,7 +323,7 @@ ishlatilishi kutiladi (masalan "bitta SOTUVCHIga `reports.financial`ni qo'shish"
 | `platform.permissions.manage` | — | — | — | — | PRM-02/06 (`PATCH /superadmin/users/:id/permissions`, faqat SUPERADMIN) |
 | `platform.audit.read` | — | — | — | — | AUD-0x (🔴 yozilmagan) |
 
-Jami qator: 45 (mavjud) + 4 (yangi, SUPERADMIN) = **49**.
+Jami qator: 46 (mavjud) + 4 (yangi, SUPERADMIN) = **50**.
 
 ## B.2 — Maydon darajasidagi niqoblash: alohida mexanizm sifatida QOLDIRISH qarori
 
@@ -347,7 +353,9 @@ qoidalari **ruxsat kodi EMAS**, alohida rol-asosli funksiya sifatida qoladi.
    `reports.view_financial_kpi`), effektiv ruxsat FORMULASI (A.5) orqali
    hisoblanadi, lekin ularni GUARD emas, SERVIS chaqiradi (403 emas, filtr).
    Bu — PRM-01..08 bajarilgandan KEYIN, alohida band sifatida qilinadi (bu
-   hujjat ularni SONGA QO'SHMAYDI — 49 raqami ularni o'z ichiga OLMAYDI).
+   hujjat ularni SONGA QO'SHMAYDI — 50 raqami ularni o'z ichiga OLMAYDI;
+   TUZATISH 2026-11-25: asl matnda "49" edi, haqiqiy son 50 — yuqoridagi
+   B bo'lim boshidagi izohga qarang).
 
 ---
 
@@ -622,9 +630,11 @@ hujjat doirasidan tashqari, lekin ogohlantirish sifatida qayd etilgan).
 
 - **78** HTTP endpoint, **18** controller — to'liq inventarizatsiya qilindi,
   har biri haqiqiy kod qatori bilan (A bo'lim).
-- **49** ruxsat kodi taklif qilindi — **45**tasi mavjud `@Roles` matritsasidan
-  aynan ko'chirilgan (B.1), **4**tasi SUPERADMIN-only yangi platforma
-  endpointlari uchun zahira (hali kod yo'q).
+- **50** ruxsat kodi taklif qilindi (TUZATISH 2026-11-25: asl matnda "49"
+  yozilgan edi — oddiy hisob xatosi, B.1 jadvalining o'zi 46 kodni sanab
+  o'tgan) — **46**tasi mavjud `@Roles` matritsasidan aynan ko'chirilgan
+  (B.1), **4**tasi SUPERADMIN-only yangi platforma endpointlari uchun
+  zahira (hali kod yo'q).
 - Maydon darajasidagi niqoblash (`pricing`/`customer-pii`/`financial-kpi`
   util'lari) **ruxsat kodi emas**, alohida mexanizm sifatida qoldirildi —
   asos B.2da (guard "hammasi-yoki-hech narsa", niqoblash — qisman javob);
