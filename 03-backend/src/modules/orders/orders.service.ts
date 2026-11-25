@@ -365,7 +365,15 @@ export class OrdersService {
       const prepared: PreparedLine[] = [];
       for (const line of mergedLines) {
         const product = await manager.findOne(Product, { where: { id: line.product_id, store_id: storeId } });
-        if (!product) throw new BadRequestException(`Mahsulot topilmadi: ID ${line.product_id}`);
+        // MT-03 (ACCEPTANCE-2.md) — `customer_id`/`warehouse_id` kabi,
+        // boshqa do'konning (yoki umuman mavjud bo'lmagan) mahsuloti ham
+        // 404 ("topilmadi") qaytaradi, 400 EMAS — tenant chegarasida
+        // "mavjudligini oshkor qilmaslik" qoidasi BIR XIL uchligiga
+        // (customer/warehouse/product) izchil qo'llanadi. Avval bu yerda
+        // BadRequestException (400) edi — shu uchlikning qolgan ikkisidan
+        // (404) farq qilib, boshqa do'kon mahsulotini "topilmadi" emas,
+        // "noto'g'ri so'rov" sifatida ko'rsatardi.
+        if (!product) throw new NotFoundException(`Mahsulot topilmadi: ID ${line.product_id}`);
 
         const { unitId, factor } = await this.resolveUnitFactor(manager, product, line.unit_id);
         const baseQuantity = convertToBase(line.quantity, factor);

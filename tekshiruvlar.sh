@@ -39,6 +39,8 @@ RLS_ISTISNO_BERILDI=0
 # artefakti EMAS, shuning uchun o'chirilmaydi, balki kutilgan qiymat
 # yangilanadi: orders 109->110, payments 93->94.
 DB_KUTILGAN="48/18/110/94"
+# Yiqilgan progonlarning to'liq logi shu papkaga saqlanadi (.gitignore da).
+LOG_PAPKA="${LOG_PAPKA:-./.tekshiruv-loglar}"
 JSON_OUT=""
 
 yordam_matni() {
@@ -218,9 +220,29 @@ takrorlab_test_yurgiz() {
       rc=${rc:-1}
       [[ "$rc" == "0" ]] && rc=1
       hammasi_ok=0
+      # NUQSON (2026-11-25): ilgari bu yerda FAQAT `tail -n 15` chiqarilib,
+      # vaqtinchalik log DARHOL o'chirilardi. Vitest esa yiqilgan testlar
+      # ro'yxatini chiqish BOSHIDA, xulosani esa OXIRIDA yozadi — natijada
+      # oxirgi 15 qator deyarli har doim faqat "Tests N failed" xulosasini
+      # ko'rsatardi va QAYSI test yiqilgani YO'QOLARDI. Bu kamchilik uch
+      # marta vaqt yo'qotdi (flaky frontend testi, flaky fiskal audit
+      # testi, 12 tali e2e yiqilishi) — har safar nosozlikni qayta ishlab
+      # chiqarishga urinishga to'g'ri keldi, ba'zida umuman qaytmadi.
+      # Endi yiqilgan progonning TO'LIQ logi saqlanadi va yo'li chiqariladi.
+      mkdir -p "$LOG_PAPKA"
+      local saqlangan="${LOG_PAPKA}/${nomi// /-}-${i}-progon.log"
+      cp "$log" "$saqlangan"
       echo "  ${FAIL_BELGI} ${nomi} — ${i}-progon: ${xulosa} (chiqish kodi ${rc})"
-      echo "      oxirgi qatorlar:"
-      tail -n 15 "$log" | sed 's/^/      /'
+      local yiqilganlar
+      yiqilganlar=$(grep -E '^[[:space:]]*(×|FAIL)[[:space:]]' "$log" | head -n 20 || true)
+      if [[ -n "$yiqilganlar" ]]; then
+        echo "      yiqilgan testlar:"
+        echo "$yiqilganlar" | sed 's/^/      /'
+      else
+        echo "      oxirgi qatorlar:"
+        tail -n 15 "$log" | sed 's/^/      /'
+      fi
+      echo "      to'liq log: ${saqlangan}"
     else
       echo "  ${OK_BELGI} ${nomi} — ${i}-progon: ${xulosa}"
     fi

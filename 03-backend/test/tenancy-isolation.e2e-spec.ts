@@ -212,14 +212,19 @@ describe("MT — ko'p-do'konlilik izolyatsiya matritsasi (e2e)", () => {
         .expect(404);
     });
 
-    it('POST /orders — B ADMINi A-mahsulotini sotishga urinsa 400 ("Mahsulot topilmadi")', async () => {
-      await authedB('post', '/api/v1/orders')
+    it('POST /orders — B ADMINi A-mahsulotini sotishga urinsa 404 ("Mahsulot topilmadi")', async () => {
+      // 2-BAND (ORD navbati) — ilgari bu yerda 400 edi, customer_id/
+      // warehouse_id bilan BIR XIL "topilmadi" uchlikdan farq qilib.
+      // MT-03 qoidasiga ("tenant chegarasida mavjudligini oshkor
+      // qilmaslik") moslashtirildi — endi uchlikning barcha a'zosi 404.
+      const res = await authedB('post', '/api/v1/orders')
         .send({
           customer_id: B.customerId,
           warehouse_id: B.warehouseId,
           items: [{ product_id: A.productId, quantity: 1 }],
         })
-        .expect(400);
+        .expect(404);
+      expect(JSON.stringify(res.body)).toContain('Mahsulot topilmadi');
     });
 
     it('har bir do\'kon mustaqil ravishda SOT-<yil>-000001 bilan sotuv yarata oladi (A.3 ziddiyati, order_number)', async () => {

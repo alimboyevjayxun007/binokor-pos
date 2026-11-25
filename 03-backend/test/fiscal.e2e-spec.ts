@@ -116,6 +116,32 @@ describe('POS-04/POS-05 — QQS snapshot va fiskal holat-mashinasi (e2e, kalitsi
     }
   }
 
+  /**
+   * NUQSON (2026-11-25) — bu test VAQTI-VAQTI bilan yiqilardi ("1 yiqildi",
+   * keyingi progonda toza). Sabab: `waitForFiscalStatus()` FAQAT
+   * `fiscal_receipts` qatorini kutadi, audit yozuvi esa fon-vazifada
+   * UNDAN KEYIN, alohida yoziladi — ya'ni chek tayyor bo'lganda audit
+   * hali commit qilinmagan bo'lishi mumkin. Natijada `find()` 0 qator
+   * qaytarib, tasdiq yiqilardi.
+   *
+   * Yechim — kutishni AYNAN tekshiriladigan narsaga (audit qatoriga)
+   * qaratish, `waitForFiscalStatus` bilan bir xil naqshda. Testni
+   * `retry`/`skip` bilan yashirish EMAS: kutish shartining o'zi noto'g'ri
+   * joyga qaratilgan edi.
+   */
+  async function waitForAuditRow(orderId: number, action: string, timeoutMs = 2000) {
+    const deadline = Date.now() + timeoutMs;
+    let rows: AuditLog[] = [];
+    while (Date.now() < deadline) {
+      rows = await dataSource.getRepository(AuditLog).find({
+        where: { entity: 'orders', entity_id: String(orderId), action },
+      });
+      if (rows.length > 0) return rows;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return rows;
+  }
+
   it("QQS 'ichidan' (standart, price_includes_vat=true): total_price o'zgarmaydi, vat_amount/vat_percent MUHRLANADI", async () => {
     const product = await createProductRaw(app, sessions[UserRole.ADMIN].token, {
       sku: `E2E-VATIN-${SUFFIX}`,
@@ -466,9 +492,7 @@ describe('POS-04/POS-05 — QQS snapshot va fiskal holat-mashinasi (e2e, kalitsi
     expect(statusRes.body.data.receipts[0].status).not.toBe('MUVAFFAQIYATLI');
 
     // Audit jurnaliga tushgani (SYS-02) — ichki (HTTP'siz) chaqiruv ham yoziladi.
-    const auditRows = await dataSource.getRepository(AuditLog).find({
-      where: { entity: 'orders', entity_id: String(order.id), action: 'FISCAL_NULL_ADAPTER' },
-    });
+    const auditRows = await waitForAuditRow(order.id as number, 'FISCAL_NULL_ADAPTER');
     expect(auditRows.length).toBeGreaterThanOrEqual(1);
   });
 

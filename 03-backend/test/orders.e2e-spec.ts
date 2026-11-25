@@ -12,7 +12,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import {
-  AuditLog, Category, Customer, Order, OrderItem, Payment, Product, StockMovement, Unit, User,
+  AuditLog, Category, Customer, Order, OrderItem, Payment, Product, StockMovement, Store, Unit, User,
   UserRole, Warehouse,
 } from '../src/database/entities/index.js';
 import { createAllRoleSessions, createRoleSession, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
@@ -20,6 +20,10 @@ import {
   addStock, createCategory, createCustomer, createOrder as createOrderFixture, createProduct, createUnit,
   createWarehouse, resolveMainStoreId,
 } from './helpers/fixtures.js';
+// MT-04 (ACCEPTANCE-2.md) — "boshqa do'kon xodimi" testi uchun mustaqil
+// ikkinchi do'kon va unga biriktirilgan sessiya kerak, bu allaqachon
+// `two-store.fixture.ts`da bor (takrorlamaymiz).
+import { createSessionForStore, createStore } from './fixtures/two-store.fixture.js';
 import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
 
 const SUFFIX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -495,6 +499,48 @@ describe("SEC-04 — OMBORCHI kassa/sotuv qila olmaydi (e2e)", () => {
         expect(after.body.data.delivery_status).toBe('TAYINLANMAGAN');
       } finally {
         await dataSource.getRepository(User).delete(blocked.id);
+      }
+    });
+
+    /**
+     * MT-04 (ACCEPTANCE-2.md) — `assignDelivery()`dagi `deliveryUserBelongs`
+     * tekshiruvi (`orders.service.ts:903-906`) hech qanday test bilan
+     * ushlab turilmagan edi. Boshqa (MUSTAQIL) do'konga biriktirilgan
+     * xodimni yetkazuvchi qilib "topshirish" MT izolyatsiyasining
+     * buzilishi bo'lardi — shuning uchun 400 va buyurtma holati
+     * O'ZGARMAGANI tasdiqlanadi.
+     */
+    it("boshqa do'konga biriktirilgan xodim yetkazuvchi sifatida tayinlanmaydi -> 400", async () => {
+      const orderId = await freshOrder();
+      const otherStoreId = await createStore(dataSource, `MT orders boshqa do'kon ${SUFFIX}`);
+      const otherStoreEmployee = await createSessionForStore(
+        app,
+        dataSource,
+        otherStoreId,
+        UserRole.OMBORCHI,
+        `${SUFFIX}-otherstore`,
+      );
+
+      try {
+        const res = await request(app.getHttpServer())
+          .patch(`/api/v1/orders/${orderId}/delivery`)
+          .set('Authorization', `Bearer ${tokenFor(UserRole.ADMIN)}`)
+          .send({ delivery_user_id: otherStoreEmployee.id })
+          .expect(400);
+        expect(res.body.message).toContain("do'konga biriktirilmagan");
+
+        const after = await request(app.getHttpServer())
+          .get(`/api/v1/orders/${orderId}`)
+          .set('Authorization', `Bearer ${tokenFor(UserRole.ADMIN)}`)
+          .expect(200);
+        expect(after.body.data.delivery_status).toBe('TAYINLANMAGAN');
+      } finally {
+        // MT-06 — `user_stores` RLS ostida, cascade delete ham bypass
+        // kontekstida (`deleteRoleSessions` bilan BIR XIL naqsh).
+        await runWithTenantContext({ storeId: null, bypass: true }, async () => {
+          await dataSource.getRepository(User).delete(otherStoreEmployee.id);
+        });
+        await dataSource.getRepository(Store).delete(otherStoreId);
       }
     });
 

@@ -188,7 +188,13 @@ export class WarehouseTransfersService {
       const prepared: { product: Product; stock: Stock; quantity: number }[] = [];
       for (const item of dto.items) {
         const product = await manager.findOne(Product, { where: { id: item.product_id, store_id: storeId } });
-        if (!product) throw new BadRequestException(`Mahsulot topilmadi: ID ${item.product_id}`);
+        // MT-03 (ACCEPTANCE-2.md) — `orders.service.ts` bilan BIR XIL:
+        // boshqa do'konning (yoki umuman mavjud bo'lmagan) mahsuloti 404
+        // qaytaradi, 400 EMAS. Tenant chegarasida "mavjudligini oshkor
+        // qilmaslik" qoidasi butun kod bazasida izchil bo'lishi kerak —
+        // ORD navbatida `orders` tuzatilganda bu ikki servis doiradan
+        // tashqarida qolib, yangi izchilsizlik hosil qilgan edi.
+        if (!product) throw new NotFoundException(`Mahsulot topilmadi: ID ${item.product_id}`);
 
         const stock = await manager
           .createQueryBuilder(Stock, 'stock')

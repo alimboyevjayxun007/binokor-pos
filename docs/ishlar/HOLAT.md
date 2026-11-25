@@ -1732,5 +1732,62 @@ bir nechta SUPERADMIN paydo bo'lsa ko'rinadigan cheklov bo'lib qoladi.
 
 ### Yangilangan navbat
 1. ~~PRM ishchi + nachalnik ko'rigi~~ — ✅ yopildi.
-2. `assignDelivery()` uchun e2e test; `POST /orders` HTTP kod izchilligi (400 vs 404).
+2. ~~`assignDelivery()` e2e testi; `POST /orders` HTTP kod izchilligi~~ — ✅ yopildi (pastga qarang).
 3. **SA** (superadmin paneli, tayyor 6 sahifali spetsifikatsiya) → **AUD-02..05** → **SA-06**.
+
+---
+
+## ORD navbati yopildi + darvoza diagnostikasi tuzatildi (2026-11-25)
+
+### Bajarilgani
+- **`assignDelivery()` qoplanmagan tekshiruvi** (`orders.service.ts:903-906`) endi e2e test
+  bilan qotirildi: boshqa do'konga biriktirilgan xodimni yetkazuvchi qilib tayinlash → **400**.
+  Yonidagi ikki tekshiruv (noto'g'ri rol, bloklangan xodim) ALLAQACHON qoplangan ekan —
+  tekshirilib, takrorlanmadi.
+- **`POST /orders` HTTP kod izchilligi**: `product_id` topilmaganda 400 → **404**
+  (`orders.service.ts:376`). Asos — MT-03 ning 4-bandi: boshqa do'kon resursiga FK orqali
+  bog'lanish urinishi "topilmadi" qaytarishi kerak, chunki so'rovchi uni UMUMAN ko'rmaydi.
+  Endi uchlik (`customer_id`/`warehouse_id`/`product_id`) izchil.
+  Yangi e2e test: B do'koni ADMINi A mahsulotini sotishga urinsa → **404**.
+- **Frontendga ta'siri YO'Q** (tekshirildi): `apiErrorMessage()` avval backend `message`
+  matnini ko'rsatadi, status-kod `switch` faqat matn bo'sh bo'lganda ishlaydi. Xabar matni
+  o'zgarmagani uchun kassir ko'radigan toast bir xil qoladi.
+- **Manager kengaytmasi:** ishchi doirasidan tashqarida qolgan AYNAN o'sha naqsh
+  (`supplies.service.ts:199`, `warehouse-transfers.service.ts:191`) ham 404 ga keltirildi —
+  aks holda ORD ishi YANGI izchilsizlik (orders 404, qolgan ikkisi 400) hosil qilardi.
+  Avval tekshirildi: o'sha fayllardagi mavjud `expect(400)` testlari boshqa validatsiyalarga
+  tegishli, shuning uchun buzilmadi.
+
+### 🔬 Flaky fiskal audit testi — asl sabab topildi va tuzatildi
+`fiscal.e2e-spec.ts` dagi `FISCAL_NULL_ADAPTER` audit tasdig'i vaqti-vaqti bilan yiqilardi.
+Sabab: `waitForFiscalStatus()` FAQAT `fiscal_receipts` qatorini kutadi, audit yozuvi esa
+fon-vazifada UNDAN KEYIN, alohida yoziladi — ya'ni kutish sharti **tekshiriladigan narsaga
+emas, boshqa narsaga qaratilgan** edi. Yangi `waitForAuditRow()` yordamchisi (mavjud
+`waitForFiscalStatus` bilan bir xil naqshda) buni to'g'riladi. `retry`/`skip` ishlatilmadi.
+
+### 🔴 OCHIQ BAND — kamdan-kam uchraydigan 12 tali e2e yiqilishi
+Bir darvoza progonida uchinchi e2e yurishi **347/359 (12 yiqildi)** berdi, barchasi bitta
+faylda, barchasi `supertest` `_assertStatus` da (kutilgan HTTP kod kelmagan). Shundan keyin
+**12 ta ketma-ket toza progon** (359/359) qayd etildi — qayta ishlab chiqarib bo'lmadi va
+**sabab NOMA'LUM**. Qaysi fayl ekani ham aniqlanmadi, chunki darvoza o'sha paytda logni
+o'chirib yuborardi (pastga qarang). Gipoteza bor edi (ketma-ket progonlarda to'planib
+qolgan holat / limitlar), lekin u TEKSHIRILMAGAN, shuning uchun yozib qo'yilmaydi —
+bu suhbatda tekshirilmagan gipoteza ikki marta noto'g'ri chiqqan.
+
+### 🛠️ Darvoza diagnostikasi tuzatildi (asosiy saboq)
+`tekshiruvlar.sh` yiqilgan progonda faqat `tail -n 15` chiqarib, vaqtinchalik logni DARHOL
+o'chirardi. Vitest esa yiqilgan testlar ro'yxatini chiqish BOSHIDA, xulosani OXIRIDA yozadi
+— demak oxirgi 15 qator deyarli har doim faqat "Tests N failed" xulosasi bo'lib, **qaysi
+test yiqilgani yo'qolardi**. Bu kamchilik **uch marta** vaqt yo'qotdi (flaky frontend testi —
+nachalnik "log fayli o'chib ketgani uchun aniqlab bo'lmadi" deb yozgan; flaky fiskal audit
+testi; yuqoridagi 12 tali yiqilish, bu esa umuman qaytmadi).
+
+Endi: yiqilgan progonning **to'liq logi** `.tekshiruv-loglar/` ga saqlanadi va yo'li
+chiqariladi, yiqilgan testlar ro'yxati (`×`/`FAIL` qatorlari) esa darhol ko'rsatiladi.
+Papka `.gitignore` da. Bu nosozlik SABABINI tuzatmaydi — keyingi safar u takrorlanganda
+javob BIR progonda topilishini ta'minlaydi.
+
+### O'lchov (manager, `--unit 2 --e2e 3 --front 2`)
+backend unit **258/258** ×2 · backend e2e **359/359** ×3 · frontend **202/202** ×2 ·
+tsc/lint/build ✅ · strukturaviy invariantlar ✅ · `binokor_db` **48/18/110/94** ✅ ·
+**UMUMIY NATIJA: PASS**.
