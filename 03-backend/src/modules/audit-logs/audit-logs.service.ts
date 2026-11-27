@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AuditLog } from '../../database/entities/index.js';
+import { UserRole } from '../../database/entities/enums.js';
 import { paginated, type AuthUser } from '../../common/index.js';
 import type { QueryAuditLogDto } from './dto/query-audit-log.dto.js';
 
@@ -115,12 +116,28 @@ export class AuditLogsService {
    * yo'q bo'lsa, HAR BIR do'kon ADMINi BARCHA boshqa do'konlarning
    * narx/mijoz/foydalanuvchi o'zgarishlarini ko'radi. `currentUser.storeId`
    * FAQAT tokendan (MT-02) — mijoz so'rovida `store_id`/`storeId` MAYDONI
-   * UMUMAN YO'Q (`QueryAuditLogDto`).
+   * ADMIN uchun UMUMAN O'QILMAYDI (`QueryAuditLogDto.storeId` — faqat
+   * SUPERADMIN uchun ma'noli, pastga qarang).
+   *
+   * AUD-02 (A.7) — SUPERADMIN uchun bu MAJBURIY filtr QO'LLANMAYDI: barcha
+   * do'konlarning yozuvlari BITTA ro'yxatda qaytadi, ixtiyoriy `?storeId=`
+   * bilan BITTA do'konga toraytirish mumkin — bu QULAYLIK, "ruxsat
+   * tasdiqlash" EMAS (SUPERADMIN allaqachon cheklovsiz). Javobga
+   * `store`/`store_id`/`store_name` ko'rinishi uchun `Store` JOIN qilinadi
+   * (ADMIN uchun ham zarari yo'q — natija doim bitta do'kon bo'lgani uchun
+   * ortiqcha, lekin soddalik uchun ikkisiga HAM bir xil so'rov).
    */
   async findAll(dto: QueryAuditLogDto, currentUser: AuthUser) {
     const qb = this.repo.createQueryBuilder('a').leftJoin('a.user', 'user')
       .addSelect(['user.id', 'user.full_name', 'user.email'])
-      .where('a.store_id = :storeId', { storeId: currentUser.storeId });
+      .leftJoin('a.store', 'store')
+      .addSelect(['store.id', 'store.name']);
+
+    if (currentUser.role === UserRole.SUPERADMIN) {
+      if (dto.storeId !== undefined) qb.andWhere('a.store_id = :filterStoreId', { filterStoreId: dto.storeId });
+    } else {
+      qb.andWhere('a.store_id = :storeId', { storeId: currentUser.storeId });
+    }
 
     if (dto.user_id !== undefined) qb.andWhere('a.user_id = :userId', { userId: dto.user_id });
     if (dto.action) qb.andWhere('a.action = :action', { action: dto.action });

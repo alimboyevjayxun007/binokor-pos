@@ -111,6 +111,12 @@ export default function PrivacyPage() {
               ma'lumotlari OMBORCHI uchun qisqartirilgan). To'liq matritsa — tizim
               ichidagi RBAC (rollarga asoslangan ruxsat) qoidalarida belgilangan.
             </p>
+            <p>
+              Platforma darajasidagi administrator (SUPERADMIN) — faqat
+              suiiste'mol/firibgarlikni tekshirish maqsadida, to'liq audit jurnaliga
+              kirish huquqiga ega; u do'konning kundalik mijoz/mahsulot ma'lumotiga
+              KIRMAYDI.
+            </p>
           </Section>
 
           <Section n={6} title="Foydalanuvchi huquqlari">

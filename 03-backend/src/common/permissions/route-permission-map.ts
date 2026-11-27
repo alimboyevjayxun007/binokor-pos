@@ -132,7 +132,9 @@ export const ROUTE_PERMISSION_MAP: RoutePermissionEntry[] = [
   { controller: ReportsController, handler: 'stock', code: 'reports.stock' },
   { controller: ReportsController, handler: 'topProducts', code: 'reports.top_products' },
 
-  // audit-logs — klass darajasida @Roles(ADMIN)
+  // audit-logs — klass darajasida @Roles(ADMIN, SUPERADMIN) (AUD-02,
+  // ACCEPTANCE-2.md A.7). Ikkisi HAM bir xil `audit_logs.read` kodiga
+  // yoziladi (`role_permissions`, `29-audit-superadmin-permission.sql`).
   { controller: AuditLogsController, handler: 'findAll', code: 'audit_logs.read' },
 
   // cash-shifts

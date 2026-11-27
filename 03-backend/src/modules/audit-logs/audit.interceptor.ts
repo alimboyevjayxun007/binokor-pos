@@ -31,6 +31,11 @@ const AUTH_ACTION_MAP: Record<string, { success: string; failed: string }> = {
   logout: { success: 'LOGOUT', failed: 'LOGOUT_FAILED' },
   me: { success: 'UPDATE_PROFILE', failed: 'UPDATE_PROFILE_FAILED' },
   'change-password': { success: 'CHANGE_PASSWORD', failed: 'CHANGE_PASSWORD_FAILED' },
+  // AUD-04 (ACCEPTANCE-2.md, A.6) — `POST /auth/select-store` (SA-06, 2+
+  // do'konli foydalanuvchi). `LOGIN_SUCCESS` BILAN BIR XIL ko'rinish,
+  // lekin ALOHIDA kod — "kim qachon QAYSI do'konni tanladi" savolini
+  // oddiy logindan ajratadi.
+  'select-store': { success: 'STORE_SELECTED', failed: 'STORE_SELECT_FAILED' },
 };
 
 interface RequestWithUser extends Request {
@@ -40,21 +45,29 @@ interface RequestWithUser extends Request {
 interface ParsedPath {
   /** So'ralgan to'liq yo'l (`/api/v1/...`), so'rov satrisiz. */
   path: string;
-  /** Modul nomi — brief 6-bo'limidagi URL tuzilishiga ko'ra birinchi segment. */
+  /**
+   * Modul nomi — brief 6-bo'limidagi URL tuzilishiga ko'ra birinchi segment.
+   * AUD-03 (ACCEPTANCE-2.md, A.7) ISTISNOSI: `/superadmin/*` ostida HAMMA
+   * sub-resurs bir xil `superadmin` prefiksini baham ko'radi (`stores`/
+   * `users`/`permissions`) — shuning uchun BU YERDA qo'shma kalit
+   * (`superadmin/stores`, `superadmin/users`) ishlatiladi, `AUDIT_ENTITY_
+   * REGISTRY`dagi BIR XIL nom bilan (`audit-entity-registry.ts`).
+   */
   entity: string;
   /** Ikkinchi segment — raqamli bo'lsa (`/products/5`) entity_id, aks holda (`/auth/login`) sub-amal nomi. */
   secondSegment: string | null;
+  /** To'liq segmentlar ro'yxati (prefiks olib tashlangan) — AUD-03'da chuqur ichma-ich yo'llarni (`/superadmin/users/:id/stores`) ajratish uchun. */
+  segments: string[];
 }
 
 function parsePath(originalUrl: string): ParsedPath {
   const path = originalUrl.split('?')[0] ?? originalUrl;
   const withoutPrefix = path.replace(/^\/api\/v1\/?/, '');
   const segments = withoutPrefix.split('/').filter(Boolean);
-  return {
-    path,
-    entity: segments[0] ?? 'root',
-    secondSegment: segments[1] ?? null,
-  };
+  const rawEntity = segments[0] ?? 'root';
+  const secondSegment = segments[1] ?? null;
+  const entity = rawEntity === 'superadmin' && secondSegment ? `${rawEntity}/${secondSegment}` : rawEntity;
+  return { path, entity, secondSegment, segments };
 }
 
 /** Raqamli ID (`/products/5`) bo'lsa — entity_id, aks holda null. */
@@ -62,9 +75,49 @@ function entityIdFromPath(secondSegment: string | null): string | null {
   return secondSegment && /^\d+$/.test(secondSegment) ? secondSegment : null;
 }
 
-function resolveAction(entity: string, secondSegment: string | null, method: string, failed: boolean): string {
+/**
+ * AUD-03 (ACCEPTANCE-2.md, A.7) — superadmin harakatlarining ALOHIDA audit
+ * kodlari (PRM-04dagi `PERMISSION_GRANTED`/`PERMISSION_REVOKED` bilan BIRGA
+ * "superadmin harakatlari" to'plamini tashkil qiladi). FAQAT ANIQ shu BESH
+ * amal — boshqa superadmin so'rovlari (masalan oddiy xodim yaratish)
+ * generic `CREATE`/`UPDATE`/`DELETE` bilan QOLADI, chunki qabul mezoni
+ * BOSHQA kod talab qilmaydi.
+ *
+ * `body` — javob tanasi (controller qaytargan XOM obyekt, `write()`dagi
+ * izohga qarang): `PATCH /superadmin/stores/:id` javobi yangilangan
+ * `Store`ning O'ZI, shuning uchun `is_active` to'g'ridan-to'g'ri o'qiladi.
+ */
+function resolveSuperadminAction(entity: string, segments: string[], method: string, body: unknown): string | null {
+  if (entity === 'superadmin/stores') {
+    // segments: ['superadmin','stores'] (POST) yoki [...,':id'] (PATCH/GET).
+    if (method === 'POST' && segments.length === 2) return 'STORE_CREATED';
+    if (method === 'PATCH' && segments.length === 3 && isPlainRecord(body) && typeof body.is_active === 'boolean') {
+      return body.is_active ? 'STORE_REACTIVATED' : 'STORE_DEACTIVATED';
+    }
+    return null;
+  }
+  if (entity === 'superadmin/users' && segments[3] === 'stores') {
+    // segments: ['superadmin','users',':id','stores'] (POST) yoki [...,':storeId'] (DELETE).
+    if (method === 'POST') return 'USER_ASSIGNED_TO_STORE';
+    if (method === 'DELETE') return 'USER_REMOVED_FROM_STORE';
+  }
+  return null;
+}
+
+function resolveAction(
+  entity: string,
+  secondSegment: string | null,
+  method: string,
+  failed: boolean,
+  segments: string[],
+  body: unknown,
+): string {
   if (entity === 'auth' && secondSegment && AUTH_ACTION_MAP[secondSegment]) {
     return failed ? AUTH_ACTION_MAP[secondSegment].failed : AUTH_ACTION_MAP[secondSegment].success;
+  }
+  if (!failed) {
+    const superadminAction = resolveSuperadminAction(entity, segments, method, body);
+    if (superadminAction) return superadminAction;
   }
   if (method === 'DELETE') return 'DELETE';
   if (method === 'POST') return 'CREATE';
@@ -203,6 +256,26 @@ function diffRecords(
   return { old: oldDiff, new: newDiff };
 }
 
+/**
+ * AUD-04 (ACCEPTANCE-2.md, A.6) — `STORE_SELECTED` uchun `store_id`ni
+ * so'rov tanasidan (`req.body.store_id`) o'qiydi, `req.user?.storeId` EMAS
+ * (bu yo'l `@Public()` — Guard zanjiri ishlamagani uchun `req.user` yo'q).
+ *
+ * MT-02 xavfi BU YERDA QO'LLANMAYDI: u "mijoz aytgan storeId'ga ishonib
+ * MA'LUMOTNI shu do'konga cheklash" haqida — bu yerda esa `AuthService.
+ * selectStore()` ALLAQACHON (servis darajasida, `user_stores`dan) tasdiqlab
+ * BO'LGANDAN KEYIN (aks holda 403 bilan bu yergacha YETIB KELMAYDI) FAQAT
+ * TARIXIY yozuv uchun o'qiladi — ma'lumotga kirish/cheklash emas.
+ */
+function resolveAuditStoreId(action: string, req: RequestWithUser): number | null {
+  if (action === 'STORE_SELECTED') {
+    const raw = (req.body as Record<string, unknown> | undefined)?.store_id;
+    const parsed = Number(raw);
+    return Number.isInteger(parsed) ? parsed : null;
+  }
+  return req.user?.storeId ?? null;
+}
+
 function statusFromError(err: unknown): number {
   if (err && typeof err === 'object' && 'getStatus' in err) {
     const candidate = (err as { getStatus: unknown }).getStatus;
@@ -256,7 +329,7 @@ export class AuditInterceptor implements NestInterceptor {
     }
 
     const res = context.switchToHttp().getResponse<Response>();
-    const { path, entity, secondSegment } = parsePath(req.originalUrl ?? req.url);
+    const { path, entity, secondSegment, segments } = parsePath(req.originalUrl ?? req.url);
     const entityClass = AUDIT_ENTITY_REGISTRY[entity];
     const pathEntityId = entityIdFromPath(secondSegment);
 
@@ -269,7 +342,7 @@ export class AuditInterceptor implements NestInterceptor {
           mergeMap((body: unknown) =>
             defer(() =>
               this.write({
-                req, res, method, path, entity, secondSegment, entityClass, pathEntityId,
+                req, res, method, path, entity, secondSegment, segments, entityClass, pathEntityId,
                 oldValue, body, failed: false,
               }).then(() => body),
             ),
@@ -277,7 +350,7 @@ export class AuditInterceptor implements NestInterceptor {
           catchError((err: unknown) =>
             defer(() =>
               this.write({
-                req, res, method, path, entity, secondSegment, entityClass, pathEntityId,
+                req, res, method, path, entity, secondSegment, segments, entityClass, pathEntityId,
                 oldValue, body: undefined, failed: true, err,
               }).then(() => {
                 throw err;
@@ -330,6 +403,7 @@ export class AuditInterceptor implements NestInterceptor {
     path: string;
     entity: string;
     secondSegment: string | null;
+    segments: string[];
     entityClass: EntityTarget<ObjectLiteral> | undefined;
     pathEntityId: string | null;
     oldValue: Record<string, unknown> | null;
@@ -338,11 +412,11 @@ export class AuditInterceptor implements NestInterceptor {
     err?: unknown;
   }): Promise<void> {
     const {
-      req, res, method, path, entity, secondSegment, entityClass, pathEntityId, oldValue, body, failed, err,
+      req, res, method, path, entity, secondSegment, segments, entityClass, pathEntityId, oldValue, body, failed, err,
     } = opts;
 
     const statusCode = failed ? statusFromError(err) : res.statusCode;
-    const action = resolveAction(entity, secondSegment, method, failed);
+    const action = resolveAction(entity, secondSegment, method, failed, segments, body);
 
     const actor = req.user ?? (failed ? null : resolveActorFromBody(body));
     const entityId = pathEntityId ?? extractIdFromBody(body);
@@ -392,7 +466,10 @@ export class AuditInterceptor implements NestInterceptor {
       // AUD-01/A.7 — `req.user` (agar bor bo'lsa, JWT'dan DB orqali
       // hisoblangan) storeId'si yoziladi; autentifikatsiyasiz hodisalar
       // (login/register) uchun `null` (platforma darajasidagi yozuv).
-      store_id: req.user?.storeId ?? null,
+      // AUD-04 — `STORE_SELECTED` ISTISNO: `/auth/select-store` `@Public()`
+      // (req.user YO'Q), TANLANGAN do'kon esa `resolveAuditStoreId()`da
+      // so'rov tanasidan o'qiladi (pastdagi izoh).
+      store_id: resolveAuditStoreId(action, req),
       action,
       entity,
       entity_id: entityId,

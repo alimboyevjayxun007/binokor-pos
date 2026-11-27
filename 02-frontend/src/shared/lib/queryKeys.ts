@@ -88,4 +88,23 @@ export const qk = {
   config: {
     receipt: () => ['config', 'receipt'] as const,
   },
+  // SA-01..SA-10 (SA-PANEL-SPEC.md) — superadmin paneli.
+  superadminStores: {
+    all: () => ['superadmin', 'stores'] as const,
+    list: (params?: ListParams) => ['superadmin', 'stores', 'list', params ?? {}] as const,
+    one: (id: number) => ['superadmin', 'stores', 'one', id] as const,
+  },
+  superadminUsers: {
+    all: () => ['superadmin', 'users'] as const,
+    list: (params?: ListParams) => ['superadmin', 'users', 'list', params ?? {}] as const,
+    one: (id: number) => ['superadmin', 'users', 'one', id] as const,
+    stores: (id: number) => ['superadmin', 'users', id, 'stores'] as const,
+    permissions: (id: number) => ['superadmin', 'users', id, 'permissions'] as const,
+  },
+  superadminPermissions: {
+    catalog: () => ['superadmin', 'permissions'] as const,
+  },
+  superadminAudit: {
+    list: (params?: ListParams) => ['superadmin', 'audit', 'list', params ?? {}] as const,
+  },
 } as const;

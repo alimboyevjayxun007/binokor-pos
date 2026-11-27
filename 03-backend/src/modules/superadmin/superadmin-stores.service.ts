@@ -114,6 +114,21 @@ export class SuperadminStoresService {
   }
 
   /**
+   * SA-08/AUD-03 (ACCEPTANCE-2.md, `SA-PANEL-SPEC.md` 186-204) — bloklash
+   * (`is_active:false`)/faollashtirish (`is_active:true`). MT-07 bilan BIR
+   * XIL ta'sir: do'kon bloklansa, uning BARCHA xodimlari KEYINGI login/
+   * tokenni DB'dan qayta tekshirishda rad etiladi (`JwtStrategy.validate()`)
+   * — bu yerda FAQAT `stores.is_active` o'zgaradi, boshqa hech narsaga
+   * tegilmaydi (xodimlar/ma'lumot O'CHIRILMAYDI).
+   */
+  async updateStatus(id: number, isActive: boolean): Promise<Store> {
+    const store = await this.stores.findOneBy({ id });
+    if (!store) throw new NotFoundException("Do'kon topilmadi");
+    store.is_active = isActive;
+    return this.stores.save(store);
+  }
+
+  /**
    * SA-02 — BITTA batch (3 ta kichik, qatorlar SONIGA bog'liq bo'lmagan
    * guruhlash so'rovi) orqali barcha kerakli agregatlarni oladi — har bir
    * do'kon uchun ALOHIDA so'rov YO'Q (D2 ko'rigidagi "N+1 yo'q" standarti,

@@ -21,13 +21,22 @@ export interface ModalProps {
 export function Modal({ open, onClose, title, footer, size = 'md', children }: ModalProps) {
   const ref = useRef<HTMLDivElement>(null);
 
+  // SA-frontend TUZATISHI (2026-11-25) — ILGARI bitta effekt `[open, onClose]`ga
+  // bog'liq edi: `onClose` chaqiruvchi komponentda odatda inline funksiya
+  // (`onClose={() => setModalOpen(false)}` yoki shunga o'xshash), demak HAR
+  // bir ota-komponent qayta render bo'lganda (masalan forma maydoniga
+  // yozilganda, `setForm` orqali) YANGI referensga ega bo'ladi — bu effektni
+  // modal OCHIQ turgan paytda ham QAYTA ishga tushirardi va fokusni
+  // birinchi maydonga qaytarib yuborardi. Natija: ko'p maydonli formada
+  // (masalan "F.I.Sh." dan keyin "Email"ga) ikkinchi harf terilgan ZAHOTI
+  // fokus birinchi maydonga sirpanib ketardi, qolgan matn NOTO'G'RI
+  // maydonga yozilib qolardi (`SuperadminUsersPage`/`SuperadminStoresPage`
+  // yaratish formalarini yozishda ANIQLANDI). Endi FOKUS/overflow effekti
+  // FAQAT `open` o'zgarganda (modal ochilganda/yopilganda) ishlaydi, Escape
+  // tinglovchisi esa ALOHIDA effektda — uning qayta ro'yxatdan o'tishi
+  // ko'rinadigan hech qanday ta'sir qilmaydi (fokusga tegmaydi).
   useEffect(() => {
     if (!open) return;
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKeyDown);
 
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -39,9 +48,17 @@ export function Modal({ open, onClose, title, footer, size = 'md', children }: M
     focusable?.focus();
 
     return () => {
-      document.removeEventListener('keydown', onKeyDown);
       document.body.style.overflow = previousOverflow;
     };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
 
   if (!open) return null;

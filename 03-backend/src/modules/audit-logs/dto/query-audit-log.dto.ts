@@ -3,7 +3,7 @@ import { Transform } from 'class-transformer';
 import { IsIn, IsInt, IsISO8601, IsOptional, IsString, Min } from 'class-validator';
 import { PaginationDto } from '../../../common/index.js';
 
-/** `GET /audit-logs` filtrlari — faqat ADMIN (SYS-02). */
+/** `GET /audit-logs` filtrlari — ADMIN va SUPERADMIN (SYS-02/AUD-02). */
 export class QueryAuditLogDto extends PaginationDto {
   @ApiPropertyOptional({ description: 'Foydalanuvchi ID bo\'yicha filtr' })
   @IsOptional()
@@ -11,6 +11,21 @@ export class QueryAuditLogDto extends PaginationDto {
   @IsInt({ message: "user_id butun son bo'lishi kerak" })
   @Min(1)
   user_id?: number;
+
+  /**
+   * AUD-02 (ACCEPTANCE-2.md, A.7) — FAQAT SUPERADMIN uchun ma'noli: bitta
+   * do'konga QULAYLIK uchun toraytirish (ruxsat tasdiqlash EMAS — SUPERADMIN
+   * cheklovsiz). ADMIN tokeni bilan yuborilsa — `AuditLogsService.findAll()`
+   * da BARIBIR e'tiborsiz qoldiriladi (AUD-01/MT-02 bilan BIR XIL "mijoz
+   * parametridan ishonmaslik" qoidasi): ADMIN HAR DOIM `currentUser.storeId`
+   * bilan filtrlanadi, bu maydon o'qilmaydi.
+   */
+  @ApiPropertyOptional({ description: "Faqat SUPERADMIN uchun: bitta do'konga toraytirish (qulaylik)" })
+  @IsOptional()
+  @Transform(({ value }) => (value === undefined || value === '' ? undefined : Number(value)))
+  @IsInt({ message: "storeId butun son bo'lishi kerak" })
+  @Min(1)
+  storeId?: number;
 
   @ApiPropertyOptional({ description: "Harakat turi, masalan CREATE, UPDATE, DELETE, LOGIN_SUCCESS, LOGIN_FAILED" })
   @IsOptional()

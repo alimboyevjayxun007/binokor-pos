@@ -8,6 +8,7 @@ import { lazy, Suspense } from 'react';
 import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { AppLayout } from './layouts/AppLayout';
 import { AuthLayout } from './layouts/AuthLayout';
+import { SuperadminLayout } from './layouts/SuperadminLayout';
 import { RequireAuth, RequireGuest, RequireRole } from './guards';
 import { LoadingBlock } from '@/shared/ui';
 
@@ -35,6 +36,13 @@ const ProfilePage = lazy(() => import('@/features/profile/ProfilePage'));
 const PrivacyPage = lazy(() => import('@/features/legal/PrivacyPage'));
 const NotFoundPage = lazy(() => import('./NotFoundPage'));
 
+// SA-08 (ACCEPTANCE-2.md, SA-PANEL-SPEC.md A.3) — superadmin paneli.
+const SuperadminStoresPage = lazy(() => import('@/features/superadmin/SuperadminStoresPage'));
+const SuperadminStoreDetailPage = lazy(() => import('@/features/superadmin/SuperadminStoreDetailPage'));
+const SuperadminUsersPage = lazy(() => import('@/features/superadmin/SuperadminUsersPage'));
+const SuperadminUserDetailPage = lazy(() => import('@/features/superadmin/SuperadminUserDetailPage'));
+const SuperadminAuditPage = lazy(() => import('@/features/superadmin/SuperadminAuditPage'));
+
 /** Sahifa yuklanayotganda ko'rsatiladigan oraliq holat. */
 const page = (node: React.ReactNode) => (
   <Suspense fallback={<LoadingBlock label="Sahifa yuklanmoqda..." />}>{node}</Suspense>
@@ -54,6 +62,33 @@ export const router = createBrowserRouter([
         children: [
           { path: '/login', element: page(<LoginPage />) },
           { path: '/register', element: page(<RegisterPage />) },
+        ],
+      },
+    ],
+  },
+  {
+    // A.1-A.3 (SA-PANEL-SPEC.md) — superadmin paneli, ALOHIDA marshrut
+    // guruhi, `AppLayout` EMAS `SuperadminLayout` ostida (sabab —
+    // `SuperadminLayout.tsx` boshidagi izoh: AppLayout ichidagi do'kon-
+    // skopli so'rovlar SUPERADMIN uchun har doim 403). `path: '/superadmin'`
+    // shu tugunda — pastdagi barcha bolalar yo'llari shunga nisbatan
+    // (`stores`, `stores/:id`, ...), index-marshrut `/` bilan
+    // TO'QNASHMAYDI. `RequireRole` bu yerda `children` SIZ ishlatiladi —
+    // mos kelmasa "Ruxsat yo'q" (`EmptyState`), mos kelsa `<Outlet/>`
+    // orqali ichkariga o'tadi (`RequireAuth` bilan BIR XIL uslub,
+    // `guards.tsx:27-39`).
+    path: '/superadmin',
+    element: <RequireRole roles={['SUPERADMIN']} />,
+    children: [
+      {
+        element: <SuperadminLayout />,
+        children: [
+          { index: true, element: <Navigate to="/superadmin/stores" replace /> },
+          { path: 'stores', element: page(<SuperadminStoresPage />) },
+          { path: 'stores/:id', element: page(<SuperadminStoreDetailPage />) },
+          { path: 'users', element: page(<SuperadminUsersPage />) },
+          { path: 'users/:id', element: page(<SuperadminUserDetailPage />) },
+          { path: 'audit', element: page(<SuperadminAuditPage />) },
         ],
       },
     ],

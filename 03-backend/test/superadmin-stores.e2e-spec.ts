@@ -12,7 +12,7 @@ import { DataSource } from 'typeorm';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
-import { Store, UserRole } from '../src/database/entities/index.js';
+import { AuditLog, Store, UserRole } from '../src/database/entities/index.js';
 import {
   createAllRoleSessions, createSuperadminSession, deleteRoleSessions, deleteSuperadminSession,
   type RoleSession,
@@ -91,6 +91,34 @@ describe("SA-01/SA-02 — Superadmin do'kon provisioning (e2e)", () => {
       createdStoreIds.push(first.body.data.id, second.body.data.id);
       expect(first.body.data.id).not.toBe(second.body.data.id);
     });
+
+    it("AUD-03 — yaratilgandan keyin STORE_CREATED audit yozuvi bor", async () => {
+      const res = await request(app.getHttpServer())
+        .post('/api/v1/superadmin/stores')
+        .set(auth(superadmin.token))
+        .send({ name: `AUD-03 STORE_CREATED ${SUFFIX}` })
+        .expect(201);
+      createdStoreIds.push(res.body.data.id);
+
+      const row = await dataSource.getRepository(AuditLog).findOne({
+        where: { entity: 'superadmin/stores', action: 'STORE_CREATED', entity_id: String(res.body.data.id) },
+        order: { id: 'DESC' },
+      });
+      expect(row).not.toBeNull();
+      expect(row!.method).toBe('POST');
+    });
+
+    // AUD ishchisi (ACCEPTANCE-2.md C.1 3-qator) — SA-01 uchun MAJBURIY
+    // parallel-so'rov testi ATAYLAB QO'SHILMAYDI: xavf jadvali bu talabni
+    // "bir vaqtda ikki SUPERADMIN BITTA FOYDALANUVCHINI/do'konni ikki marta
+    // biriktirishi" poyga sinfiga qarab qo'ygan — bu UNIQUE cheklov
+    // ustida raqobat. `POST /superadmin/stores` da bunday raqobat UMUMAN
+    // YO'Q: yuqoridagi testdagidek `stores.name` UNIQUE EMAS (MT-01 ataylab
+    // qarori), demak N parallel so'rov HAMMASI 201 qaytaradi va N alohida
+    // qator yaratiladi — bu "poyga holati" emas, kutilgan xulq-atvor.
+    // MAJBURIY poyga testi haqiqiy UNIQUE cheklovi bor SA-04ga
+    // (`POST /superadmin/users/:id/stores`, `superadmin-users.e2e-spec.ts`
+    // — "10 TA PARALLEL") qo'shildi.
 
     it("bo'sh name -> 400", async () => {
       await request(app.getHttpServer())
@@ -208,5 +236,75 @@ describe("SA-01/SA-02 — Superadmin do'kon provisioning (e2e)", () => {
         .set(auth(roles[role].token))
         .expect(403);
     });
+  });
+
+  /**
+   * SA-08/AUD-03 (`docs/ishlar/SA-PANEL-SPEC.md` 186-204) — bloklash/
+   * faollashtirish, MT-07 bilan BIR XIL ta'sir (xodimlar KEYINGI login/
+   * tokenni qayta tekshirishda rad etiladi, bu yerda tegilmaydi).
+   */
+  describe("SA-08 — PATCH /superadmin/stores/:id (bloklash/faollashtirish)", () => {
+    it("is_active:false -> 200, STORE_DEACTIVATED audit yozuvi; is_active:true -> STORE_REACTIVATED", async () => {
+      const created = await request(app.getHttpServer())
+        .post('/api/v1/superadmin/stores')
+        .set(auth(superadmin.token))
+        .send({ name: `SA-08 ${SUFFIX}` })
+        .expect(201);
+      const storeId = created.body.data.id as number;
+      createdStoreIds.push(storeId);
+
+      const blocked = await request(app.getHttpServer())
+        .patch(`/api/v1/superadmin/stores/${storeId}`)
+        .set(auth(superadmin.token))
+        .send({ is_active: false })
+        .expect(200);
+      expect(blocked.body.data.is_active).toBe(false);
+
+      const deactivatedRow = await dataSource.getRepository(AuditLog).findOne({
+        where: { entity: 'superadmin/stores', action: 'STORE_DEACTIVATED', entity_id: String(storeId) },
+        order: { id: 'DESC' },
+      });
+      expect(deactivatedRow).not.toBeNull();
+      expect(deactivatedRow!.method).toBe('PATCH');
+
+      const reactivated = await request(app.getHttpServer())
+        .patch(`/api/v1/superadmin/stores/${storeId}`)
+        .set(auth(superadmin.token))
+        .send({ is_active: true })
+        .expect(200);
+      expect(reactivated.body.data.is_active).toBe(true);
+
+      const reactivatedRow = await dataSource.getRepository(AuditLog).findOne({
+        where: { entity: 'superadmin/stores', action: 'STORE_REACTIVATED', entity_id: String(storeId) },
+        order: { id: 'DESC' },
+      });
+      expect(reactivatedRow).not.toBeNull();
+    });
+
+    it("mavjud bo'lmagan do'kon -> 404", async () => {
+      await request(app.getHttpServer())
+        .patch('/api/v1/superadmin/stores/999999999')
+        .set(auth(superadmin.token))
+        .send({ is_active: false })
+        .expect(404);
+    });
+
+    it.each([UserRole.ADMIN, UserRole.MENEJER, UserRole.OMBORCHI, UserRole.SOTUVCHI])(
+      '%s tokeni bilan -> 403',
+      async (role) => {
+        const created = await request(app.getHttpServer())
+          .post('/api/v1/superadmin/stores')
+          .set(auth(superadmin.token))
+          .send({ name: `SA-08 rad ${role} ${SUFFIX}` })
+          .expect(201);
+        createdStoreIds.push(created.body.data.id);
+
+        await request(app.getHttpServer())
+          .patch(`/api/v1/superadmin/stores/${created.body.data.id}`)
+          .set(auth(roles[role].token))
+          .send({ is_active: false })
+          .expect(403);
+      },
+    );
   });
 });

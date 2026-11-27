@@ -1,6 +1,6 @@
 import type { EntityTarget, ObjectLiteral } from 'typeorm';
 import {
-  Category, Customer, Order, Product, StockMovement, Supplier, Supply, Unit, User, UserPermission,
+  Category, Customer, Order, Product, StockMovement, Store, Supplier, Supply, Unit, User, UserPermission,
   Warehouse, WarehouseTransfer,
 } from '../../database/entities/index.js';
 
@@ -37,4 +37,17 @@ export const AUDIT_ENTITY_REGISTRY: Record<string, EntityTarget<ObjectLiteral>> 
   // bu registr yozuvi shu nom bilan KELISHGANLIKNI ta'minlaydi (va
   // kelajakda shu yo'lga avtomatik snapshot kerak bo'lsa, tayyor turadi).
   permissions: UserPermission,
+  // AUD-03 (ACCEPTANCE-2.md, A.7) — SA ishchisi qoldirgan ochiq band
+  // yopildi: `/superadmin/*` yo'llari ILGARI bu registrda UMUMAN YO'Q edi
+  // (birinchi segment `superadmin` registr kaliti sifatida ISHLATILMAYDI —
+  // `AuditInterceptor.parsePath()` endi nested superadmin yo'llar uchun
+  // qo'shma kalit, `superadmin/<sub-resurs>`, hisoblaydi). DIQQAT — bu
+  // yozuvlar HALI snapshot-asosli diff BERMAYDI (ichki id ikkinchi
+  // segmentdan OLDIN emas, KEYIN keladi — `pathEntityId` doim `null`
+  // qoladi), FAQAT tozalangan fallback (`new_value` — javob tanasidan)
+  // ishlaydi. Snapshot diffga o'tish — ALOHIDA, bu band doirasidan
+  // tashqarida qoladigan kengaytma (xavfi — noto'g'ri entity_id bilan
+  // yolg'on diff o'qish).
+  'superadmin/stores': Store,
+  'superadmin/users': User,
 };

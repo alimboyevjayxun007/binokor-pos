@@ -9,10 +9,17 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Eye, EyeOff } from 'lucide-react';
-import { Button, Checkbox, Field, Input, toast } from '@/shared/ui';
+import { Building2, Eye, EyeOff } from 'lucide-react';
+import { Badge, Button, Checkbox, Field, Input, Modal, toast } from '@/shared/ui';
 import { apiErrorMessage, IS_MOCK_MODE } from '@/shared/lib/api';
 import { useAuth } from './auth.store';
+
+/** SA-06 (A.5) — `login()`dan qaytgan tanlanadigan do'konlar ro'yxati elementi. */
+interface PendingStore {
+  id: number;
+  name: string;
+  is_active?: boolean;
+}
 
 const loginSchema = z.object({
   email: z.string().email("Email formati noto'g'ri"),
@@ -39,8 +46,19 @@ const DEMO_ACCOUNTS: DemoAccount[] = [
 export default function LoginPage() {
   const navigate = useNavigate();
   const login = useAuth((s) => s.login);
+  const selectStore = useAuth((s) => s.selectStore);
   const [showPassword, setShowPassword] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+
+  // SA-06 (A.5) — do'kon tanlash modali holati. `preAuthToken` eslab
+  // qolinadi (modal "Bekor qilish" bilan yopilsa ham) — foydalanuvchi
+  // 2 daqiqa ichida qaytib, parolni qayta kiritmasdan shu modalni
+  // qayta ochishi mumkin (spetsifikatsiya A.5, 3-band).
+  const [storeModalOpen, setStoreModalOpen] = useState(false);
+  const [pendingStores, setPendingStores] = useState<PendingStore[]>([]);
+  const [preAuthToken, setPreAuthToken] = useState<string | null>(null);
+  const [selectingStoreId, setSelectingStoreId] = useState<number | null>(null);
+  const [selectError, setSelectError] = useState<string | null>(null);
 
   const {
     register,
@@ -57,13 +75,50 @@ export default function LoginPage() {
   async function performLogin(email: string, password: string) {
     setServerError(null);
     try {
-      await login(email, password);
+      const result = await login(email, password);
+
+      // SA-05 — hisob faol, lekin biriktirilgan do'kon yo'q: token yo'q,
+      // aniq xabar (SEC-01dagi "hali tasdiqlanmagan" bilan ARALASHTIRILMAYDI).
+      if (result.status === 'blocked') {
+        setServerError(result.message);
+        toast.error(result.message);
+        return;
+      }
+
+      // SA-06 — 2+ do'kon: modal ochiladi, login hali YAKUNLANMAGAN.
+      if (result.status === 'pending_store_selection') {
+        setPendingStores(result.stores);
+        setPreAuthToken(result.preAuthToken);
+        setSelectError(null);
+        setStoreModalOpen(true);
+        return;
+      }
+
       toast.success('Xush kelibsiz!');
       navigate('/');
     } catch (err) {
       const message = apiErrorMessage(err);
       setServerError(message);
       toast.error(message);
+    }
+  }
+
+  async function handleSelectStore(storeId: number) {
+    if (!preAuthToken) return;
+    setSelectError(null);
+    setSelectingStoreId(storeId);
+    try {
+      await selectStore(preAuthToken, storeId);
+      setStoreModalOpen(false);
+      toast.success('Xush kelibsiz!');
+      navigate('/');
+    } catch (err) {
+      // SA-06 chekka holati — noto'g'ri/huquqsiz `store_id` (403, masalan
+      // nofaol do'kon tanlansa). Modal OCHIQ qoladi — ro'yxat serverdan
+      // kelgan, foydalanuvchi boshqa do'konni tanlashi mumkin.
+      setSelectError(apiErrorMessage(err));
+    } finally {
+      setSelectingStoreId(null);
     }
   }
 
@@ -195,6 +250,39 @@ export default function LoginPage() {
           </div>
         </div>
       ) : null}
+
+      {/* SA-06 (A.5) — ko'p-do'konli foydalanuvchi uchun do'kon tanlash.
+          Login formasi ORTIDA qoladi — `onClose` modalni yopadi, lekin
+          `preAuthToken`/`pendingStores` holati saqlanadi (2 daqiqa ichida
+          qayta ochish mumkin, parolni qayta kiritmasdan). */}
+      <Modal
+        open={storeModalOpen}
+        onClose={() => setStoreModalOpen(false)}
+        title="Do'konni tanlang"
+      >
+        <div className="flex flex-col gap-3">
+          <p className="t-small muted">
+            Sizning hisobingiz bir nechta do'konga biriktirilgan. Davom etish uchun bittasini tanlang.
+          </p>
+          {selectError ? <p className="field__error" role="alert">{selectError}</p> : null}
+          <div className="flex flex-col gap-2">
+            {pendingStores.map((store) => (
+              <button
+                key={store.id}
+                type="button"
+                className="chip"
+                style={{ justifyContent: 'flex-start', width: '100%', padding: '10px 14px' }}
+                onClick={() => handleSelectStore(store.id)}
+                disabled={selectingStoreId !== null}
+              >
+                <Building2 size={16} aria-hidden />
+                <span className="flex-1 text-left">{store.name}</span>
+                {store.is_active === false ? <Badge className="badge--bekor">Nofaol</Badge> : null}
+              </button>
+            ))}
+          </div>
+        </div>
+      </Modal>
     </>
   );
 }

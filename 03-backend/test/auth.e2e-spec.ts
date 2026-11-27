@@ -14,7 +14,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import bcrypt from 'bcrypt';
 import { AppModule } from '../src/app.module.js';
-import { Store, User, UserRole, UserStore } from '../src/database/entities/index.js';
+import { AuditLog, Store, User, UserRole, UserStore } from '../src/database/entities/index.js';
 import { createRoleSession, deleteRoleSessions, TEST_PASSWORD as ROLE_TEST_PASSWORD, type RoleSession } from './helpers/roles.js';
 import { createStore } from './fixtures/two-store.fixture.js';
 import { resolveMainStoreId } from './helpers/fixtures.js';
@@ -436,6 +436,35 @@ describe('Autentifikatsiya (e2e)', () => {
       await runWithTenantContext({ storeId: storeA, bypass: false }, () =>
         dataSource.query('DELETE FROM categories WHERE id = $1', [category.body.data.id]),
       );
+    });
+
+    it("AUD-04 — select-store muvaffaqiyatli bo'lganda STORE_SELECTED audit yozuvi (tanlangan store_id bilan)", async () => {
+      const res = await login();
+      await request(app.getHttpServer())
+        .post('/api/v1/auth/select-store')
+        .send({ preauth_token: res.body.data.preauth_token, store_id: storeB })
+        .expect(200);
+
+      const row = await dataSource.getRepository(AuditLog).findOne({
+        where: { entity: 'auth', action: 'STORE_SELECTED', user_id: userId },
+        order: { id: 'DESC' },
+      });
+      expect(row).not.toBeNull();
+      expect(row!.store_id).toBe(storeB);
+      expect(row!.method).toBe('POST');
+      expect(row!.status_code).toBe(200);
+    });
+
+    it("1-do'konli foydalanuvchi uchun oddiy login — LOGIN_SUCCESS o'zgarishsiz qoladi (AUD-04 chekka holati)", async () => {
+      // SOTUVCHI (createRoleSession) — BITTA do'konga biriktirilgan, select-store
+      // UMUMAN chaqirilmaydi, shuning uchun STORE_SELECTED yozuvi YARATILMAYDI.
+      const session = await createRoleSession(app, dataSource, UserRole.SOTUVCHI, `aud04-${Date.now()}`);
+      const row = await dataSource.getRepository(AuditLog).findOne({
+        where: { entity: 'auth', action: 'LOGIN_SUCCESS', user_id: session.id },
+        order: { id: 'DESC' },
+      });
+      expect(row).not.toBeNull();
+      await deleteRoleSessions(dataSource, { [UserRole.SOTUVCHI]: session } as Record<UserRole, RoleSession>);
     });
 
     it("select-store'dan keyin REFRESH ham tanlangan do'konni saqlab qoladi (regressiya himoyasi)", async () => {

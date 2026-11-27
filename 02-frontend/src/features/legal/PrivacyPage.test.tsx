@@ -37,6 +37,12 @@ describe("PrivacyPage — O'RQ-547 majburiy bo'limlar", () => {
     expect(screen.getByText(/3 yil/)).toBeInTheDocument();
   });
 
+  it('SA-10 — SUPERADMINning audit jurnaliga to\'liq kirishi va kundalik mijoz/mahsulot ma\'lumotiga KIRMASLIGI haqida band bor', () => {
+    renderPage();
+    expect(screen.getByText(/Platforma darajasidagi administrator \(SUPERADMIN\)/)).toBeInTheDocument();
+    expect(screen.getByText(/u do'konning kundalik mijoz\/mahsulot ma'lumotiga/)).toBeInTheDocument();
+  });
+
   it('yuridik maslahat emasligi haqida eslatma bor', () => {
     renderPage();
     expect(screen.getByText(/yuridik maslahat hisoblanmaydi/)).toBeInTheDocument();

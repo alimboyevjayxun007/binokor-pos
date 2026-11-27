@@ -669,6 +669,110 @@ export interface AuditLog {
   new_value: Record<string, unknown> | null;
   created_at: string;
   user?: Pick<User, 'id' | 'full_name' | 'email'> | null;
+  /**
+   * AUD-02 (ACCEPTANCE-2.md, A.7) — do'kon darajasidagi amal uchun
+   * to'ldiriladi, platforma darajasidagi amal uchun `null` (masalan
+   * do'kon yaratish, SUPERADMIN tomonidan). ADMIN uchun bu ustun hech
+   * qachon o'qilgan JAVOBDA farq qilmaydi (har doim o'z do'koni), lekin
+   * backend HAR doim qaytaradi — ixtiyoriy, eski/mock javoblarda bo'lmasa
+   * ham regressiya yo'q.
+   */
+  store_id?: number | null;
+  /** AUD-02 — `store_id IS NULL` bo'lsa `null` ("Platforma" matni UI tomonida qo'shiladi). */
+  store?: Pick<SuperadminStore, 'id' | 'name'> | null;
+}
+
+/* ===== SA-01..SA-10: Superadmin paneli (ACCEPTANCE-2.md, SA-PANEL-SPEC.md) ===== */
+
+/**
+ * SA-01/SA-02 — `GET /superadmin/stores` ro'yxat qatori. Agregatlar
+ * (`employee_count`/`active_warehouse_count`/`last_sale_at`) backend
+ * tomonidan N+1 SIZ, batch so'rovlar bilan hisoblanadi (`SuperadminStoresService`).
+ */
+export interface SuperadminStore {
+  id: number;
+  name: string;
+  legal_name: string | null;
+  inn: string | null;
+  address: string | null;
+  phone: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+  employee_count: number;
+  active_warehouse_count: number;
+  last_sale_at: string | null;
+}
+
+/** SA-02 — `GET /superadmin/stores/:id` dagi `staff[]` elementi. */
+export interface SuperadminStoreStaff {
+  id: number;
+  full_name: string;
+  email: string;
+  role: UserRole;
+  is_active: boolean;
+  assigned_at: string;
+}
+
+export interface SuperadminStoreDetail extends SuperadminStore {
+  staff: SuperadminStoreStaff[];
+}
+
+/** SA-04 — `GET/POST /superadmin/users/:id/stores` javobidagi biriktirish yozuvi. */
+export interface SuperadminStoreAssignment {
+  id: number;
+  name: string;
+  is_active: boolean;
+  assigned_at: string;
+}
+
+/**
+ * SA-03/SA-05 — platforma darajasidagi foydalanuvchi.
+ *
+ * OCHIQ BAND (SA-frontend hisobotiga qarang): backend'da HOZIRCHA
+ * `GET /superadmin/users` (ro'yxat) va `GET /superadmin/users/:id` (bitta
+ * foydalanuvchi) endpointlari YO'Q — faqat `POST /superadmin/users`
+ * (yaratish) va `.../:id/stores` (biriktirish) mavjud
+ * (`superadmin-users.controller.ts` tasdiqlangan). Bu tur va unga
+ * tayanadigan `superadmin.api.ts` ichidagi so'rovlar backend shu
+ * endpointlarni qo'shgandan keyin ishlaydi — frontend TAYYOR, lekin
+ * haqiqiy integratsiya shu ikki endpointga bog'liq.
+ */
+export interface PlatformUser {
+  id: number;
+  full_name: string;
+  email: string;
+  role: UserRole;
+  phone: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+  /** Ro'yxat sahifasida chip sifatida ko'rsatish uchun — 0 ta bo'lsa "Biriktirilmagan" (SA-05). */
+  stores?: SuperadminStoreAssignment[];
+}
+
+/** PRM-01 — `GET /superadmin/permissions` ruxsat kataloogi yozuvi. */
+export interface PermissionCatalogItem {
+  code: string;
+  description: string;
+  created_at: string;
+}
+
+/** PRM-02 — foydalanuvchi darajasida qo'lda berilgan/taqiqlangan ruxsat. */
+export interface UserPermissionOverride {
+  store_id: number;
+  permission_code: string;
+  granted: boolean;
+  granted_by: number | null;
+  granted_at: string;
+}
+
+/** PRM-02 — `GET /superadmin/users/:id/permissions`: rol standarti VA override'lar ALOHIDA. */
+export interface UserPermissionsView {
+  user_id: number;
+  role: UserRole;
+  role_permissions: string[];
+  overrides: UserPermissionOverride[];
 }
 
 /* ===== Autentifikatsiya ===== */
@@ -680,4 +784,27 @@ export interface AuthTokens {
 
 export interface AuthResponse extends AuthTokens {
   user: User;
+}
+
+/**
+ * SA-05 — `POST /auth/login` javobi, foydalanuvchi FAOL lekin hech qanday
+ * do'konga biriktirilmagan bo'lsa (token YO'Q).
+ */
+export interface BlockedLoginResponse {
+  blocked: true;
+  message: string;
+}
+
+/**
+ * SA-06 — `POST /auth/login` javobi, 2+ do'konga biriktirilgan foydalanuvchi
+ * uchun (token YO'Q, `preauth_token` FAQAT `POST /auth/select-store` uchun
+ * yaroqli, 2 daqiqa). `stores[]` elementida `is_active` YO'Q (backend
+ * `login()` faqat `{id, name}` qaytaradi) — shuning uchun `is_active`
+ * ixtiyoriy: hozircha har doim `undefined`, backend buni qo'shsa UI
+ * avtomatik "nofaol" belgisini ko'rsata boshlaydi (pastga, LoginPage).
+ */
+export interface PendingStoreSelectionResponse {
+  pending_store_selection: true;
+  stores: Array<{ id: number; name: string; is_active?: boolean }>;
+  preauth_token: string;
 }

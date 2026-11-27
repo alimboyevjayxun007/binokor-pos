@@ -1732,9 +1732,9 @@ bir nechta SUPERADMIN paydo bo'lsa ko'rinadigan cheklov bo'lib qoladi.
 
 ### Yangilangan navbat
 1. ~~PRM ishchi + nachalnik ko'rigi~~ — ✅ yopildi.
-2. ~~`assignDelivery()` e2e testi; `POST /orders` HTTP kod izchilligi~~ — ✅ yopildi (pastga qarang).
-3. ~~**SA-backend**~~ — ✅ bajarildi, ko'rik navbatida (eng pastga qarang).
-4. **SA-frontend** (SA-08 panel, SA-06 UI modali, SA-10) → **AUD-02..05**.
+2. ~~`assignDelivery()` e2e testi; `POST /orders` HTTP kod izchilligi~~ — ✅ yopildi.
+3. ~~**SA-backend**~~ — ✅ bajarildi.
+4. ~~**SA-frontend** + **AUD-02..05**~~ — ✅ bajarildi. **2-BOSQICH 33/33 YOPILDI** (eng pastga qarang).
 
 ---
 
@@ -1868,3 +1868,117 @@ D2 — bitta kritik), shuning uchun ko'rikda MAJBURIY bajariladi.
 `last_sale_at`; `:id` da qo'shimcha `staff[]`.
 **`USER_ROLES` ga `SUPERADMIN` QO'SHILMAYDI** — `SA-PANEL-SPEC.md` ning "0. Oldindan
 shart" bandi eskirgan (sabab `domain.ts:10-20` izohida).
+
+---
+
+# 2-BOSQICH YAKUNLANDI — 33/33 (2026-11-27)
+
+Oxirgi to'rtta band (SA-frontend, AUD-02..05, majburiy poyga testi va ikki
+endpoint bo'shlig'i) yopildi.
+
+## Yakuniy o'lchov (manager mustaqil, `--unit 3 --e2e 3 --front 2`)
+backend unit **258/258** ×3 · backend e2e **453/453** ×3 · frontend **253/253** ×2 ·
+tsc/lint/build (ikkala tomon) ✅ · strukturaviy invariantlar ✅ ·
+`binokor_db` **48/18/110/94** ✅ · **UMUMIY NATIJA: PASS**.
+
+## SA-frontend (SA-08, SA-06 UI, SA-10)
+Beshta sahifa testlari bilan: do'konlar, do'kon tafsiloti (xodimlar jadvali),
+foydalanuvchilar, foydalanuvchi tafsiloti (ruxsat matritsasi — *Roldan* /
+*Qo'lda berilgan* / *Qo'lda taqiqlangan*, xavfli ruxsatlar uchun `ConfirmModal`),
+audit. Alohida `SuperadminLayout` — `AppLayout` dagi do'kon-skopli so'rovlar
+(`useLowStockProducts`, `useGlobalSearch`) u yerda **strukturaviy ravishda mavjud
+emas**, shuning uchun SA-09 bo'yicha 403 xavfi kod darajasida yo'qoladi.
+
+`USER_ROLES` ga `SUPERADMIN` **qo'shilmadi** (spetsifikatsiyaning eskirgan
+"0. Oldindan shart" bandi ataylab bajarilmadi) — faqat `USER_ROLE_LABEL` ga
+yorliq qo'shildi.
+
+### Yo'l-yo'lakay topilgan haqiqiy nuqson — `Modal.tsx`
+Fokus/overflow effekti `[open, onClose]` ga bog'liq edi. `onClose` odatda inline
+funksiya bo'lgani uchun **har bir ota-render** effektni qayta ishga tushirib,
+fokusni birinchi maydonga qaytarardi — ko'p maydonli formalarda ikkinchi
+maydondan boshlab matn noto'g'ri joyga yozilardi. Effekt ikkiga bo'lindi:
+fokus faqat `[open]`, Escape tinglovchisi `[open, onClose]`.
+Bu **barcha** modal formalarga ta'sir qiladi — SA ishi butun ilovadagi
+nuqsonni ochib berdi.
+
+## AUD-02..05 + majburiy poyga testi
+- **Poyga testi** (SA ishchisi qoldirgan, spetsifikatsiya "MAJBURIY" degan):
+  `Promise.all` bilan **10 ta parallel** `POST /superadmin/users/:id/stores` →
+  aynan bittasi 201, qolgani 409, bazada bitta qator.
+  SA-01 uchun ataylab yozilmadi va asoslandi: `stores.name` UNIQUE EMAS
+  (MT-01 qarori), demak raqobat qiladigan cheklov umuman yo'q — bu poyga
+  holati emas.
+- **AUD-02** `GET /audit-logs` → `@Roles(ADMIN, SUPERADMIN)`, javobda `store`
+  relation, ixtiyoriy `?storeId=` filtri.
+  Bu o'zgarish PRM konsistentlik testini buzishi muqarrar edi (u kod
+  `@Roles` ini bazadagi `role_permissions` bilan AYNAN solishtiradi) — shuning
+  uchun `role_permissions` ga `('SUPERADMIN','audit_logs.read')` qo'shildi,
+  yangi migratsiya `29-audit-superadmin-permission.sql` **va** `01-schema.sql`
+  ga yozildi, ikkala bazaga qo'llandi.
+  Alohida `platform.audit.read` kodi ATAYLAB ishlatilmadi: `PermissionsGuard`
+  ko'p kodni **AND** mantiqda tekshiradi, OR emas.
+- **AUD-03** yangi harakat kodlari (`STORE_CREATED`, `STORE_DEACTIVATED`,
+  `STORE_REACTIVATED`, `USER_ASSIGNED_TO_STORE`, `USER_REMOVED_FROM_STORE`),
+  `/superadmin/*` uchun `AUDIT_ENTITY_REGISTRY` kalitlari.
+- **AUD-04** `STORE_SELECTED` audit yozuvi.
+- **AUD-05** o'zgarish talab qilmadi — `audit-prune` MT-10 da allaqachon
+  `withSuperadminContext()` bilan ishlaydi, ikki-do'konli testi ham bor.
+
+## 🔴 Manager topgan ikkita bo'shliq (topshiriq kamchiligi)
+Parallel ishlagan ikki agentning kontraktlari to'liq tutashmagan edi:
+1. **`GET /superadmin/users` va `GET /superadmin/users/:id` YO'Q edi** —
+   frontend ularni chaqirardi. Sabab: manager topshirig'ida SA-03 faqat
+   `POST` sifatida yozilgan, holbuki B.3 sahifasi ro'yxat endpointini talab
+   qiladi.
+2. **`PATCH` va `DELETE /superadmin/users/:id` YO'Q edi** — `SuperadminUsersPage`
+   da "Tahrirlash", "O'chirish", "Faollashtirish" tugmalari **ko'rinardi va
+   404 qaytarardi**.
+
+Ikkalasi ham yopildi. `DELETE` da `modules/users` dagidan **ko'proq** FK himoyasi:
+7 ta jadval (`orders` ikki ustun, `stock_movements`, `payments`, `cash_shifts`
+ikki ustun, `supplies`, `supplier_payments`, `warehouse_transfers` ikki ustun) —
+har biri aniq **409**, 500 emas. O'zini o'chirish → **400**.
+
+**Saboq:** frontend testlari API qatlamini mock qiladi, shuning uchun ular
+yashil bo'lishi integratsiya ishlashini **isbotlamaydi**. Parallel agentlar
+bilan ishlaganda kontraktlarni kod darajasida solishtirish SHART — manager
+`PlatformUser`, `SuperadminStoreAssignment` va audit `store` relation'ini
+aynan shunday tekshirdi.
+
+## 🔬 `stock.service.spec.ts` — uchinchi "flaky" holat, asl sababi topildi
+Unit to'plamining bir progonida `DAT-01 (SQL vs oracle)` testi yiqildi.
+Ishchi agent buni "allaqachon ma'lum flaky test" deb baholadi — **bu
+asossiz edi**: bu fayl hech qayerda flaky deb qayd etilmagan, oldingi
+tuzatishlar butunlay boshqa fayllarga (`NewOrderPage.test.tsx`,
+`fiscal.e2e-spec.ts`) tegishli.
+
+Haqiqiy sabab: `Error: Test timed out in 5000ms` — test **5088ms** ishlagan.
+Bu to'rtta test haqiqiy bazada `runIsolated()` orqali butun `stock` jadvalini
+JS da qayta hisoblaydi (~5s), lekin ularga ANIQ timeout berilmagan, shuning
+uchun Vitest standart **5000ms** ni qo'llagan — byudjet bajariladigan ishdan
+kichik edi. Shu fayldagi `beforeAll` bloklari esa allaqachon `60_000`
+ishlatadi. To'rttasiga ham aniq timeout qo'shildi (`retry` EMAS — muammo
+beqarorlikda emas, chegarada).
+
+**Darvoza diagnostikasi tuzatishi o'zini oqladi:** manager unit to'plamini
+4 marta qayta yurgizdi — to'rttasi ham toza (qayta ishlab chiqarib bo'lmadi),
+sabab esa `.tekshiruv-loglar/backend-unit-2-progon.log` dan BIR QARASHDA
+topildi. Ilgari bu log o'chirilardi — aynan shuning uchun oldingi 12 tali
+e2e yiqilishi hamon sababi noma'lum bo'lib qolgan.
+
+## Qolgan ochiq bandlar (kichik, hujjatlashtirilgan)
+1. **Bir marta kuzatilgan 12 tali e2e yiqilishi** — sababi NOMA'LUM, qayta
+   ishlab chiqarib bo'lmadi, o'shanda log saqlanmasdi. Takrorlansa endi
+   diagnoz qilinadi.
+2. **SUPERADMIN uchun user-level ruxsat override yo'q** (`user_permissions`
+   store-skopli, SUPERADMIN `storeId=null`).
+3. **PRM-08** — mavjud 48 endpoint hamon `@Roles` bilan; `@RequirePermission`
+   ga ko'chirish ataylab backlog (har safar bitta controller).
+4. `/superadmin/*` audit yozuvlari snapshot-diff bermaydi (faqat tozalangan
+   fallback); `entity_id` biriktirish yozuvlarida do'kon id'siga tushadi.
+5. `FK RESTRICT` tekshiruvi `supplies`/`supplier_payments`/`warehouse_transfers`
+   uchun kodda bor, lekin e2e da faqat `stock_movements`/`cash_shifts` bilan
+   sinalgan.
+6. `PATCH /superadmin/stores/:id` faqat `{is_active}` qabul qiladi (do'kon
+   ma'lumotini tahrirlash endpointi yo'q — UI da ham ataylab yo'q).

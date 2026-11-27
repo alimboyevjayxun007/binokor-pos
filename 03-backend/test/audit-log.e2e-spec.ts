@@ -17,6 +17,8 @@ import {
   AuditLog, Category, Product, Store, Unit, User, UserRole, UserStore,
 } from '../src/database/entities/index.js';
 import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
+import { createSuperadminSession, deleteSuperadminSession, type RoleSession } from './helpers/roles.js';
+import { createSessionForStore, createStore } from './fixtures/two-store.fixture.js';
 
 const TEST_EMAIL = `e2e-audit-${Date.now()}@binokor.uz`;
 const TEST_PASSWORD = 'Parol123!';
@@ -464,4 +466,83 @@ describe('Audit jurnali (e2e)', () => {
     const admin = await dataSource.getRepository(User).findOne({ where: { email: TEST_ADMIN_EMAIL } });
     return admin!.id;
   }
+
+  describe('AUD-02 — SUPERADMIN: barcha do\'konlar auditi, bitta ro\'yxatda', () => {
+    const SUFFIX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    let superadmin: RoleSession;
+    let storeAId: number;
+    let storeBId: number;
+    let adminA: { token: string };
+    let adminB: { token: string };
+
+    beforeAll(async () => {
+      superadmin = await createSuperadminSession(app, dataSource, SUFFIX);
+      storeAId = await createStore(dataSource, `AUD-02-A-${SUFFIX}`);
+      storeBId = await createStore(dataSource, `AUD-02-B-${SUFFIX}`);
+      adminA = await createSessionForStore(app, dataSource, storeAId, UserRole.ADMIN, `${SUFFIX}-a`);
+      adminB = await createSessionForStore(app, dataSource, storeBId, UserRole.ADMIN, `${SUFFIX}-b`);
+
+      // Har bir do'konda ANIQ bitta aniqlab bo'ladigan amal (profilni
+      // tahrirlash — `entity: 'auth'`, registrsiz yo'l, mavjud testdagi
+      // "toza bazada ishonchli belgi" naqshi bilan BIR XIL).
+      await request(app.getHttpServer())
+        .patch('/api/v1/auth/me')
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .send({ full_name: `AUD-02 A admin ${SUFFIX}` })
+        .expect(200);
+      await request(app.getHttpServer())
+        .patch('/api/v1/auth/me')
+        .set('Authorization', `Bearer ${adminB.token}`)
+        .send({ full_name: `AUD-02 B admin ${SUFFIX}` })
+        .expect(200);
+    }, 60_000);
+
+    afterAll(async () => {
+      await deleteSuperadminSession(dataSource, superadmin);
+      await dataSource.getRepository(Store).delete([storeAId, storeBId]).catch(() => undefined);
+    });
+
+    it("SUPERADMIN filtrsiz -> IKKI do'konning HAM yozuvlari bitta ro'yxatda bor", async () => {
+      const res = await request(app.getHttpServer())
+        .get('/api/v1/audit-logs')
+        .query({ limit: 200, entity: 'auth', action: 'UPDATE_PROFILE' })
+        .set('Authorization', `Bearer ${superadmin.token}`)
+        .expect(200);
+      const storeIds = (res.body.data as { store_id: number | null }[]).map((r) => r.store_id);
+      expect(storeIds).toContain(storeAId);
+      expect(storeIds).toContain(storeBId);
+    });
+
+    it('SUPERADMIN + ?storeId=A -> faqat A-do\'konining yozuvlari', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/api/v1/audit-logs')
+        .query({ limit: 200, entity: 'auth', action: 'UPDATE_PROFILE', storeId: storeAId })
+        .set('Authorization', `Bearer ${superadmin.token}`)
+        .expect(200);
+      const storeIds = (res.body.data as { store_id: number | null }[]).map((r) => r.store_id);
+      expect(storeIds.every((id) => id === storeAId)).toBe(true);
+      expect(storeIds.length).toBeGreaterThan(0);
+    });
+
+    it("javobda store_name ko'rsatiladi (SUPERADMIN uchun)", async () => {
+      const res = await request(app.getHttpServer())
+        .get('/api/v1/audit-logs')
+        .query({ limit: 200, entity: 'auth', action: 'UPDATE_PROFILE', storeId: storeAId })
+        .set('Authorization', `Bearer ${superadmin.token}`)
+        .expect(200);
+      const row = (res.body.data as { store: { id: number; name: string } | null }[])[0];
+      expect(row.store).toMatchObject({ id: storeAId });
+      expect(typeof row.store!.name).toBe('string');
+    });
+
+    it("ADMIN (A) token bilan ?storeId=B yuborish — AUD-01 bo'yicha BARIBIR e'tiborsiz qoldiriladi (MT-02)", async () => {
+      const res = await request(app.getHttpServer())
+        .get('/api/v1/audit-logs')
+        .query({ limit: 200, storeId: storeBId })
+        .set('Authorization', `Bearer ${adminA.token}`)
+        .expect(200);
+      const storeIds = (res.body.data as { store_id: number | null }[]).map((r) => r.store_id);
+      expect(storeIds.every((id) => id === storeAId)).toBe(true);
+    });
+  });
 });

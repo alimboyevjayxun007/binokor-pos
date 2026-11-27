@@ -1,7 +1,8 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import {
-  Order, Permission, RolePermission, Store, User, UserPermission, UserStore, Warehouse,
+  CashShift, Order, Payment, Permission, RolePermission, StockMovement, Store, Supply,
+  SupplierPayment, User, UserPermission, UserStore, Warehouse, WarehouseTransfer,
 } from '../../database/entities/index.js';
 import { AuditLogsModule } from '../audit-logs/audit-logs.module.js';
 import { SuperadminPermissionsService } from './superadmin-permissions.service.js';
@@ -22,6 +23,14 @@ import { SuperadminUsersController } from './superadmin-users.controller.js';
   imports: [
     TypeOrmModule.forFeature([
       Permission, RolePermission, UserPermission, User, UserStore, Store, Warehouse, Order,
+      // DELETE /superadmin/users/:id — FK RESTRICT tekshiruvi uchun (500
+      // o'rniga 409, `UsersService.remove()` BILAN BIR XIL xavf sinfi,
+      // lekin platforma darajasida KO'PROQ jadval: `modules/users`dagi
+      // ADMIN faqat o'z do'koni xodimini o'chiradi, bu yerda SUPERADMIN
+      // har qanday xodimni — shu jumladan kassa/ta'minot/ko'chirish
+      // hujjatlari yaratgan ADMIN/MENEJER/OMBORCHIni ham — o'chirishga
+      // urinishi mumkin).
+      StockMovement, Payment, CashShift, Supply, SupplierPayment, WarehouseTransfer,
     ]),
     AuditLogsModule,
   ],
