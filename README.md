@@ -138,6 +138,7 @@ jamlangan — repo ildizidagi `tekshiruvlar.sh`:
 
 ```bash
 ./tekshiruvlar.sh                    # standart: unit x2, e2e x3, frontend x2, buildlar, struktura
+./tekshiruvlar.sh --bazani-saqla     # binokor_test ni qayta yaratmaydi (standart: har yurishda toza)
 ./tekshiruvlar.sh --tez              # tezkor: faqat statik tahlil + har testdan bir progon
 ./tekshiruvlar.sh --integratsiya 2   # + 04-database/testlar/integratsiya-test.py 2 marta
 ./tekshiruvlar.sh --yordam           # barcha bayroqlar

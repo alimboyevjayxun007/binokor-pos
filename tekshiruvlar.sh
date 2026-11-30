@@ -29,6 +29,7 @@ UNIT_N=2
 E2E_N=3
 FRONT_N=2
 TEZ=0
+BAZANI_SAQLA=0
 INTEGRATSIYA=0
 INTEGRATSIYA_N=2
 RLS_ISTISNO=("audit_logs")
@@ -65,6 +66,8 @@ Bayroqlar:
                        hisoblaydi (bir necha marta berilishi mumkin). Standart: audit_logs
                        (loyihada hujjatlashtirilgan, ataylab RLS'siz qoldirilgan jadval —
                        qarang docs/NUQSONLAR-REGISTRI.md va 04-database/sql/26-*.sql)
+  --bazani-saqla       binokor_test qayta yaratilmaydi (standart: har yurishda
+                       01-schema, 02-indexes, 03-views dan toza holda yaratiladi)
   --db-kutilgan "a/b/c/d"  binokor_db dagi kutilgan products/customers/orders/payments
                        qator sonlari (standart: "48/18/110/94")
   --json FAYL          natijani JSON ko'rinishida shu faylga ham yozadi (CI uchun)
@@ -98,6 +101,7 @@ while [[ $# -gt 0 ]]; do
       RLS_ISTISNO+=("${2:?--rls-istisno uchun jadval nomi kerak}")
       shift 2
       ;;
+    --bazani-saqla) BAZANI_SAQLA=1; shift ;;
     --db-kutilgan) DB_KUTILGAN="${2:?--db-kutilgan uchun \"a/b/c/d\" kerak}"; shift 2 ;;
     --json) JSON_OUT="${2:?--json uchun fayl nomi kerak}"; shift 2 ;;
     --yordam|-h|--help) yordam_matni; exit 0 ;;
@@ -294,6 +298,17 @@ if grep -q '"lint"' "$FRONTEND/package.json" 2>/dev/null; then
 else
   natija_qoshish "frontend lint" "SKIP" "package.json da lint skripti yo'q" 0
   echo "  ${SKIP_BELGI} frontend lint — package.json da skript topilmadi, o'tkazib yuborildi"
+fi
+
+# =============================================================================
+# TEST DATABASE RESET (before any database-backed test)
+# =============================================================================
+bosqich_sarlavha "Test bazasini qayta yaratish (binokor_test)"
+if [[ $BAZANI_SAQLA -eq 1 ]]; then
+  natija_qoshish "test bazasini qayta yaratish" "SKIP" "--bazani-saqla berilgan" 0
+  echo "  ${SKIP_BELGI} --bazani-saqla: mavjud binokor_test ishlatiladi"
+else
+  bir_martalik_bosqich "test bazasini qayta yaratish" "$BACKEND" "ENV_FILE=\"$ENV_FILE\" ../04-database/reset-test-db.sh"
 fi
 
 # =============================================================================

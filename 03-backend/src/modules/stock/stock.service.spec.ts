@@ -232,21 +232,6 @@ describe('StockService.summary — DAT-01 (SQL vs oracle)', () => {
     await dataSource.destroy();
   }, 60_000);
 
-  /**
-   * NUQSON (2026-11-27) — bu to'rtta test VAQTI-VAQTI bilan yiqilardi
-   * ("Test timed out in 5000ms"), keyingi progonda esa toza o'tardi.
-   * Sabab TASODIFIY FLAKINESS EMAS: ular haqiqiy bazada `runIsolated()`
-   * orqali ishlaydi (oracle solishtiruvi — butun `stock` jadvalini JS da
-   * qayta hisoblaydi), eng og'iri ~5s oladi, lekin ANIQ timeout
-   * berilmagani uchun Vitest standart **5000ms** chegarasini qo'llardi —
-   * ya'ni byudjet bajariladigan ishdan kichik edi. O'lchangan: yiqilgan
-   * progonda 5088ms, atigi 88ms oshgan.
-   *
-   * Shu fayldagi `beforeAll` bloklari (222, 233-qatorlar) ALLAQACHON
-   * `60_000` ishlatadi — testlarning o'zi shu konvensiyadan chetda
-   * qolgan. Tuzatish: har to'rttasiga ANIQ timeout. `retry` EMAS —
-   * muammo beqarorlikda emas, noto'g'ri qo'yilgan chegarada.
-   */
   it("yangi SQL natijasi oracle (eski JS algoritm) bilan AYNAN bir xil — warehouseId FILTRSIZ", async () => {
     const { oracle, result } = await runIsolated(dataSource, async (ctx) => ({
       oracle: await computeOracleSummary(ctx.warehouseRepo, ctx.productRepo, ctx.stockRepo, storeId),
@@ -273,7 +258,7 @@ describe('StockService.summary — DAT-01 (SQL vs oracle)', () => {
       expect(w.product_count).toBe(oracleW.product_count);
       expect(w.value).toBeCloseTo(oracleW.value, 5);
     });
-  }, 60_000);
+  });
 
   it("yangi SQL natijasi oracle bilan AYNAN bir xil — warehouseId FILTRI bilan (daraja hisobi saqlanadi)", async () => {
     const { oracle, result } = await runIsolated(dataSource, async (ctx) => {
@@ -286,7 +271,7 @@ describe('StockService.summary — DAT-01 (SQL vs oracle)', () => {
     });
 
     expect(result.levels).toEqual(oracle.levelsForWarehouse);
-  }, 60_000);
+  });
 
   it('SEC-02 — OMBORCHI/SOTUVCHI uchun value/total_value maydonlari butunlay yo\'q (buzilmagan)', async () => {
     const resultOmborchi = await service.summary({}, fakeUser(UserRole.OMBORCHI, storeId));
@@ -296,7 +281,7 @@ describe('StockService.summary — DAT-01 (SQL vs oracle)', () => {
     const resultAdmin = await service.summary({}, fakeUser(UserRole.ADMIN, storeId));
     expect(resultAdmin).toHaveProperty('total_value');
     for (const w of resultAdmin.warehouses) expect(w).toHaveProperty('value');
-  }, 60_000);
+  });
 
   it("bo'sh stock (hech qanday qoldiq bo'lmagan ombor/mahsulot) -> COALESCE(...,0), NULL/NaN emas", async () => {
     // Fixture'dagi ombor C (`warehouseIds[2]`) — ko'p mahsulot unda
@@ -310,7 +295,7 @@ describe('StockService.summary — DAT-01 (SQL vs oracle)', () => {
       expect(typeof w.value).toBe('number');
       expect(Number.isNaN(w.value)).toBe(false);
     }
-  }, 60_000);
+  });
 
   describe('Performance-smoke — 500+ mahsulot', () => {
     let perfProductIds: number[] = [];
@@ -346,6 +331,10 @@ describe('StockService.summary — DAT-01 (SQL vs oracle)', () => {
         }
       }
       await stockRepo.save(stockRows);
+      // A freshly created database has no planner statistics yet, which made the
+      // measured query about 12x slower (75-95 ms instead of 6-10 ms). Long-lived
+      // databases get them from autovacuum, so collect them before measuring.
+      await dataSource.query('ANALYZE warehouses, products, stock');
     }, 120_000);
 
     afterAll(async () => {

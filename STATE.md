@@ -1,13 +1,14 @@
 ## Joriy holat
-- Branch: chore/claude-rules | Oxirgi barqaror commit: b5af70d (main, push qilingan)
-- Faol vazifa: yangi ish qoidalarini qo'shish va dasturni shu qoidalar bo'yicha tekshirish
+- Branch: fix/test-db-reset (chore/claude-rules ustida) | main: b5af70d (push qilingan)
+- Faol vazifa: tasdiqlangan A→E tuzatish rejasi (A tugadi)
 
 ## Oxirgi o'zgarishlar
+- 2026-11-30 | arxitektor | A: darvoza `binokor_test` ni har yurishda qayta yaratadi; tezlik testi sababi (planner statistikasi yo'q) tuzatildi, 60s timeout yamog'i olib tashlandi | fayllar: reset-test-db.sh, tekshiruvlar.sh, stock.service.spec.ts, README.md | testlar: ✅ unit 258, e2e 453, frontend 253
 - 2026-11-30 | arxitektor | global CLAUDE.md, .claude/settings.json, loyiha CLAUDE.md, STATE.md qo'shildi; audit o'tkazildi (kod o'zgarmadi) | testlar: tsc ✅, lint ⚠️ (backend 24, frontend 3 ogohlantirish)
 - 2026-11-27 | arxitektor | 2-bosqich 33/33 yopildi (b5af70d) | testlar: ✅ unit 258, e2e 453, frontend 253
 
 ## Keyingi qadamlar (tasdiq kutilmoqda)
-- [ ] Test bazasi to'planishini tuzatish (darvoza oldidan `binokor_test` ni qayta yaratish) va `stock.service.spec.ts` dagi 60s yamoqni qayta ko'rish
+- [x] A: test bazasi va timeout yamog'i
 - [ ] `seed.ts` ga production himoyasi
 - [ ] Repodagi qattiq yozilgan maxfiy qiymatlar (BASELINE.md, `binokor_app` paroli SQL fayllarda)
 - [ ] 27 ta lint ogohlantirishi
@@ -15,7 +16,8 @@
 - [ ] docs/ARCHITECTURE.md, docs/DECISIONS.md, .claude/agents/, skills/
 
 ## Ma'lum muammolar / bloklar
-- `binokor_test` tozalanmaydi: stock 48 999, warehouses 1 268, audit_logs 64 004 qator.
+- E2E specs hali ham o'zidan keyin to'liq tozalamaydi; to'planishni darvozadagi qayta yaratish hal qiladi.
+- README "Noldan o'rnatish" 04-25 migratsiyalarini ham qo'llashni aytadi — eskirgan bo'lishi mumkin (E da tekshiriladi).
 - Bir marta kuzatilgan 12 talik e2e yiqilishi — sababi noma'lum.
 - Qoida izohlarni inglizcha talab qiladi, mavjud kod izohlari o'zbekcha — qaror kerak.
 - `.claude/settings.json` dagi `./.env` naqshlari ichki papkalardagi env fayllarni qamramasligi mumkin (tekshirilmagan).
