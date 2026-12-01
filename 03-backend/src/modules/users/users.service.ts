@@ -18,9 +18,10 @@ const SORTABLE_COLUMNS = new Set(['id', 'full_name', 'email', 'role', 'is_active
 
 /**
  * Roles that a non-ADMIN holder of `users.manage` may create, assign and manage.
- * An allow-list: ADMIN, SUPERADMIN and any role added later stay out of reach.
+ * An allow-list: MENEJER, ADMIN, SUPERADMIN and any role added later stay out of
+ * reach, so the permission cannot lead to more rights than the holder has.
  */
-const STAFF_ROLES: readonly UserRole[] = [UserRole.MENEJER, UserRole.OMBORCHI, UserRole.SOTUVCHI];
+const STAFF_ROLES: readonly UserRole[] = [UserRole.OMBORCHI, UserRole.SOTUVCHI];
 
 /**
  * MT-02/MT-03 (ACCEPTANCE-2.md) — `users`da to'g'ridan-to'g'ri `store_id`
@@ -79,15 +80,15 @@ export class UsersService {
     return user;
   }
 
-  /** `users.manage` can be granted to any role, so it must not lead to ADMIN rights. */
+  /** `users.manage` can be granted to any role, so it must not lead to manager or admin rights. */
   private assertMayAssignRole(role: UserRole, currentUser: AuthUser): void {
     if (currentUser.role === UserRole.ADMIN || STAFF_ROLES.includes(role)) return;
-    throw new ForbiddenException('ADMIN hisobini yaratish yoki ADMIN rolini berish faqat ADMINga ruxsat etilgan');
+    throw new ForbiddenException('Bu rolni faqat ADMIN bera oladi — siz omborchi yoki sotuvchi rolini bera olasiz');
   }
 
   private assertMayManage(target: User, currentUser: AuthUser): void {
     if (currentUser.role === UserRole.ADMIN || STAFF_ROLES.includes(target.role)) return;
-    throw new ForbiddenException("ADMIN hisobini o'zgartirish yoki o'chirish faqat ADMINga ruxsat etilgan");
+    throw new ForbiddenException("Bu hisobni faqat ADMIN o'zgartira yoki o'chira oladi");
   }
 
   async create(dto: CreateUserDto, currentUser: AuthUser): Promise<User> {

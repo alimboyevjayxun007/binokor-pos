@@ -53,7 +53,7 @@ export default function OrderDetailPage() {
   const qc = useQueryClient();
   const now = useNow();
 
-  // SEC-05 — ruxsat har doim `useAuth()` dan RENDER VAQTIDA o'qiladi.
+  // SEC-05 — permissions are always read from `useAuth()` at render time.
   const user = useAuth((s) => s.user);
   const canChangeStatus = can(user, 'orders.update_status');
   const canTakePayment = can(user, 'orders.payments.create');
@@ -77,9 +77,9 @@ export default function OrderDetailPage() {
     enabled: Number.isFinite(orderId),
   });
 
-  // E1 — POS-05: fiskal holat + urinishlar tarixi (chek shablonidagi
-  // QR/fiskal belgi aynan shu so'rovdan keladi). UX-2-FIX (🔵 5-band) —
-  // ruxsati bo'lmagan foydalanuvchi uchun bu so'rov umuman yuborilmaydi.
+  // E1 — POS-05: fiscal status and attempt history (the QR/fiscal mark on the
+  // receipt template comes from this request). UX-2-FIX (🔵 item 5) — it is not
+  // sent at all without the permission.
   const fiscalQuery = useFiscalStatus(orderId, canSeeFiscal);
   const fiscalReceipt = canSeeFiscal ? fiscalQuery.data?.receipts[0] : undefined;
   const retryFiscal = useRetryFiscal();
@@ -249,10 +249,10 @@ export default function OrderDetailPage() {
         subtitle={`${formatDateTime(order.created_at)} · ${order.customer?.full_name ?? '—'} · ${order.warehouse?.name ?? '—'}`}
         actions={
           <>
-            {/* SEC-05 — "Chop etish" (`orders.payments.create`, PRM D.2).
-                POS-02 — 80mm (standart) va 58mm (ixtiyoriy) termal chek
-                o'lchamlari alohida tugmalar bilan — shablon mazmuni bir xil
-                (`ReceiptPrint.tsx`), faqat chop etishdagi kengligi farqlanadi. */}
+            {/* SEC-05 — print (`orders.payments.create`, PRM D.2).
+                POS-02 — separate buttons for the 80mm (default) and 58mm
+                (optional) thermal receipt: same template (`ReceiptPrint.tsx`),
+                only the printed width differs. */}
             {canTakePayment ? (
               <>
                 <Button variant="secondary" icon={<Printer size={16} />} onClick={() => handlePrint('80mm')}>
@@ -263,7 +263,7 @@ export default function OrderDetailPage() {
                 </Button>
               </>
             ) : null}
-            {/* SEC-05 — status o'zgartirish / "Bekor qilish" */}
+            {/* SEC-05 — change status / cancel */}
             {canChangeStatus ? (
               <>
                 {!isCancelled ? (
@@ -316,13 +316,12 @@ export default function OrderDetailPage() {
                 </thead>
                 <tbody>
                   {(order.items ?? []).map((item, i) => {
-                    // DE-FIX band 3 (D/E-bo'lim soha mutaxassisi qabul
-                    // auditi, RET-02/SYS-02) — kassir `unit_price`ni qo'lda
-                    // o'zgartirgan bo'lsa (`list_price`dan FARQLI), standart
-                    // narx chizilgan holda ko'rsatiladi. FAQAT ADMIN/MENEJER
-                    // uchun (`canSeePriceOverride`) — SOTUVCHI/OMBORCHI uchun
-                    // oddiy narx, "kim chegirma berdi" degan tafsilot ularga
-                    // tegishli emas (SYS-02 auditi faqat boshqaruvchiga).
+                    // DE-FIX item 3 (domain acceptance audit of sections D/E,
+                    // RET-02/SYS-02) — when the cashier changed `unit_price` by
+                    // hand (differs from `list_price`), the standard price is
+                    // shown struck through. Managers only
+                    // (`canSeePriceOverride`): others see the plain price, who
+                    // gave a discount is not their concern.
                     const isOverridden =
                       canSeePriceOverride && item.list_price !== undefined && item.list_price !== item.unit_price;
                     return (
@@ -431,11 +430,11 @@ export default function OrderDetailPage() {
           </Card>
 
           {/*
-            E1 — POS-05 (E2 qoldirgan ochiq band): fiskal holat/hujjat
-            raqami va "Qayta urinish" tugmasi endi sotuv tafsilotida
-            ko'rinadi (`FiscalStatusBadge`/`fiscal.api.ts` E2 yozgan, lekin
-            hech qayerda render qilinmagan edi). Tugma `fiscal.retry`
-            ruxsati bilan (`FiscalController.retry`).
+            E1 — POS-05 (left open by E2): the fiscal status, document number
+            and the retry button are shown in the order details
+            (`FiscalStatusBadge`/`fiscal.api.ts` existed but were rendered
+            nowhere). The button needs `fiscal.retry`
+            (`FiscalController.retry`).
           */}
           <Card>
             <CardHeader title="Fiskal holat" />
@@ -532,7 +531,7 @@ export default function OrderDetailPage() {
               <DetailRow label="Jami summa" value={<Num>{formatMoney(order.total_amount)}</Num>} />
               <DetailRow label="To'langan" value={<Num tone="success">{formatMoney(order.paid_amount)}</Num>} />
               <DetailRow label="Qolgan" value={<span className="t-h3" style={{ color: 'var(--danger-500)' }}>{formatMoney(remaining)}</span>} />
-              {/* SEC-05 — "To'lov qo'shish" (`orders.payments.create`) */}
+              {/* SEC-05 — add payment (`orders.payments.create`) */}
               {remaining > 0 && canTakePayment ? (
                 <Button variant="primary" block onClick={openPaymentModal}>To'lov qo'shish</Button>
               ) : null}

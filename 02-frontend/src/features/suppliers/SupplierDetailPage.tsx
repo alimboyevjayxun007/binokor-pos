@@ -1,10 +1,10 @@
 /**
- * RET-05 — ta'minotchi tafsiloti: qarz (debt), fakturalar ro'yxati, to'lov
- * va akt sverka (statement). `OrderDetailPage.tsx` dagi 2-ustunli joylashuv
- * va "To'lov qo'shish" naqshiga tayangan.
+ * RET-05 — supplier details: debt, invoices, payments and the reconciliation
+ * statement. Follows the two-column layout and the "add payment" pattern of
+ * `OrderDetailPage.tsx`.
  *
- * Marshrut `suppliers.read` ruxsati ostida (`router.tsx`); fakturalar, akt
- * sverka va to'lov o'z ruxsatlari bilan alohida ochiladi.
+ * The route needs `suppliers.read` (`router.tsx`); invoices, the statement and
+ * payments each open with their own permission.
  */
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';

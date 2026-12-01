@@ -68,9 +68,9 @@ export class CustomersController {
     return this.customers.anonymize(id, user);
   }
 
-  // RET-04 (ACCEPTANCE.md, D-bo'lim): umumiy to'lov — FIFO tartibida eng
-  // eski to'lanmagan buyurtmalarni ketma-ket yopadi. Kassa amali — SEC-04
-  // bilan bir xil standart rollar (`/orders/:id/payments`ga qarang).
+  // RET-04 (ACCEPTANCE.md, section D): a lump payment closes the oldest unpaid
+  // orders one by one (FIFO). A cash desk action — same default roles as in
+  // SEC-04 (see `/orders/:id/payments`).
   @Post(':id/payments')
   @RequirePermission('customers.payments.create')
   @HttpCode(HttpStatus.CREATED)

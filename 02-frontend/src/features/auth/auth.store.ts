@@ -73,7 +73,7 @@ interface PendingRegistrationResponse {
   user: User;
 }
 
-/** A further 403 within this window does not reload permissions again. */
+/** A further 403 or window focus within this window does not reload permissions again. */
 const REFRESH_COOLDOWN_MS = 10_000;
 
 let sessionId = 0;
@@ -186,8 +186,9 @@ export const useAuth = create<AuthState>((set) => ({
 const accessKey = (user: User) => [user.role, ...[...(user.permissions ?? [])].sort()].join();
 
 /**
- * Runs after a 403: reads `/auth/me` once so the UI catches up with changed
- * permissions. Parallel and rapid repeated 403s share that single request.
+ * Runs after a 403 and when the window regains focus (a new grant causes no 403):
+ * reads `/auth/me` once so the UI catches up with changed permissions. Parallel
+ * and rapid repeated triggers share that single request.
  */
 async function refreshPermissions(): Promise<void> {
   if (!useAuth.getState().user || refreshing || Date.now() - lastRefreshAt < REFRESH_COOLDOWN_MS) return;
@@ -210,6 +211,7 @@ async function refreshPermissions(): Promise<void> {
 }
 
 onForbidden(() => void refreshPermissions());
+window.addEventListener('focus', () => void refreshPermissions());
 
 export { can } from './permissions';
 

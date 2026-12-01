@@ -152,7 +152,9 @@ describe.each(ROUTES)('overrides — $path', ({ path, page, codes, nav }) => {
   it.each(codes)('revoking %s from ADMIN closes the route and hides the link', async (code) => {
     signIn('ADMIN', rolePermissions('ADMIN').filter((c) => c !== code));
     renderAt(path);
-    await expectClosed(page);
+    // `/` is where login lands, so it redirects instead of showing "no access".
+    if (path === '/') await expectOpen('orders');
+    else await expectClosed(page);
     if (nav) expect(sidebar().queryByText(nav)).not.toBeInTheDocument();
   });
 
@@ -177,6 +179,26 @@ describe('cash shift route', () => {
     renderAt('/cash-shifts');
     await expectClosed('cash');
     expect(sidebar().queryByText('Kassa smenasi')).not.toBeInTheDocument();
+  });
+});
+
+describe('landing on /', () => {
+  it('SUPERADMIN goes to the superadmin panel', async () => {
+    signIn('SUPERADMIN');
+    renderAt('/');
+    await expectOpen('sa-stores');
+  });
+
+  it('goes to the first section the user can open', async () => {
+    signIn('OMBORCHI', ['stock.read']);
+    renderAt('/');
+    await expectOpen('stock');
+  });
+
+  it('falls back to the profile when no section is open', async () => {
+    signIn('SOTUVCHI', []);
+    renderAt('/');
+    await expectOpen('profile');
   });
 });
 

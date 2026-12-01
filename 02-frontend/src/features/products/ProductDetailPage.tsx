@@ -19,7 +19,7 @@ export default function ProductDetailPage() {
   const now = useNow();
   const routeParams = useParams<{ id: string }>();
   const navigate = useNavigate();
-  // SEC-05 — ruxsat har doim `useAuth()` dan RENDER VAQTIDA o'qiladi.
+  // SEC-05 — permissions are always read from `useAuth()` at render time.
   const user = useAuth((s) => s.user);
   const canUpdate = can(user, 'products.update');
   const canDelete = can(user, 'products.delete');
@@ -112,7 +112,7 @@ export default function ProductDetailPage() {
         subtitle={`SKU: ${product.sku} · ${product.category?.name ?? '—'} · ${product.supplier?.name ?? "Yetkazib beruvchisiz"}`}
         actions={
           <>
-            {/* SEC-05 — "Tahrirlash"/"O'chirish" */}
+            {/* SEC-05 — edit / delete */}
             {canUpdate ? (
               <Button variant="secondary" icon={<Pencil size={16} />} onClick={() => navigate('/products')}>
                 Tahrirlash
@@ -208,9 +208,9 @@ export default function ProductDetailPage() {
             <Card>
               <CardHeader title="Omborlar bo'yicha qoldiq" />
               <CardBody>
-                {/* UX-2-FIX (🟡 4-band) — `TableWrap` sahifa darajasidagi
-                    gorizontal skrollning oldini oladi (`OrderDetailPage.tsx`
-                    bilan bir xil naqsh). */}
+                {/* UX-2-FIX (🟡 item 4) — `TableWrap` prevents page-level
+                    horizontal scrolling (same pattern as
+                    `OrderDetailPage.tsx`). */}
                 <TableWrap>
                 <Table>
                   <thead>

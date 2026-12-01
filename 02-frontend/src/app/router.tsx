@@ -9,7 +9,7 @@ import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { AppLayout } from './layouts/AppLayout';
 import { AuthLayout } from './layouts/AuthLayout';
 import { SuperadminLayout } from './layouts/SuperadminLayout';
-import { RequireAuth, RequireGuest, RequirePermission, RequireRole } from './guards';
+import { HomeRoute, RequireAuth, RequireGuest, RequirePermission, RequireRole } from './guards';
 import { ACCESS, type AccessRule } from '@/features/auth/access';
 import { LoadingBlock } from '@/shared/ui';
 
@@ -105,7 +105,7 @@ export const router = createBrowserRouter([
       {
         element: <AppLayout />,
         children: [
-          { index: true, element: guarded(ACCESS.dashboard, <DashboardPage />) },
+          { index: true, element: <HomeRoute>{page(<DashboardPage />)}</HomeRoute> },
 
           { path: 'products', element: guarded(ACCESS.products, <ProductsPage />) },
           { path: 'products/:id', element: guarded(ACCESS.products, <ProductDetailPage />) },
@@ -116,7 +116,7 @@ export const router = createBrowserRouter([
           { path: 'warehouse/transfers', element: guarded(ACCESS.transfers, <WarehouseTransfersPage />) },
 
           { path: 'orders', element: guarded(ACCESS.orders, <OrdersPage />) },
-          // SEC-04/SEC-05 — "Yangi sotuv".
+          // SEC-04/SEC-05 — new sale.
           { path: 'orders/new', element: guarded(ACCESS.newOrder, <NewOrderPage />) },
           { path: 'orders/:id', element: guarded(ACCESS.orders, <OrderDetailPage />) },
           // POS-03

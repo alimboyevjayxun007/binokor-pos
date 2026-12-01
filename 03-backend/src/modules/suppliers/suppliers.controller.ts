@@ -56,8 +56,8 @@ export class SuppliersController {
     return this.suppliers.remove(id, user);
   }
 
-  // RET-05 — qarz daftari: to'lov yozish, eng eski OCHIQ fakturalarni FIFO
-  // tartibida yopadi. By default ADMIN/MENEJER, as in SEC-03.
+  // RET-05 — debt ledger: records a payment and closes the oldest OPEN invoices
+  // (FIFO). By default ADMIN/MENEJER, as in SEC-03.
   @Post(':id/payments')
   @RequirePermission('suppliers.payments.create')
   @ApiOperation({ summary: "Ta'minotchiga to'lov qilish (FIFO fakturalarni yopadi)" })

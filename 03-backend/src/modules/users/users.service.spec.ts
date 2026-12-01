@@ -53,6 +53,8 @@ function createDto(role: UserRole) {
 }
 
 const NON_ADMINS = [UserRole.MENEJER, UserRole.OMBORCHI, UserRole.SOTUVCHI];
+/** The only roles a non-ADMIN holder may create, assign and manage. */
+const STAFF = [UserRole.OMBORCHI, UserRole.SOTUVCHI];
 
 describe('UsersService — non-ADMIN holder of users.manage', () => {
   describe.each(NON_ADMINS)('actor role %s', (role) => {
@@ -101,19 +103,36 @@ describe('UsersService — non-ADMIN holder of users.manage', () => {
       expect(save).not.toHaveBeenCalled();
     });
 
-    it('may edit their own profile when the role stays the same', async () => {
-      const { service, save } = makeService(role, ACTOR_ID);
-      await service.update(ACTOR_ID, { full_name: 'Yangi ism', role }, actor(role));
-      expect(save).toHaveBeenCalledOnce();
+    it('cannot create a MENEJER or promote a user to MENEJER', async () => {
+      const { service, save } = makeService(UserRole.SOTUVCHI);
+      await expect(service.create(createDto(UserRole.MENEJER), actor(role))).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(service.update(TARGET_ID, { role: UserRole.MENEJER }, actor(role))).rejects.toBeInstanceOf(ForbiddenException);
+      expect(save).not.toHaveBeenCalled();
     });
 
-    it('may create, update and delete non-ADMIN accounts', async () => {
+    it('cannot reset the password of or delete a MENEJER account', async () => {
+      const { service, save, remove } = makeService(UserRole.MENEJER);
+      await expect(service.update(TARGET_ID, { password: 'Yangi123!' }, actor(role))).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(service.remove(TARGET_ID, actor(role))).rejects.toBeInstanceOf(ForbiddenException);
+      expect(save).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
+    });
+
+    it('may create, update and delete warehouse and sales accounts', async () => {
       const { service, save, remove } = makeService(UserRole.SOTUVCHI);
       await service.create(createDto(UserRole.OMBORCHI), actor(role));
       await service.update(TARGET_ID, { role: UserRole.OMBORCHI, is_active: false }, actor(role));
       await service.remove(TARGET_ID, actor(role));
       expect(save).toHaveBeenCalledTimes(2);
       expect(remove).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe.each(STAFF)('own account of a %s holder', (role) => {
+    it('may be edited when the role stays the same', async () => {
+      const { service, save } = makeService(role, ACTOR_ID);
+      await service.update(ACTOR_ID, { full_name: 'Yangi ism', role }, actor(role));
+      expect(save).toHaveBeenCalledOnce();
     });
   });
 

@@ -12,9 +12,8 @@ export class ReportsController {
   constructor(private readonly reports: ReportsService) {}
 
   /**
-   * Boshqaruv paneli (dashboard) statistikasi — standart holatda barcha do'kon
-   * rollarida `reports.dashboard` bor, chunki har bir xodim bosh sahifada
-   * umumiy ko'rsatkichlarni ko'rishi lozim.
+   * Dashboard statistics — every store role holds `reports.dashboard` by default,
+   * because each employee should see the summary on the home page.
    */
   @Get('dashboard')
   @RequirePermission('reports.dashboard')
@@ -24,8 +23,8 @@ export class ReportsController {
   }
 
   /**
-   * Sotuv hisoboti — umumiy moliyaviy aylanma va tushumlar maxfiy
-   * bo'lganligi sababli standart holatda faqat ADMIN va MENEJERda bor.
+   * Sales report — turnover and revenue are confidential, so by default only
+   * ADMIN and MENEJER hold the permission.
    */
   @Get('sales')
   @RequirePermission('reports.sales')
@@ -35,8 +34,8 @@ export class ReportsController {
   }
 
   /**
-   * Ombor hisoboti — mahsulot qoldiqlari va ularning tannarxi tahlili
-   * standart holatda faqat boshqaruv darajasidagi ADMIN va MENEJERda bor.
+   * Stock report — balances and their cost analysis; by default only the
+   * managing roles ADMIN and MENEJER hold the permission.
    */
   @Get('stock')
   @RequirePermission('reports.stock')
@@ -46,9 +45,8 @@ export class ReportsController {
   }
 
   /**
-   * Eng ko'p sotilgan mahsulotlar — ACCEPTANCE.md B-bo'limida "brief talab
-   * qiladi, kodda yo'q" deb belgilangan edi. Moliyaviy tushum ma'lumoti
-   * bo'lgani uchun standart holatda faqat ADMIN/MENEJER.
+   * Top products — marked in ACCEPTANCE.md section B as "required by the brief,
+   * missing in code". It exposes revenue, so by default ADMIN/MENEJER only.
    */
   @Get('top-products')
   @RequirePermission('reports.top_products')

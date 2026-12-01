@@ -1,10 +1,9 @@
 /**
- * SYS-02 — Audit jurnali sahifasi (faqat ADMIN).
+ * SYS-02 — audit log page.
  *
- * Kim, qachon, qaysi amalni (CREATE/UPDATE/DELETE/LOGIN_*) bajarganini
- * ko'rish uchun — ichki firibgarlik/o'g'irlikni tekshirish, kimning narx
- * o'zgartirgani yoki buyurtmani bekor qilgani haqidagi savollarga javob.
- * Marshrut: `/audit-logs` (`router.tsx`, `audit_logs.read` ruxsati).
+ * Shows who did which action (CREATE/UPDATE/DELETE/LOGIN_*) and when, to
+ * investigate internal fraud: who changed a price or cancelled an order.
+ * Route: `/audit-logs` (`router.tsx`, `audit_logs.read` permission).
  */
 import { useState } from 'react';
 import { usePageClamp } from '@/shared/hooks';

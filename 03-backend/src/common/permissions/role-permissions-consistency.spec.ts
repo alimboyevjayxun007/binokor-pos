@@ -45,6 +45,84 @@ const SUPERADMIN_CONTROLLERS: Record<string, string[] | undefined> = {
   SuperadminUsersController: ['platform.users.manage'],
 };
 
+/**
+ * Which permission each handler requires, frozen on purpose: editing a decorator
+ * together with the route map changes who may call it, so it must also be
+ * changed here.
+ */
+const FROZEN_BINDINGS: Record<string, string> = {
+  'UsersController.findAll': 'users.manage',
+  'UsersController.findOne': 'users.manage',
+  'UsersController.create': 'users.manage',
+  'UsersController.update': 'users.manage',
+  'UsersController.remove': 'users.manage',
+  'CategoriesController.findAll': 'categories.read',
+  'CategoriesController.create': 'categories.manage',
+  'CategoriesController.update': 'categories.manage',
+  'CategoriesController.remove': 'categories.manage',
+  'UnitsController.findAll': 'units.read',
+  'WarehousesController.findAll': 'warehouses.read',
+  'WarehousesController.findOne': 'warehouses.read',
+  'WarehousesController.create': 'warehouses.manage',
+  'WarehousesController.update': 'warehouses.manage',
+  'WarehousesController.remove': 'warehouses.manage',
+  'SuppliersController.findAll': 'suppliers.read',
+  'SuppliersController.findOne': 'suppliers.read',
+  'SuppliersController.create': 'suppliers.manage',
+  'SuppliersController.update': 'suppliers.manage',
+  'SuppliersController.remove': 'suppliers.manage',
+  'SuppliersController.recordPayment': 'suppliers.payments.create',
+  'SuppliersController.statement': 'suppliers.statement.read',
+  'SuppliesController.findAll': 'supplies.manage',
+  'SuppliesController.findOne': 'supplies.manage',
+  'SuppliesController.create': 'supplies.manage',
+  'ProductsController.findLowStock': 'products.read',
+  'ProductsController.findByBarcode': 'products.read',
+  'ProductsController.findAll': 'products.read',
+  'ProductsController.findOne': 'products.read',
+  'ProductsController.create': 'products.create',
+  'ProductsController.update': 'products.update',
+  'ProductsController.remove': 'products.delete',
+  'StockController.summary': 'stock.read',
+  'StockController.findAll': 'stock.read',
+  'StockMovementsController.findAll': 'stock_movements.read',
+  'StockMovementsController.create': 'stock_movements.create',
+  'WarehouseTransfersController.findAll': 'warehouse_transfers.manage',
+  'WarehouseTransfersController.findOne': 'warehouse_transfers.manage',
+  'WarehouseTransfersController.create': 'warehouse_transfers.manage',
+  'WarehouseTransfersController.receive': 'warehouse_transfers.manage',
+  'WarehouseTransfersController.cancel': 'warehouse_transfers.manage',
+  'CustomersController.findAll': 'customers.read',
+  'CustomersController.findOne': 'customers.read',
+  'CustomersController.create': 'customers.create',
+  'CustomersController.update': 'customers.update',
+  'CustomersController.remove': 'customers.delete',
+  'CustomersController.anonymize': 'customers.anonymize',
+  'CustomersController.payDebt': 'customers.payments.create',
+  'OrdersController.deliveryCandidates': 'orders.delivery_candidates.read',
+  'OrdersController.findAll': 'orders.read',
+  'OrdersController.findOne': 'orders.read',
+  'OrdersController.create': 'orders.create',
+  'OrdersController.updateStatus': 'orders.update_status',
+  'OrdersController.addPayment': 'orders.payments.create',
+  'OrdersController.assignDelivery': 'orders.delivery.assign',
+  'OrdersController.completeDelivery': 'orders.delivery.complete',
+  'ReportsController.dashboard': 'reports.dashboard',
+  'ReportsController.sales': 'reports.sales',
+  'ReportsController.stock': 'reports.stock',
+  'ReportsController.topProducts': 'reports.top_products',
+  'AuditLogsController.findAll': 'audit_logs.read',
+  'CashShiftsController.findAll': 'cash_shifts.read',
+  'CashShiftsController.current': 'cash_shifts.current.read',
+  'CashShiftsController.open': 'cash_shifts.open',
+  'CashShiftsController.close': 'cash_shifts.close',
+  'CashShiftsController.forceClose': 'cash_shifts.force_close',
+  'FiscalController.offlineWarnings': 'fiscal.offline_warnings.read',
+  'FiscalController.getStatus': 'fiscal.status.read',
+  'FiscalController.retry': 'fiscal.retry',
+  'ShopConfigController.getReceiptConfig': 'shop_config.read',
+};
+
 const metadataScanner = new MetadataScanner();
 
 interface Handler {
@@ -150,6 +228,11 @@ describe('PRM — default matrix, role_permissions and route guards stay consist
       expect(ROUTE_PERMISSION_MAP).toHaveLength(70);
       expect(mappedIds.size).toBe(70);
       expect(guardedEntries).toHaveLength(68);
+    });
+
+    it('binds every handler to exactly the frozen permission', () => {
+      const actual = Object.fromEntries([...mappedIds].map(([id, entry]) => [id, entry.code]));
+      expect(actual).toEqual(FROZEN_BINDINGS);
     });
 
     it('has no dangling entry', () => {

@@ -199,6 +199,30 @@ describe('PRM — limits that survive a permission grant (e2e)', () => {
     });
   });
 
+  describe('customer search does not match masked contact fields', () => {
+    it('OMBORCHI finds customers by name only, ADMIN also by contact', async () => {
+      const admin = sessions[UserRole.ADMIN];
+      const contact = { phone: '+998935557788', email: `${SUFFIX}@search.test`, inn: '987654321' };
+      const created = await as(admin)
+        .post('/customers', { full_name: `Qidiruv ${SUFFIX}`, ...contact })
+        .expect(201);
+      const id: number = created.body.data.id;
+      const found = async (session: RoleSession, search: string): Promise<number[]> => {
+        const res = await as(session).get(`/customers?search=${encodeURIComponent(search)}`).expect(200);
+        return res.body.data.map((row: { id: number }) => row.id);
+      };
+      try {
+        for (const value of Object.values(contact)) {
+          expect(await found(admin, value)).toContain(id);
+          expect(await found(sessions[UserRole.OMBORCHI], value)).not.toContain(id);
+        }
+        expect(await found(sessions[UserRole.OMBORCHI], `Qidiruv ${SUFFIX}`)).toEqual([id]);
+      } finally {
+        await as(admin).delete(`/customers/${id}`).expect(204);
+      }
+    });
+  });
+
   describe('SUPERADMIN never enters a store context', () => {
     it.each([
       ['get', '/users'],
@@ -271,9 +295,10 @@ describe('PRM — limits that survive a permission grant (e2e)', () => {
       return { full_name: `PRM ${tag}`, email: `${tag}-${SUFFIX}@binokor.uz`, password: TEST_PASSWORD, role };
     }
 
-    it('manages ordinary staff but cannot touch or create ADMIN accounts', async () => {
-      const actor = sessions[UserRole.MENEJER];
+    it('manages warehouse and sales staff but no MENEJER or ADMIN account', async () => {
+      const actor = sessions[UserRole.SOTUVCHI];
       const adminId = sessions[UserRole.ADMIN].id;
+      const managerId = sessions[UserRole.MENEJER].id;
       await grant(actor, 'users.manage');
 
       const created = await as(actor).post('/users', newUserBody('staff', UserRole.SOTUVCHI)).expect(201);
@@ -287,7 +312,11 @@ describe('PRM — limits that survive a permission grant (e2e)', () => {
       await as(actor).patch(`/users/${adminId}`, { password: 'Egallash123!' }).expect(403);
       await as(actor).patch(`/users/${adminId}`, { is_active: false }).expect(403);
       await as(actor).delete(`/users/${adminId}`).expect(403);
-      const selfRole = await as(actor).patch(`/users/${actor.id}`, { role: UserRole.SOTUVCHI }).expect(403);
+      await as(actor).post('/users', newUserBody('chief', UserRole.MENEJER)).expect(403);
+      await as(actor).patch(`/users/${staffId}`, { role: UserRole.MENEJER }).expect(403);
+      await as(actor).patch(`/users/${managerId}`, { password: 'Egallash123!' }).expect(403);
+      await as(actor).delete(`/users/${managerId}`).expect(403);
+      const selfRole = await as(actor).patch(`/users/${actor.id}`, { role: UserRole.OMBORCHI }).expect(403);
       expect(selfRole.body.message).toContain("rolingizni");
 
       await as(actor).delete(`/users/${staffId}`).expect(200);

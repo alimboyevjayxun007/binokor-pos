@@ -70,9 +70,9 @@ export function useLowStockCount() {
 }
 
 /**
- * Topbar "Bildirishnomalar" paneli uchun — kritik qoldiqdagi bir nechta
- * mahsulot (haqiqiy `/products/low-stock` endpointidan, hech qanday qattiq
- * kodlangan ma'lumot yo'q). `enabled` — the endpoint needs `products.read`.
+ * A few critically low products for the top bar notification panel (from the real
+ * `/products/low-stock` endpoint, nothing hard-coded). `enabled` — the endpoint
+ * needs `products.read`.
  */
 export function useLowStockProducts(limit = 5, enabled = true) {
   return useQuery({

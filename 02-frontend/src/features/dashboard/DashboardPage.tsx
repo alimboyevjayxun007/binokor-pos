@@ -33,14 +33,14 @@ const CATEGORY_COLORS = [
 ];
 
 export default function DashboardPage() {
-  // SEC-05 — ruxsat har doim `useAuth()` dan RENDER VAQTIDA o'qiladi.
+  // SEC-05 — permissions are always read from `useAuth()` at render time.
   const user = useAuth((s) => s.user);
   const canCreateOrder = can(user, 'orders.create');
   const canViewOrders = can(user, 'orders.read');
-  // Moliyaviy KPI (aylanma/oylik sotuv, to'lanmagan qarz) — ADMIN/MENEJER
-  // uchun to'liq, SOTUVCHI uchun faqat sotuv hajmi (minimallashtirilgan),
-  // OMBORCHI uchun umuman yo'q. Field-level masking: stays role based, like
-  // the backend `canSeeFinancialKpi`.
+  // Financial KPIs (turnover, monthly sales, unpaid debt): everything for
+  // ADMIN/MENEJER, only sales volume for SOTUVCHI (minimised), nothing for
+  // OMBORCHI. Field-level masking: stays role based, like the backend
+  // `canSeeFinancialKpi`.
   const canSeeRevenueKpi = hasRole(user, 'ADMIN', 'MENEJER', 'SOTUVCHI');
   const canSeeDebtKpi = isManager(user);
 

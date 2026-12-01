@@ -38,9 +38,9 @@ function buildCustomerSchema(requireInn: boolean) {
       }),
       inn: z.string(),
       address: z.string(),
-      // RET-02 — mijoz narx toifasi.
+      // RET-02 — customer price tier.
       price_type: z.enum(PRICE_TYPES),
-      // RET-03 — kredit limiti (0 = limitsiz) va nasiya to'lov muddati (kun).
+      // RET-03 — credit limit (0 = unlimited) and payment term in days.
       debt_limit: z.number().min(0, "Qarz limiti manfiy bo'lishi mumkin emas"),
       default_payment_days: z.number().int().positive("To'lov muddati noldan katta bo'lishi kerak"),
     })
@@ -96,8 +96,8 @@ const CUSTOMER_CSV: CsvColumn<Customer>[] = [
 export default function CustomersPage() {
   const queryClient = useQueryClient();
 
-  // SEC-05 — ruxsat har doim `useAuth()` dan RENDER VAQTIDA o'qiladi: tugma
-  // faqat mos endpointga ruxsati bor foydalanuvchiga ko'rsatiladi.
+  // SEC-05 — permissions are always read from `useAuth()` at render time, so a
+  // button appears only for a user allowed to call its endpoint.
   const user = useAuth((s) => s.user);
   const canAcceptPayment = can(user, 'customers.payments.create');
   const canCreateCustomer = can(user, 'customers.create');
@@ -432,8 +432,8 @@ export default function CustomersPage() {
                         <td>{formatDate(customer.last_order_at)}</td>
                         <td>
                           <RowActions>
-                            {/* RET-04/SEC-05 — umumiy qarzni FIFO yopish: faqat qarzi bor
-                                mijozda VA `customers.payments.create` ruxsati bilan. */}
+                            {/* RET-04/SEC-05 — settle the total debt FIFO: only for a customer
+                                in debt AND with `customers.payments.create`. */}
                             {customer.debt > 0 && canAcceptPayment ? (
                               <button type="button" className="icon-btn" aria-label="To'lov qabul qilish" onClick={() => openPayModal(customer)}>
                                 <HandCoins size={16} />

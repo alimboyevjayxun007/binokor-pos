@@ -86,7 +86,7 @@ export class CustomersService {
   async findAll(query: CustomerQueryDto, currentUser: AuthUser): Promise<{ data: CustomerWithStats[]; meta: ListMeta }> {
     const role = currentUser.role;
     const countQb = this.customers.createQueryBuilder('c').where('c.store_id = :storeId', { storeId: currentUser.storeId });
-    this.applyFilters(countQb, query);
+    this.applyFilters(countQb, query, role);
     const total = await countQb.getCount();
 
     const qb = this.customers
@@ -97,7 +97,7 @@ export class CustomersService {
       .addSelect('COALESCE(SUM(o.total_amount), 0)', 'total_purchase')
       .addSelect('MAX(o.created_at)', 'last_order_at')
       .groupBy('c.id');
-    this.applyFilters(qb, query);
+    this.applyFilters(qb, query, role);
 
     const sortColumn = SORTABLE_COLUMNS[query.sortBy ?? ''] ?? 'c.created_at';
     const sortOrder = query.sortOrder ?? 'DESC';
@@ -306,12 +306,15 @@ export class CustomersService {
   }
 
   /** Qidiruv va filtrlarni so'rov quruvchisiga qo'llaydi (sanab/guruhlashdan oldin ham ishlatiladi). */
-  private applyFilters(qb: SelectQueryBuilder<Customer>, query: CustomerQueryDto): void {
+  private applyFilters(qb: SelectQueryBuilder<Customer>, query: CustomerQueryDto, role: UserRole): void {
     if (query.search) {
-      qb.andWhere(
-        '(c.full_name ILIKE :search OR c.phone ILIKE :search OR c.inn ILIKE :search OR c.email ILIKE :search)',
-        { search: `%${query.search}%` },
-      );
+      // Matching a masked field would reveal it one character at a time.
+      const columns = canSeeCustomerContact(role)
+        ? ['c.full_name', 'c.phone', 'c.inn', 'c.email']
+        : ['c.full_name'];
+      qb.andWhere(`(${columns.map((column) => `${column} ILIKE :search`).join(' OR ')})`, {
+        search: `%${query.search}%`,
+      });
     }
     if (query.type) qb.andWhere('c.type = :type', { type: query.type });
     if (query.onlyDebtors) qb.andWhere('c.debt > 0');

@@ -39,6 +39,7 @@ const { fake, getListMock, getItemMock, postItemMock, patchItemMock } = vi.hoist
     product: product as Record<string, unknown>,
     customer: customer as Record<string, unknown>,
     openShift: true,
+    shiftOwner: 1,
     initial: { product, customer },
   };
 
@@ -67,6 +68,8 @@ const { fake, getListMock, getItemMock, postItemMock, patchItemMock } = vi.hoist
       case '/users': return [
         { id: 1, full_name: 'Boshliq Admin', email: 'a@b.uz', role: 'ADMIN', phone: null, is_active: false, created_at: '', updated_at: '' },
         { id: 2, full_name: 'Oddiy Sotuvchi', email: 's@b.uz', role: 'SOTUVCHI', phone: null, is_active: true, created_at: '', updated_at: '' },
+        { id: 3, full_name: 'Boshqa Menejer', email: 'm@b.uz', role: 'MENEJER', phone: null, is_active: false, created_at: '', updated_at: '' },
+        { id: 4, full_name: 'Platforma Egasi', email: 'p@b.uz', role: 'SUPERADMIN', phone: null, is_active: false, created_at: '', updated_at: '' },
       ];
       default: throw new Error(`unexpected getList: ${url}`);
     }
@@ -97,7 +100,7 @@ const { fake, getListMock, getItemMock, postItemMock, patchItemMock } = vi.hoist
       };
       case '/cash-shifts/current':
         if (!state.openShift) throw Object.assign(new Error('not found'), { response: { status: 404 } });
-        return { id: 9, warehouse_id: 1, status: 'OCHIQ', opened_at: '2026-01-01T10:00:00.000Z', starting_cash: 0, expected_cash: 0 };
+        return { id: 9, warehouse_id: 1, opened_by: state.shiftOwner, status: 'OCHIQ', opened_at: '2026-01-01T10:00:00.000Z', starting_cash: 0, expected_cash: 0 };
       default: throw new Error(`unexpected getItem: ${url}`);
     }
   }
@@ -275,6 +278,7 @@ beforeEach(() => {
   fake.product = fake.initial.product;
   fake.customer = fake.initial.customer;
   fake.openShift = true;
+  fake.shiftOwner = 1;
 });
 
 afterEach(() => {
@@ -295,6 +299,25 @@ describe.each(PLACES)('$name ($code)', ({ page, code, without, also = [], openSh
     pages[page]();
     await settled();
     expect(find()).not.toBeInTheDocument();
+  });
+});
+
+describe("closing somebody else's cash shift", () => {
+  const closeButton = () => button('Smenani yopish (Z-hisobot)');
+
+  it.each<UserRole>(['SOTUVCHI', 'OMBORCHI'])('%s is not offered the close button', async (role) => {
+    fake.shiftOwner = 2;
+    signIn(role, { grant: ['cash_shifts.current.read', 'cash_shifts.close'] });
+    pages.cash();
+    await screen.findByText('Kutilgan naqd (X-hisobot)');
+    expect(closeButton()).not.toBeInTheDocument();
+  });
+
+  it.each<UserRole>(['ADMIN', 'MENEJER'])('%s may close it', async (role) => {
+    fake.shiftOwner = 2;
+    signIn(role);
+    pages.cash();
+    await waitFor(() => expect(closeButton()).toBeInTheDocument());
   });
 });
 
@@ -509,12 +532,14 @@ describe('field-level blocks stay role based', () => {
 describe('UsersPage — only an ADMIN actor manages ADMIN accounts', () => {
   const rowOf = async (name: string) => within((await screen.findByText(name)).closest('tr')!);
 
-  it('non-ADMIN with users.manage gets no actions on ADMIN rows and no ADMIN role option', async () => {
+  it('non-ADMIN with users.manage gets actions on warehouse and sales rows only', async () => {
     signIn('MENEJER', { grant: ['users.manage'] });
     pages.users();
-    const adminRow = await rowOf('Boshliq Admin');
-    for (const name of ['Tahrirlash', "O'chirish", 'Faollashtirish']) {
-      expect(adminRow.queryByRole('button', { name })).not.toBeInTheDocument();
+    for (const protectedName of ['Boshliq Admin', 'Boshqa Menejer', 'Platforma Egasi']) {
+      const row = await rowOf(protectedName);
+      for (const name of ['Tahrirlash', "O'chirish", 'Faollashtirish']) {
+        expect(row.queryByRole('button', { name }), `${protectedName}: ${name}`).not.toBeInTheDocument();
+      }
     }
     const otherRow = await rowOf('Oddiy Sotuvchi');
     expect(otherRow.getByRole('button', { name: "O'chirish" })).toBeInTheDocument();
@@ -522,8 +547,10 @@ describe('UsersPage — only an ADMIN actor manages ADMIN accounts', () => {
     const user = userEvent.setup();
     await user.click(otherRow.getByRole('button', { name: 'Tahrirlash' }));
     const dialog = within(screen.getByRole('dialog'));
-    expect(dialog.getByRole('option', { name: 'Menejer' })).toBeInTheDocument();
-    expect(dialog.queryByRole('option', { name: 'Administrator' })).not.toBeInTheDocument();
+    const options = within(dialog.getByRole('option', { name: 'Sotuvchi' }).closest('select')!)
+      .getAllByRole('option')
+      .map((option) => option.textContent);
+    expect(options).toEqual(['Omborchi', 'Sotuvchi']);
   });
 
   it('non-ADMIN cannot change their own role', async () => {
@@ -533,7 +560,7 @@ describe('UsersPage — only an ADMIN actor manages ADMIN accounts', () => {
     const user = userEvent.setup();
     await user.click((await rowOf('Oddiy Sotuvchi')).getByRole('button', { name: 'Tahrirlash' }));
     const dialog = within(screen.getByRole('dialog'));
-    expect(dialog.getByRole('option', { name: 'Menejer' }).closest('select')).toBeDisabled();
+    expect(dialog.getByRole('option', { name: 'Sotuvchi' }).closest('select')).toBeDisabled();
 
     await user.click(dialog.getByRole('button', { name: 'Saqlash' }));
     await waitFor(() => expect(patchItemMock).toHaveBeenCalledTimes(1));

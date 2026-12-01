@@ -109,10 +109,10 @@ export class CashShiftsService {
   }
 
   /**
-   * `PATCH /cash-shifts/:id/close` — Z-hisobot. `ADMIN`/`MENEJER` har qanday
-   * smenani, qolganlar faqat O'ZI ochgan smenani yopishi
-   * mumkin (haqiqiy hisob-kitob bilan, `actual_cash` talab qilinadi).
-   * Yopilgan smena NATIJASI O'ZGARTIRILMAS (qayta yopishga urinish 409).
+   * `PATCH /cash-shifts/:id/close` — Z report. `ADMIN`/`MENEJER` may close any
+   * shift, everyone else only the one they opened (with a real count,
+   * `actual_cash` is required). The result of a closed shift is IMMUTABLE
+   * (closing again is a 409).
    *
    * NACHALNIK TUZATISHI (ko'rik) — ILGARI `shift` oddiy `findOne` bilan
    * o'qilib, tekshiruvdan keyin qulfsiz saqlanardi: ikki parallel

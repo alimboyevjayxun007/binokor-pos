@@ -159,8 +159,9 @@ kiradi. Cheklovlar:
 - `platform.*`, `units.read`, `shop_config.read` foydalanuvchi darajasida o'zgartirilmaydi.
 - Boshqa xodimga tayinlangan yetkazishni va boshqa xodim ochgan kassa smenasini
   faqat ADMIN/MENEJER yakunlaydi/yopadi.
-- `users.manage` berilgan, lekin ADMIN bo'lmagan xodim ADMIN hisobini yarata,
-  o'zgartira yoki o'chira olmaydi va o'z rolini o'zgartira olmaydi.
+- `users.manage` berilgan, lekin ADMIN bo'lmagan xodim faqat omborchi va sotuvchi
+  hisoblarini yaratadi, o'zgartiradi va o'chiradi; o'z rolini o'zgartira olmaydi.
+- Kontaktni ko'ra olmaydigan rol mijozni faqat ism bo'yicha qidiradi.
 - Narx, mijoz kontakti va moliyaviy ko'rsatkichlarni niqoblash rolga bog'liq.
 
 ---

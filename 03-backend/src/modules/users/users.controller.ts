@@ -7,8 +7,9 @@ import { QueryUserDto } from './dto/query-user.dto.js';
 import { CurrentUser, RequirePermission, type AuthUser } from '../../common/index.js';
 
 /**
- * Brief 6-bo'lim — `users.manage` belongs to ADMIN by default. A non-ADMIN who is
- * granted it cannot create or manage ADMIN accounts (`UsersService`).
+ * Brief section 6 — `users.manage` belongs to ADMIN by default. A non-ADMIN who is
+ * granted it can create and manage warehouse and sales accounts only
+ * (`UsersService`).
  */
 @ApiTags('Foydalanuvchilar')
 @ApiBearerAuth()

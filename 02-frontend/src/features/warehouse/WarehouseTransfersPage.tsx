@@ -26,7 +26,7 @@ const LIMIT = 10;
 export default function WarehouseTransfersPage() {
   const queryClient = useQueryClient();
   const user = useAuth((s) => s.user);
-  // RET-06 — bitta kod butun modulni boshqaradi (backend bilan bir xil).
+  // RET-06 — one code controls the whole module (same as the backend).
   const canManage = can(user, 'warehouse_transfers.manage');
 
   const [page, setPage] = useState(1);

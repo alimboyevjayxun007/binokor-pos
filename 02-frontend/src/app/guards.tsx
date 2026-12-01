@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '@/features/auth/auth.store';
-import { hasAccess, type AccessRule } from '@/features/auth/access';
+import { hasAccess, homePath, type AccessRule } from '@/features/auth/access';
 import type { UserRole } from '@/shared/types/domain';
 import { LoadingBlock, EmptyState } from '@/shared/ui';
 import { ShieldAlert } from 'lucide-react';
@@ -38,6 +38,13 @@ function NoAccess() {
 export function RequirePermission({ rule, children }: { rule: AccessRule; children: ReactNode }) {
   const user = useAuth((s) => s.user);
   return hasAccess(user, rule) ? <>{children}</> : <NoAccess />;
+}
+
+/** `/` is where login lands: send users without the dashboard to their first section. */
+export function HomeRoute({ children }: { children: ReactNode }) {
+  const user = useAuth((s) => s.user);
+  const home = homePath(user);
+  return home === '/' ? <>{children}</> : <Navigate to={home} replace />;
 }
 
 /** Faqat berilgan rollarga ruxsat beradi. */

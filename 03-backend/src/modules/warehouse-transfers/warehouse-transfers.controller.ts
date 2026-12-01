@@ -9,8 +9,8 @@ import { ReceiveTransferDto } from './dto/receive-transfer.dto.js';
 import { QueryTransferDto } from './dto/query-transfer.dto.js';
 
 /**
- * RET-06 — filiallararo tovar ko'chirish. Omborchi jarayoni (brief
- * LOYIHA-BRIEF.md 3-bo'lim: OMBORCHI = "ombor kirim/chiqim") — by default
+ * RET-06 — stock transfers between branches. A warehouse process
+ * (LOYIHA-BRIEF.md section 3: OMBORCHI handles stock in and out) — by default
  * SOTUVCHI does not hold `warehouse_transfers.manage`.
  */
 @ApiTags("Filiallararo ko'chirish")

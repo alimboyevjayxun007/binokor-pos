@@ -142,6 +142,33 @@ describe('session start loads /auth/me', () => {
   });
 });
 
+describe('window focus refreshes permissions', () => {
+  const focus = () => window.dispatchEvent(new Event('focus'));
+
+  it('picks up a new grant without any 403', async () => {
+    signIn([]);
+    focus();
+    await settle();
+    expect(can(useAuth.getState().user, 'orders.read')).toBe(true);
+  });
+
+  it('repeated focus events share the throttle', async () => {
+    signIn([]);
+    focus();
+    focus();
+    await settle();
+    focus();
+    await settle();
+    expect(meCalls()).toBe(1);
+  });
+
+  it('does nothing when nobody is signed in', async () => {
+    focus();
+    await settle();
+    expect(meCalls()).toBe(0);
+  });
+});
+
 describe('403 refreshes permissions', () => {
   beforeEach(() => {
     routes['get /orders'] = forbidden;

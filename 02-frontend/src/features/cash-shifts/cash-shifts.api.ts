@@ -25,13 +25,12 @@ export function useCurrentCashShift(warehouseId: number | '') {
 }
 
 /**
- * `GET /cash-shifts` — tarix (ADMIN/MENEJER).
+ * `GET /cash-shifts` — history.
  *
- * UX-2-FIX (🔵 5-band) — backend `@Roles(ADMIN, MENEJER)` bilan
- * himoyalangan (OMBORCHI/SOTUVCHI uchun 403). Ilgari `enabled` yo'q edi —
- * `CashShiftPage.tsx` sahifasini SOTUVCHI ochganda ham bu so'rov yuborilib,
- * har safar "jim" 403 (foydasiz so'rov, konsol shovqini) qaytardi.
- * `CashShiftPage.tsx` endi `canSeeHistory` (`cash_shifts.read`) bilan o'chiradi.
+ * UX-2-FIX (🔵 item 5) — the endpoint needs `cash_shifts.read`. There used to be
+ * no `enabled` flag, so opening `CashShiftPage.tsx` without that right sent the
+ * request anyway and got a silent 403 every time (a useless request and console
+ * noise). `CashShiftPage.tsx` now disables it with `canSeeHistory`.
  */
 export function useCashShifts(params?: ListParams, enabled = true) {
   return useQuery({

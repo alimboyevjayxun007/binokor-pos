@@ -954,11 +954,10 @@ export class OrdersService {
   }
 
   /**
-   * `PATCH /orders/:id/delivery/complete` — D3: yetkazuvchining o'zi
-   * "yetkazildi" deb belgilaydi. `ADMIN`/`MENEJER`dan boshqa har kim FAQAT
-   * o'ziga tayinlangan buyurtmani yakunlay oladi (aks holda 403) — ular istisno
-   * sifatida har qanday buyurtmani yakunlay oladi (masalan yetkazuvchi
-   * o'zi belgilay olmagan holatda tuzatish uchun).
+   * `PATCH /orders/:id/delivery/complete` — D3: the assignee marks the delivery
+   * as done. Everyone except `ADMIN`/`MENEJER` may complete only the order
+   * assigned to them (otherwise 403); those two may complete any order, for
+   * example to correct one the assignee could not mark.
    */
   async completeDelivery(id: number, currentUser: AuthUser): Promise<OrderDetail> {
     return this.dataSource.transaction(async (manager) => {

@@ -98,8 +98,8 @@ function withCurrent<T extends { id: number; name: string }>(
 
 export default function ProductsPage() {
   const navigate = useNavigate();
-  // SEC-05 — ruxsat har doim `useAuth()` dan RENDER VAQTIDA o'qiladi
-  // (keshlangan qiymat emas), shu sababli bu komponent darajasida.
+  // SEC-05 — permissions are always read from `useAuth()` at render time (never
+  // a cached value), hence at component level.
   const user = useAuth((s) => s.user);
   const canCreate = can(user, 'products.create');
   const canUpdate = can(user, 'products.update');
@@ -432,7 +432,7 @@ export default function ProductsPage() {
                           <button type="button" className="icon-btn" aria-label="Ko'rish" onClick={() => navigate(`/products/${p.id}`)}>
                             <Eye size={16} />
                           </button>
-                          {/* SEC-05 — "Tahrirlash"/"O'chirish" */}
+                          {/* SEC-05 — edit / delete */}
                           {canUpdate ? (
                             <button type="button" className="icon-btn" aria-label="Tahrirlash" onClick={() => openEdit(p)}>
                               <Pencil size={16} />

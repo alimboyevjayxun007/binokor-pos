@@ -17,6 +17,9 @@ import { qk } from '@/shared/lib/queryKeys';
 import { USER_ROLES, USER_ROLE_LABEL, type User, type UserRole } from '@/shared/types/domain';
 import { isAdmin, useAuth } from '@/features/auth/auth.store';
 
+/** Mirrors the backend: the roles a non-ADMIN holder of `users.manage` may manage. */
+const STAFF_ROLES: readonly UserRole[] = ['OMBORCHI', 'SOTUVCHI'];
+
 const PHONE_REGEX = /^\+998\d{9}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -73,11 +76,11 @@ const EMPTY_FORM: UserFormValues = {
 
 export default function UsersPage() {
   const queryClient = useQueryClient();
-  // Role checks kept on purpose: even with `users.manage`, the backend lets only
-  // an ADMIN create or modify ADMIN accounts, or change their own role.
+  // Role checks kept on purpose: even with `users.manage`, a non-ADMIN may manage
+  // only warehouse and sales accounts, and may not change their own role.
   const actor = useAuth((s) => s.user);
   const actorIsAdmin = isAdmin(actor);
-  const assignableRoles = USER_ROLES.filter((role) => actorIsAdmin || role !== 'ADMIN');
+  const assignableRoles = USER_ROLES.filter((role) => actorIsAdmin || STAFF_ROLES.includes(role));
 
   const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState('');
@@ -372,7 +375,7 @@ export default function UsersPage() {
                         </td>
                         <td>{formatDate(user.created_at)}</td>
                         <td>
-                          {actorIsAdmin || user.role !== 'ADMIN' ? (
+                          {actorIsAdmin || STAFF_ROLES.includes(user.role) ? (
                             <RowActions>
                               {!user.is_active ? (
                                 <button

@@ -50,7 +50,7 @@ const ORDER_CSV: CsvColumn<Order>[] = [
 ];
 
 export default function OrdersPage() {
-  // SEC-05 — ruxsat har doim `useAuth()` dan RENDER VAQTIDA o'qiladi.
+  // SEC-05 — permissions are always read from `useAuth()` at render time.
   const user = useAuth((s) => s.user);
   const canCreateOrder = can(user, 'orders.create');
   // UX-FIX (2026-11-14) — moliyaviy KPI kartalari ("Jami sotuv"/"To'langan"/

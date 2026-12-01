@@ -38,6 +38,29 @@ export const ACCESS = {
   auditLogs: { allOf: ['audit_logs.read'], excludeSuperadmin: true },
 } satisfies Record<string, AccessRule>;
 
+/** Landing candidates, in sidebar order. */
+const SECTIONS: [string, AccessRule][] = [
+  ['/', ACCESS.dashboard],
+  ['/orders', ACCESS.orders],
+  ['/cash-shifts', ACCESS.cashShifts],
+  ['/customers', ACCESS.customers],
+  ['/products', ACCESS.products],
+  ['/warehouse', ACCESS.stock],
+  ['/warehouse/movements', ACCESS.movements],
+  ['/warehouse/transfers', ACCESS.transfers],
+  ['/reports', ACCESS.reports],
+  ['/categories', ACCESS.categories],
+  ['/suppliers', ACCESS.suppliers],
+  ['/users', ACCESS.users],
+  ['/audit-logs', ACCESS.auditLogs],
+];
+
+/** The first page the user can open; the profile is open to everyone. */
+export function homePath(user: User | null): string {
+  if (user?.role === 'SUPERADMIN') return '/superadmin';
+  return SECTIONS.find(([, rule]) => hasAccess(user, rule))?.[0] ?? '/profile';
+}
+
 export function hasAccess(user: User | null, rule: AccessRule): boolean {
   if (!user) return false;
   if (rule.excludeSuperadmin && user.role === 'SUPERADMIN') return false;

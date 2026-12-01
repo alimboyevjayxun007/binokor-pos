@@ -30,7 +30,7 @@ const TABS: { value: MovementTab; label: string }[] = [
 const THIRTY_DAYS_AGO = toInputDate(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000));
 
 export default function MovementsPage() {
-  // SEC-05 — ruxsat har doim `useAuth()` dan RENDER VAQTIDA o'qiladi.
+  // SEC-05 — permissions are always read from `useAuth()` at render time.
   const user = useAuth((s) => s.user);
   const canCreateMovement = can(user, 'stock_movements.create');
 
@@ -270,7 +270,7 @@ export default function MovementsPage() {
           </Card>
         </div>
 
-        {/* O'NG PANEL — SEC-05: "Yangi harakat" formasi `stock_movements.create` bilan */}
+        {/* Right panel — SEC-05: the new movement form needs `stock_movements.create` */}
         {canCreateMovement ? <NewMovementForm type={formType} onTypeChange={setFormType} /> : null}
       </div>
     </>
