@@ -1,5 +1,6 @@
+import { AsyncResource } from 'node:async_hooks';
 import { Pool, type PoolClient } from 'pg';
-import { getTenantContext } from './tenant-context.js';
+import { getTenantContext, type TenantContext } from './tenant-context.js';
 
 /**
  * MT-06 (ACCEPTANCE-2.md) — RLS'ni AMALDA ishlatish mexanizmi.
@@ -46,8 +47,12 @@ export function ensurePgRlsPatchApplied(): void {
   // HAM qo'llab-quvvatlaymiz.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   (Pool.prototype as any).connect = function patchedConnect(this: Pool, callback?: unknown): unknown {
+    // Read the context now, while still in the caller's async scope. When the
+    // pool is saturated the checkout is queued and its callback later runs inside
+    // another request's `release()`; reading it there handed the queued request
+    // that request's store, or even its RLS bypass.
+    const ctx: TenantContext | undefined = getTenantContext();
     const applyContext = async (client: PoolClient): Promise<void> => {
-      const ctx = getTenantContext();
       try {
         if (ctx?.bypass) {
           await client.query("SELECT set_config('app.bypass_rls', 'on', false), set_config('app.current_store_id', '', false)");
@@ -76,7 +81,10 @@ export function ensurePgRlsPatchApplied(): void {
     };
 
     if (typeof callback === 'function') {
-      const cb = callback as (err: Error | undefined, client: PoolClient | undefined, release: (err?: Error) => void) => void;
+      // `bind` keeps the caller's async context inside the callback as well.
+      const cb = AsyncResource.bind(
+        callback as (err: Error | undefined, client: PoolClient | undefined, release: (err?: Error) => void) => void,
+      );
       originalConnect.call(this, (err: Error | undefined, client: PoolClient | undefined, release: (err?: Error) => void) => {
         if (err || !client) return cb(err, client, release);
         applyContext(client)
