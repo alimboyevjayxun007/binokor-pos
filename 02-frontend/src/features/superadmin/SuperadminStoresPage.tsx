@@ -31,6 +31,7 @@ import {
 import { apiErrorMessage } from '@/shared/lib/api';
 import { formatDate } from '@/shared/lib/format';
 import type { SuperadminStore } from '@/shared/types/domain';
+import { usePageClamp } from '@/shared/hooks';
 import { useCreateStore, useSetStoreActive, useSuperadminStores, type CreateStorePayload } from './superadmin.api';
 
 const STATUS_FILTERS = [
@@ -71,6 +72,7 @@ export default function SuperadminStoresPage() {
   const { data, isLoading, isError, refetch } = useSuperadminStores(listParams);
   const rows = data?.data ?? [];
   const meta = data?.meta;
+  usePageClamp(page, meta, setPage);
 
   const createMutation = useCreateStore();
   const setActiveMutation = useSetStoreActive();

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { usePageClamp } from '@/shared/hooks';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Building2, Eye, Pencil, Plus, Search, Trash2 } from 'lucide-react';
@@ -154,6 +155,8 @@ export default function SuppliersPage() {
   const rows = data?.data ?? [];
   const meta = data?.meta;
   const saving = createMutation.isPending || updateMutation.isPending;
+
+  usePageClamp(page, meta, setPage);
 
   return (
     <>

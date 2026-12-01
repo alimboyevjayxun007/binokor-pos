@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useDebouncedValue } from '@/shared/hooks';
+import { useCallback, useMemo, useState } from 'react';
+import { useDebouncedValue, usePageClamp } from '@/shared/hooks';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { useForm } from 'react-hook-form';
@@ -279,22 +279,7 @@ export default function ProductsPage() {
   const meta = data?.meta;
   const errors = form.formState.errors;
 
-  /**
-   * Sahifa raqami ro'yxatdan TASHQARIDA qolib ketmasligi uchun himoya.
-   *
-   * Oxirgi sahifadagi mahsulot(lar) o'chirilsa (yoki boshqa xodim ayni paytda
-   * tovar o'chirsa) `meta.totalPages` kamayadi, `page` esa eskisicha qoladi.
-   * Natijada server bo'sh `data: []` qaytarardi: jadval "Mahsulot topilmadi"
-   * ko'rinishiga tushib qolardi (vaholanki mahsulotlar bor) va sahifalash
-   * "40 tadan 41-40 ko'rsatilmoqda" degan mantiqsiz matnni chiqarardi.
-   *
-   * Filtr o'zgarishidan FARQLI o'laroq bu yerda effekt o'rinli: o'zgarish
-   * foydalanuvchi harakatidan emas, serverdan kelgan yangi `meta` dan kelib
-   * chiqadi — ya'ni tashqi tizimdan.
-   */
-  useEffect(() => {
-    if (meta && page > meta.totalPages) setPage(meta.totalPages);
-  }, [meta, page, setPage]);
+  usePageClamp(page, meta, setPage);
 
   return (
     <>

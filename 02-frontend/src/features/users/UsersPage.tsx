@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { usePageClamp } from '@/shared/hooks';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Clock, Pencil, Plus, Search, Trash2 } from 'lucide-react';
@@ -123,6 +124,8 @@ export default function UsersPage() {
 
   const rows = data?.data ?? [];
   const meta = data?.meta;
+
+  usePageClamp(page, meta, setPage);
 
   const schema = useMemo(() => buildUserSchema(!editing), [editing]);
   const form = useForm<UserFormValues>({ resolver: zodResolver(schema), defaultValues: EMPTY_FORM });

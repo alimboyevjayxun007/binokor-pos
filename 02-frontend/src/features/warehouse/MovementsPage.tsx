@@ -12,7 +12,7 @@ import { getList, apiErrorMessage } from '@/shared/lib/api';
 import { formatDate, formatNumber, formatTime, toInputDate } from '@/shared/lib/format';
 import { qk } from '@/shared/lib/queryKeys';
 import type { MovementType, StockMovement, Warehouse } from '@/shared/types/domain';
-import { useDebouncedValue } from '@/shared/hooks';
+import { useDebouncedValue, usePageClamp } from '@/shared/hooks';
 import { canManageStock, useAuth } from '@/features/auth/auth.store';
 import { NewMovementForm } from './NewMovementForm';
 
@@ -82,7 +82,10 @@ export default function MovementsPage() {
   const recordCount30 = statsQuery.data?.meta.total ?? 0;
 
   const rows = journalQuery.data?.data ?? [];
+  const meta = journalQuery.data?.meta;
   const colCount = 7;
+
+  usePageClamp(page, meta, setPage);
 
   function handleTabChange(value: MovementTab) {
     setTab(value);
@@ -250,11 +253,11 @@ export default function MovementsPage() {
                     )}
                   </Table>
 
-                  {journalQuery.data ? (
+                  {meta ? (
                     <Pagination
                       page={page}
-                      totalPages={journalQuery.data.meta.totalPages}
-                      total={journalQuery.data.meta.total}
+                      totalPages={meta.totalPages}
+                      total={meta.total}
                       limit={LIMIT}
                       onChange={setPage}
                       itemLabel="harakat"

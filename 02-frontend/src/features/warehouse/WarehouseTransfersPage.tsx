@@ -3,6 +3,7 @@
  * umumiy joylashuv (jurnal + yangi hujjat paneli).
  */
 import { useState } from 'react';
+import { usePageClamp } from '@/shared/hooks';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import {
@@ -62,6 +63,8 @@ export default function WarehouseTransfersPage() {
   const rows = transfersQuery.data?.data ?? [];
   const meta = transfersQuery.data?.meta;
   const colCount = canManage ? 7 : 6;
+
+  usePageClamp(page, meta, setPage);
 
   function warehouseName(id: number) {
     return warehousesQuery.data?.data.find((w) => w.id === id)?.name ?? `#${id}`;

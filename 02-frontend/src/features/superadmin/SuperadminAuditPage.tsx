@@ -23,6 +23,7 @@ import {
 } from '@/shared/ui';
 import { formatDateTime, formatMoney } from '@/shared/lib/format';
 import type { AuditLog } from '@/shared/types/domain';
+import { usePageClamp } from '@/shared/hooks';
 import { useSuperadminAudit, useSuperadminStores } from './superadmin.api';
 
 const MONEY_FIELD_PATTERN = /price|amount|debt|discount|total|paid|sum|balance/i;
@@ -99,6 +100,7 @@ export default function SuperadminAuditPage() {
 
   const rows = data?.data ?? [];
   const meta = data?.meta;
+  usePageClamp(page, meta, setPage);
   const storeOptions = storesQuery.data?.data ?? [];
 
   return (

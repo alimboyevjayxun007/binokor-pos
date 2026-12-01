@@ -13,7 +13,7 @@ import { formatDate, formatMoney, formatMoneyShort } from '@/shared/lib/format';
 import { csvFileName, downloadCsv, type CsvColumn } from '@/shared/lib/csv';
 import { qk } from '@/shared/lib/queryKeys';
 import type { StockLevel } from '@/shared/types/domain';
-import { useDebouncedValue, useNow } from '@/shared/hooks';
+import { useDebouncedValue, useNow, usePageClamp } from '@/shared/hooks';
 import type { StockRow, StockSummary } from './warehouse.types';
 
 const LIMIT = 12;
@@ -67,10 +67,13 @@ export default function StockPage() {
 
   const summary = summaryQuery.data;
   const rows = stockQuery.data?.data ?? [];
+  const meta = stockQuery.data?.meta;
   const warehouseColumns = warehouseId
     ? (summary?.warehouses.filter((w) => w.warehouse_id === warehouseId) ?? [])
     : (summary?.warehouses ?? []);
   const colCount = warehouseColumns.length + 5;
+
+  usePageClamp(page, meta, setPage);
 
   function selectWarehouse(id: number | null) {
     setWarehouseId(id);
@@ -268,11 +271,11 @@ export default function StockPage() {
                 )}
               </Table>
 
-              {stockQuery.data ? (
+              {meta ? (
                 <Pagination
                   page={page}
-                  totalPages={stockQuery.data.meta.totalPages}
-                  total={stockQuery.data.meta.total}
+                  totalPages={meta.totalPages}
+                  total={meta.total}
                   limit={LIMIT}
                   onChange={setPage}
                   itemLabel="mahsulot"

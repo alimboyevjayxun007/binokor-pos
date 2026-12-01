@@ -10,7 +10,7 @@
  * ilgari rolga qaramasdan har doim ko'rsatilardi — shu nuqson ham shu
  * ko'rikda tuzatildi (`CustomersPage.tsx`ga `canSell` tekshiruvi qo'shildi).
  */
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -50,12 +50,18 @@ function response(rows: Customer[]): ListResponse<Customer> {
   return { data: rows, meta: { page: 1, limit: 10, total: rows.length, totalPages: 1 } };
 }
 
-const { getListMock, postItemMock, defaultGetListImpl } = vi.hoisted(() => {
-  const defaultGetListImpl = async () => response(ALL_CUSTOMERS);
+/** The part of the `getList(url, params)` argument this file needs. */
+type MockListParams = { page?: number; limit?: number };
+
+const { getListMock, postItemMock, deleteItemMock, defaultGetListImpl } = vi.hoisted(() => {
+  const defaultGetListImpl = async (
+    _url: string, _params?: MockListParams,
+  ): Promise<ListResponse<Customer>> => response(ALL_CUSTOMERS);
   return {
     defaultGetListImpl,
     getListMock: vi.fn(defaultGetListImpl),
     postItemMock: vi.fn(async () => ({ ...DEBTOR, debt: 0 })),
+    deleteItemMock: vi.fn(async (_url: string): Promise<unknown> => undefined),
   };
 });
 
@@ -66,7 +72,7 @@ vi.mock('@/shared/lib/api', async () => {
     getList: getListMock,
     postItem: postItemMock,
     patchItem: vi.fn(),
-    deleteItem: vi.fn(),
+    deleteItem: deleteItemMock,
   };
 });
 
@@ -97,6 +103,8 @@ beforeEach(() => {
   getListMock.mockImplementation(defaultGetListImpl);
   postItemMock.mockReset();
   postItemMock.mockImplementation(async () => ({ ...DEBTOR, debt: 0 }));
+  deleteItemMock.mockReset();
+  deleteItemMock.mockImplementation(async () => undefined);
 });
 
 describe("CustomersPage — RET-04 to'lov qabul qilish tugmasi (rol matritsasi)", () => {
@@ -219,5 +227,57 @@ describe("CustomersPage — RET-04 FIFO to'lov modali", () => {
     await waitFor(() => {
       expect(screen.queryByText(/Umumiy qarz/)).not.toBeInTheDocument();
     });
+  });
+});
+
+/**
+ * Pagination defect: after the only customer on the last page was deleted, `page`
+ * stayed out of range and the table showed the "not found" state.
+ */
+describe('CustomersPage — sahifalash chegarasi', () => {
+  /** Fake server: the page count follows `total`. */
+  function mockServer(getTotal: () => number) {
+    getListMock.mockImplementation(async (_url: string, params?: MockListParams) => {
+      const total = getTotal();
+      const page = Number(params?.page ?? 1);
+      const limit = Number(params?.limit ?? 10);
+      const all = Array.from({ length: total }, (_, i) => ({
+        ...DEBTOR, id: i + 1, full_name: `Mijoz ${i + 1}`,
+      }));
+      return {
+        data: all.slice((page - 1) * limit, page * limit),
+        meta: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+      };
+    });
+  }
+
+  it("oxirgi sahifadagi yakka mijoz o'chirilsa, mavjud oxirgi sahifaga qaytariladi", async () => {
+    // 21 customers = 3 pages with a single row on the last one.
+    let total = 21;
+    mockServer(() => total);
+    deleteItemMock.mockImplementation(async () => { total = 20; return undefined; });
+
+    renderPage('ADMIN');
+    expect(await screen.findByText('Mijoz 1')).toBeInTheDocument();
+
+    // The search debounce calls `setPage(1)` 350 ms after mount; let it fire first.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
+
+    const user = userEvent.setup({ delay: null });
+    await user.click(screen.getByRole('button', { name: '3' }));
+    expect(await screen.findByText('Mijoz 21')).toBeInTheDocument();
+
+    const row = screen.getByText('Mijoz 21').closest('tr');
+    await user.click(within(row!).getByLabelText("O'chirish"));
+    const dialog = await screen.findByRole('dialog', { name: "Mijozni o'chirish" });
+    await user.click(within(dialog).getByRole('button', { name: "O'chirish" }));
+
+    await waitFor(() => {
+      expect(deleteItemMock).toHaveBeenCalledWith('/customers/21');
+    });
+
+    expect(await screen.findByText('Mijoz 20')).toBeInTheDocument();
+    expect(screen.queryByText('Mijozlar topilmadi')).not.toBeInTheDocument();
+    expect(screen.getByText(/20 mijozdan 11–20 ko'rsatilmoqda/)).toBeInTheDocument();
   });
 });

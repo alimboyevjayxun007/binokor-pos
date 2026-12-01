@@ -18,6 +18,7 @@ import {
 } from '@/shared/ui';
 import { apiErrorMessage } from '@/shared/lib/api';
 import { USER_ROLES, USER_ROLE_LABEL, type PlatformUser, type UserRole } from '@/shared/types/domain';
+import { usePageClamp } from '@/shared/hooks';
 import {
   useCreatePlatformUser, useDeletePlatformUser, usePlatformUsers, useUpdatePlatformUser,
   type CreatePlatformUserPayload,
@@ -62,6 +63,7 @@ export default function SuperadminUsersPage() {
   const { data, isLoading, isError, refetch } = usePlatformUsers(listParams);
   const rows = data?.data ?? [];
   const meta = data?.meta;
+  usePageClamp(page, meta, setPage);
 
   const createMutation = useCreatePlatformUser();
   const updateMutation = useUpdatePlatformUser();

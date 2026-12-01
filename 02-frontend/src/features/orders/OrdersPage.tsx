@@ -25,7 +25,7 @@ import {
   Select, StatBox, Table, TableSkeleton, TableToolbar, TableWrap, Tabs, toast,
 } from '@/shared/ui';
 import type { TabItem } from '@/shared/ui';
-import { useDebouncedValue } from '@/shared/hooks';
+import { useDebouncedValue, usePageClamp } from '@/shared/hooks';
 import { canSell, isManager, useAuth } from '@/features/auth/auth.store';
 
 type StatusTab = OrderStatus | 'ALL';
@@ -164,6 +164,8 @@ export default function OrdersPage() {
 
   const rows = mainQuery.data?.data ?? [];
   const meta = mainQuery.data?.meta;
+
+  usePageClamp(page, meta, setPage);
 
   return (
     <>

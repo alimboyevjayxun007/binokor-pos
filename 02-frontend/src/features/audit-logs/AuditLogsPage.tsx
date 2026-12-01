@@ -7,6 +7,7 @@
  * Marshrut: `/audit-logs` (`router.tsx`, `RequireRole roles={['ADMIN']}`).
  */
 import { useState } from 'react';
+import { usePageClamp } from '@/shared/hooks';
 import {
   Badge, ErrorBlock, Pagination, PageHeader, Breadcrumb, Select, Input, Field,
   Table, TableSkeleton, TableToolbar, TableWrap, EmptyState,
@@ -95,6 +96,8 @@ export default function AuditLogsPage() {
 
   const rows = data?.data ?? [];
   const meta = data?.meta;
+
+  usePageClamp(page, meta, setPage);
 
   return (
     <>
