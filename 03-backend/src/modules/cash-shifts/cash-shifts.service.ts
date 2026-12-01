@@ -109,8 +109,8 @@ export class CashShiftsService {
   }
 
   /**
-   * `PATCH /cash-shifts/:id/close` — Z-hisobot. `SOTUVCHI` faqat O'ZI
-   * ochgan smenani yopadi; `ADMIN`/`MENEJER` har qanday smenani yopishi
+   * `PATCH /cash-shifts/:id/close` — Z-hisobot. `ADMIN`/`MENEJER` har qanday
+   * smenani, qolganlar faqat O'ZI ochgan smenani yopishi
    * mumkin (haqiqiy hisob-kitob bilan, `actual_cash` talab qilinadi).
    * Yopilgan smena NATIJASI O'ZGARTIRILMAS (qayta yopishga urinish 409).
    *
@@ -139,7 +139,10 @@ export class CashShiftsService {
       if (shift.status === 'YOPIQ') {
         throw new ConflictException('Bu kassa smenasi allaqachon yopilgan — natija o\'zgartirilmaydi');
       }
-      if (currentUser.role === UserRole.SOTUVCHI && shift.opened_by !== currentUser.id) {
+      // Allow-list: `cash_shifts.close` can be granted to any role, so everyone
+      // except ADMIN/MENEJER may close only the shift they opened.
+      const mayCloseAny = currentUser.role === UserRole.ADMIN || currentUser.role === UserRole.MENEJER;
+      if (!mayCloseAny && shift.opened_by !== currentUser.id) {
         throw new ForbiddenException("Faqat o'zingiz ochgan smenani yopa olasiz");
       }
 

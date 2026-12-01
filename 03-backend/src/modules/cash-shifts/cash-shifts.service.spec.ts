@@ -159,6 +159,34 @@ describe('CashShiftsService — POS-03', () => {
     });
   });
 
+  describe('close — who may close a shift opened by somebody else', () => {
+    function openShiftService(openedBy: number): CashShiftsService {
+      const { repo } = fakeShiftRepo({
+        warehouse_id: 1, opened_by: openedBy, opened_at: new Date(), starting_cash: 0, status: 'OCHIQ',
+      });
+      const payments = fakePaymentsRepo([]);
+      return new CashShiftsService(repo, payments, fakeConfig({}), fakeDataSource(repo, payments));
+    }
+
+    function user(role: UserRole): import('../../common/index.js').AuthUser {
+      return { id: 7, email: 'x@binokor.uz', role, storeId: 1 };
+    }
+
+    // `cash_shifts.close` can be granted to any role, so only ADMIN/MENEJER
+    // may close a shift they did not open.
+    it.each([UserRole.OMBORCHI, UserRole.SOTUVCHI, UserRole.SUPERADMIN])('%s gets 403', async (role) => {
+      await expect(openShiftService(2).close(1, { actual_cash: 0 }, user(role))).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it.each([UserRole.OMBORCHI, UserRole.SOTUVCHI])('%s may close their own shift', async (role) => {
+      await expect(openShiftService(7).close(1, { actual_cash: 0 }, user(role))).resolves.toMatchObject({ status: 'YOPIQ' });
+    });
+
+    it.each([UserRole.ADMIN, UserRole.MENEJER])('%s may close any shift', async (role) => {
+      await expect(openShiftService(2).close(1, { actual_cash: 0 }, user(role))).resolves.toMatchObject({ status: 'YOPIQ' });
+    });
+  });
+
   describe('forceClose — ACCEPTANCE.md POS-03 chekka holat', () => {
     it("actual_cash/difference NULL qoladi, is_forced=true ('tasdiqlanmagan' belgisi)", async () => {
       const { repo } = fakeShiftRepo({

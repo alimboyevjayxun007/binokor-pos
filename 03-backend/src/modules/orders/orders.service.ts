@@ -955,8 +955,8 @@ export class OrdersService {
 
   /**
    * `PATCH /orders/:id/delivery/complete` — D3: yetkazuvchining o'zi
-   * "yetkazildi" deb belgilaydi. `OMBORCHI` FAQAT o'ziga tayinlangan
-   * buyurtmani yakunlay oladi (aks holda 403) — `ADMIN`/`MENEJER` istisno
+   * "yetkazildi" deb belgilaydi. `ADMIN`/`MENEJER`dan boshqa har kim FAQAT
+   * o'ziga tayinlangan buyurtmani yakunlay oladi (aks holda 403) — ular istisno
    * sifatida har qanday buyurtmani yakunlay oladi (masalan yetkazuvchi
    * o'zi belgilay olmagan holatda tuzatish uchun).
    */
@@ -975,7 +975,10 @@ export class OrdersService {
         throw new ConflictException('Bu sotuvga hali yetkazuvchi tayinlanmagan');
       }
 
-      if (currentUser.role === UserRole.OMBORCHI && order.delivery_user_id !== currentUser.id) {
+      // Allow-list: `orders.delivery.complete` can be granted to any role, so
+      // everyone except ADMIN/MENEJER is limited to their own delivery.
+      const mayCompleteAny = currentUser.role === UserRole.ADMIN || currentUser.role === UserRole.MENEJER;
+      if (!mayCompleteAny && order.delivery_user_id !== currentUser.id) {
         throw new ForbiddenException(
           'Bu sotuv sizga tayinlanmagan — faqat tayinlangan yetkazuvchi yakunlay oladi',
         );

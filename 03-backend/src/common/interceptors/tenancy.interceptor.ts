@@ -3,40 +3,33 @@ import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import { Observable, throwError } from 'rxjs';
 import type { AuthUser } from '../decorators/current-user.decorator.js';
+import { REQUIRE_PERMISSION_KEY } from '../decorators/require-permission.decorator.js';
 import { ROLES_KEY } from '../decorators/roles.decorator.js';
 import { UserRole } from '../../database/entities/enums.js';
 import { runWithTenantContext } from '../tenancy/tenant-context.js';
 
 /**
- * SA-09 (ACCEPTANCE-2.md, A.4) — SUPERADMIN "do'konlardan tashqarida"
- * (`storeId` har doim `null`). Mavjud ~40 do'kon-skopli endpointning
- * KO'PCHILIGI `@Roles(ADMIN, ...)` bilan himoyalangan — ro'yxatda
- * SUPERADMIN YO'Q (hech kim tahrirlamagan), shuning uchun `RolesGuard`
- * ULARNI allaqachon, BU interceptor'GA YETMASDAN, 403 bilan rad etadi.
+ * SA-09 (ACCEPTANCE-2.md, A.4) — SUPERADMIN lives outside the stores
+ * (`storeId` is always `null`). Store endpoints carry `@RequirePermission(...)`
+ * and SUPERADMIN holds none of those codes, so `PermissionsGuard` rejects it
+ * before this interceptor runs.
  *
- * LEKIN bir nechta ro'yxat endpointi (`GET /products`, `GET /customers`,
- * `GET /orders`, `GET /warehouses`, `GET /stock`, ... — hech qanday
- * `@Roles()` YO'Q, "autentifikatsiyadan o'tgan HAR KIM" uchun ochiq)
- * RolesGuard'dan BEMALOL o'tib ketardi, so'ng RLS `storeId=null`ni
- * HECH QAYSI qatorga mos kelmaydigan qiymat deb ko'rib, "sukut bo'yicha
- * xavfsiz" 200+`[]` qaytarardi — SA-09 buni ANIQ TAQIQLAYDI ("hech qachon
- * jim muvaffaqiyat emas, aniq xato"). Shuning uchun BU YERDA, controller/
- * servisga YETMASDAN, ERTA va ANIQ 403 qaytariladi.
+ * This interceptor is the second barrier: a route without any guard is open to
+ * every authenticated user, and with `storeId=null` RLS would answer it with a
+ * silent 200+`[]`. SA-09 forbids that — it must be an explicit error.
  *
- * Istisnolar (`SUPERADMIN_GLOBAL_EXCEPTIONS`) — do'kon KONTEKSTIGA
- * UMUMAN muhtoj bo'lmagan kontroller'lar:
- *   - `AuthController` — foydalanuvchining O'Z profili (`/auth/me` va h.k.),
- *     tenant resursi EMAS (SUPERADMIN buni ALLAQACHON ishlatadi —
- *     `permissions.e2e-spec.ts`).
- *   - `UnitsController` — A.1dagi YAGONA global JADVAL (SA-09ning o'z
- *     matnidagi ANIQ istisno).
- *   - `ShopConfigController` — `GET /config/receipt` bazaga UMUMAN
- *     murojaat qilmaydi, faqat `.env` dan o'qiydi (na `store_id`, na RLS) —
- *     "do'kon-skopli" degan ta'rifga MOS EMAS, shuning uchun SA-09ning
- *     "yagona istisno — units" iborasi bu holatga QO'LLANMAYDI (u "yagona
- *     global JADVAL" haqida, bu esa jadval ham emas).
+ * Exceptions (`SUPERADMIN_GLOBAL_EXCEPTIONS`) are controllers that need no
+ * store context at all:
+ *   - `AuthController` — the caller's own profile (`/auth/me` and so on);
+ *   - `UnitsController` — the only global table (the exception named in SA-09);
+ *   - `ShopConfigController` — `GET /config/receipt` reads configuration only,
+ *     no database, `store_id` or RLS.
  */
 const SUPERADMIN_GLOBAL_EXCEPTIONS = new Set(['AuthController', 'UnitsController', 'ShopConfigController']);
+
+/** Shared with `PermissionsGuard`, which rejects SUPERADMIN on store routes. */
+export const SUPERADMIN_STORE_CONTEXT_MESSAGE =
+  "Bu amal do'kon konteksti talab qiladi — superadmin hisobi bilan bajarilmaydi";
 
 /**
  * MT-06 (ACCEPTANCE-2.md, A.3) — har bir HTTP so'rov uchun RLS kontekstini
@@ -64,21 +57,18 @@ export class TenancyInterceptor implements NestInterceptor {
     const storeId = request.user?.storeId ?? null;
 
     if (request.user?.role === UserRole.SUPERADMIN) {
-      // `@Roles(...)` mavjud bo'lsa — `RolesGuard` (bu interceptor'dan
-      // OLDIN ishlaydi) ALLAQACHON hal qilgan: ro'yxatda SUPERADMIN yo'q
-      // bo'lsa so'rov bu yergacha UMUMAN yetib kelmaydi; bor bo'lsa (yangi
-      // SA controllerlari) — ANIQ niyat, bu yerda qo'shimcha tekshiruv
-      // ORTIQCHA. Shuning uchun BU YERDA FAQAT dekoratorsiz ("ochiq")
-      // yo'llar tekshiriladi.
-      const hasRoleGuard = this.reflector.getAllAndOverride<UserRole[] | undefined>(ROLES_KEY, [
-        context.getHandler(),
-        context.getClass(),
-      ]);
+      // A guarded route was already decided by `RolesGuard`/`PermissionsGuard`
+      // (both run before interceptors): SUPERADMIN only gets here when listed
+      // in `@Roles` or holding every `@RequirePermission` code, and it holds
+      // only `platform.*` and `audit_logs.read`. What is left to reject are
+      // routes without any guard, which are open to every authenticated role.
+      const targets = [context.getHandler(), context.getClass()];
+      const roles = this.reflector.getAllAndOverride<UserRole[] | undefined>(ROLES_KEY, targets);
+      const codes = this.reflector.getAllAndOverride<string[] | undefined>(REQUIRE_PERMISSION_KEY, targets);
+      const isGuarded = Boolean(roles?.length) || Boolean(codes?.length);
       const isExempt = SUPERADMIN_GLOBAL_EXCEPTIONS.has(context.getClass().name);
-      if ((!hasRoleGuard || hasRoleGuard.length === 0) && !isExempt) {
-        return throwError(() => new ForbiddenException(
-          "Bu amal do'kon konteksti talab qiladi — superadmin hisobi bilan bajarilmaydi",
-        ));
+      if (!isGuarded && !isExempt) {
+        return throwError(() => new ForbiddenException(SUPERADMIN_STORE_CONTEXT_MESSAGE));
       }
     }
 

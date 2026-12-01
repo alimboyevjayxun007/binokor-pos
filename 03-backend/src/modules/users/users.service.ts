@@ -1,8 +1,10 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import bcrypt from 'bcrypt';
-import { Order, Payment, StockMovement, User, UserStore } from '../../database/entities/index.js';
+import { Order, Payment, StockMovement, User, UserRole, UserStore } from '../../database/entities/index.js';
 import { addStableOrder, paginated, type AuthUser, type ListMeta } from '../../common/index.js';
 import type { CreateUserDto } from './dto/create-user.dto.js';
 import type { UpdateUserDto } from './dto/update-user.dto.js';
@@ -13,6 +15,12 @@ const BCRYPT_ROUNDS = 10;
 
 /** `sortBy` orqali kelgan ustun nomini whitelist qilish — SQL in'eksiyadan himoya. */
 const SORTABLE_COLUMNS = new Set(['id', 'full_name', 'email', 'role', 'is_active', 'created_at', 'updated_at']);
+
+/**
+ * Roles that a non-ADMIN holder of `users.manage` may create, assign and manage.
+ * An allow-list: ADMIN, SUPERADMIN and any role added later stay out of reach.
+ */
+const STAFF_ROLES: readonly UserRole[] = [UserRole.MENEJER, UserRole.OMBORCHI, UserRole.SOTUVCHI];
 
 /**
  * MT-02/MT-03 (ACCEPTANCE-2.md) — `users`da to'g'ridan-to'g'ri `store_id`
@@ -71,7 +79,20 @@ export class UsersService {
     return user;
   }
 
+  /** `users.manage` can be granted to any role, so it must not lead to ADMIN rights. */
+  private assertMayAssignRole(role: UserRole, currentUser: AuthUser): void {
+    if (currentUser.role === UserRole.ADMIN || STAFF_ROLES.includes(role)) return;
+    throw new ForbiddenException('ADMIN hisobini yaratish yoki ADMIN rolini berish faqat ADMINga ruxsat etilgan');
+  }
+
+  private assertMayManage(target: User, currentUser: AuthUser): void {
+    if (currentUser.role === UserRole.ADMIN || STAFF_ROLES.includes(target.role)) return;
+    throw new ForbiddenException("ADMIN hisobini o'zgartirish yoki o'chirish faqat ADMINga ruxsat etilgan");
+  }
+
   async create(dto: CreateUserDto, currentUser: AuthUser): Promise<User> {
+    this.assertMayAssignRole(dto.role, currentUser);
+
     const exists = await this.users.findOne({ where: { email: dto.email } });
     if (exists) throw new ConflictException('Bu email allaqachon band');
 
@@ -104,6 +125,13 @@ export class UsersService {
   async update(id: number, dto: UpdateUserDto, currentUser: AuthUser): Promise<User> {
     await this.assertBelongsToStore(id, currentUser.storeId);
     const user = await this.findOne(id, currentUser);
+    this.assertMayManage(user, currentUser);
+    if (dto.role !== undefined && dto.role !== user.role) {
+      if (currentUser.role !== UserRole.ADMIN && id === currentUser.id) {
+        throw new ForbiddenException("O'z rolingizni o'zgartira olmaysiz");
+      }
+      this.assertMayAssignRole(dto.role, currentUser);
+    }
 
     if (dto.email !== undefined && dto.email !== user.email) {
       const exists = await this.users.findOne({ where: { email: dto.email } });
@@ -124,6 +152,7 @@ export class UsersService {
       throw new BadRequestException("O'z hisobingizni o'chira olmaysiz");
     }
     const user = await this.findOne(id, currentUser);
+    this.assertMayManage(user, currentUser);
 
     const hasOrders = await this.orders.existsBy({ user_id: id });
     if (hasOrders) {

@@ -5,6 +5,7 @@ import {
   Customer, CustomerType, Order, OrderStatus, Payment, PaymentType, UserRole,
 } from '../../database/entities/index.js';
 import { addStableOrder, paginated, type AuthUser, type ListMeta } from '../../common/index.js';
+import { canSeeCustomerContact } from '../../common/customer-pii.util.js';
 import type {
   CreateCustomerDto, CustomerPaymentDto, CustomerQueryDto, UpdateCustomerDto,
 } from './dto/customer.dto.js';
@@ -50,6 +51,11 @@ export interface CustomerWithStats {
   total_purchase: number;
   last_order_at: Date | null;
 }
+
+type ContactFields = Partial<Pick<Customer, 'phone' | 'email' | 'address' | 'inn'>>;
+
+/** Write responses: contact fields are absent for roles that may not see them. */
+export type CustomerResponse = Omit<Customer, keyof ContactFields> & ContactFields;
 
 /** Pulni 2 kasr xonaga yaxlitlaydi (`orders.service.ts`dagi `round2` bilan bir xil qoida). */
 const round2 = (value: number): number => Math.round(value * 100) / 100;
@@ -125,7 +131,7 @@ export class CustomersService {
     return this.withStats(customer, stats ?? null, role);
   }
 
-  async create(dto: CreateCustomerDto, currentUser: AuthUser): Promise<Customer> {
+  async create(dto: CreateCustomerDto, currentUser: AuthUser): Promise<CustomerResponse> {
     const customer = this.customers.create({
       store_id: currentUser.storeId!,
       full_name: dto.full_name,
@@ -138,10 +144,10 @@ export class CustomersService {
       debt_limit: dto.debt_limit ?? undefined,
       default_payment_days: dto.default_payment_days ?? undefined,
     });
-    return this.customers.save(customer);
+    return this.maskContact(await this.customers.save(customer), currentUser.role);
   }
 
-  async update(id: number, dto: UpdateCustomerDto, currentUser: AuthUser): Promise<Customer> {
+  async update(id: number, dto: UpdateCustomerDto, currentUser: AuthUser): Promise<CustomerResponse> {
     const customer = await this.customers.findOne({ where: { id, store_id: currentUser.storeId ?? -1 } });
     if (!customer) throw new NotFoundException('Mijoz topilmadi');
 
@@ -155,7 +161,7 @@ export class CustomersService {
     if (dto.debt_limit !== undefined) customer.debt_limit = dto.debt_limit;
     if (dto.default_payment_days !== undefined) customer.default_payment_days = dto.default_payment_days;
 
-    return this.customers.save(customer);
+    return this.maskContact(await this.customers.save(customer), currentUser.role);
   }
 
   /**
@@ -249,7 +255,7 @@ export class CustomersService {
    * o'chirishning o'rnini bosadi). `debt`/sotuv/to'lov tarixi O'ZGARMAYDI —
    * faqat shaxsiy maydonlar tozalanadi.
    */
-  async anonymize(id: number, actor: AuthUser): Promise<Customer> {
+  async anonymize(id: number, actor: AuthUser): Promise<CustomerResponse> {
     const customer = await this.customers.findOne({ where: { id, store_id: actor.storeId ?? -1 } });
     if (!customer) throw new NotFoundException('Mijoz topilmadi');
 
@@ -283,7 +289,7 @@ export class CustomersService {
       summary: null,
     });
 
-    return saved;
+    return this.maskContact(saved, actor.role);
   }
 
   /** Mijozning `debt`ini qayta hisoblaydi (`orders.service.ts`dagi `recalcCustomerDebt` bilan bir xil). */
@@ -336,7 +342,15 @@ export class CustomersService {
       total_purchase: Number(stats?.total_purchase ?? 0),
       last_order_at: stats?.last_order_at ?? null,
     };
-    if (role === UserRole.OMBORCHI) {
+    return this.maskContact(item, role);
+  }
+
+  /**
+   * Field-level masking stays role based even when a write permission is
+   * granted, so every response carrying a customer goes through here.
+   */
+  private maskContact<T extends ContactFields>(item: T, role: UserRole): T {
+    if (!canSeeCustomerContact(role)) {
       delete item.phone;
       delete item.email;
       delete item.address;

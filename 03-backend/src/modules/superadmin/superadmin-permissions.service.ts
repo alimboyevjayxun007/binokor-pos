@@ -9,6 +9,17 @@ import { runWithTenantContext } from '../../common/tenancy/tenant-context.js';
 import { AuditLogsService } from '../audit-logs/audit-logs.service.js';
 import type { PatchUserPermissionDto } from './dto/patch-user-permission.dto.js';
 
+/**
+ * Codes that no per-user override may touch: `platform.*` belongs to SUPERADMIN
+ * only, and the two read codes guard routes that stay open to every role
+ * (they carry no decorator), so an override would silently do nothing.
+ */
+const NON_OVERRIDABLE_CODES = new Set(['units.read', 'shop_config.read']);
+
+function isOverridable(code: string): boolean {
+  return !code.startsWith('platform.') && !NON_OVERRIDABLE_CODES.has(code);
+}
+
 export interface UserPermissionsView {
   user_id: number;
   role: string;
@@ -108,6 +119,10 @@ export class SuperadminPermissionsService {
     actor: AuthUser,
   ): Promise<UserPermission> {
     await this.assertUserExists(userId);
+
+    if (!isOverridable(dto.permission_code)) {
+      throw new BadRequestException("Bu ruxsatni foydalanuvchi darajasida o'zgartirib bo'lmaydi");
+    }
 
     const permission = await this.permissions.findOne({ where: { code: dto.permission_code } });
     if (!permission) throw new NotFoundException("Bu ruxsat kodi mavjud emas");

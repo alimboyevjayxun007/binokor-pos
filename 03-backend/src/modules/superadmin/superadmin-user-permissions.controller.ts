@@ -34,7 +34,10 @@ export class SuperadminUserPermissionsController {
 
   @Patch(':id/permissions')
   @ApiOperation({ summary: 'Ruxsat GRANT/REVOKE qilish (UPSERT)' })
-  @ApiResponse({ status: 400, description: "Foydalanuvchi ko'rsatilgan do'konga biriktirilmagan" })
+  @ApiResponse({
+    status: 400,
+    description: "Do'konga biriktirilmagan foydalanuvchi yoki o'zgartirib bo'lmaydigan ruxsat kodi",
+  })
   @ApiResponse({ status: 404, description: 'Foydalanuvchi yoki ruxsat kodi topilmadi' })
   setUserPermission(
     @Param('id', ParseIntPipe) id: number,
