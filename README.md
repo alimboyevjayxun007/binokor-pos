@@ -102,7 +102,7 @@ createdb -h 127.0.0.1 -U postgres binokor_db
 # 2) Sxema, indeks, ko'rinish — toza o'rnatish uchun shu uch fayl YETARLI.
 #    `app_password` — ilova ulanadigan cheklangan `binokor_app` roli paroli
 #    (repoda saqlanmaydi; xuddi shu qiymat .env dagi DB_APP_PASSWORD ga yoziladi).
-psql -h 127.0.0.1 -U postgres -d binokor_db -v app_password="$APP_PASSWORD" -f 04-database/sql/01-schema.sql
+psql -h 127.0.0.1 -U postgres -d binokor_db -v app_password="${APP_PASSWORD:?APP_PASSWORD ni o'rnating}" -f 04-database/sql/01-schema.sql
 psql -h 127.0.0.1 -U postgres -d binokor_db -f 04-database/sql/02-indexes.sql
 psql -h 127.0.0.1 -U postgres -d binokor_db -f 04-database/sql/03-views.sql
 

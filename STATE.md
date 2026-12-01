@@ -1,6 +1,6 @@
 ## Joriy holat
 - Branch zanjiri: chore/claude-rules -> fix/test-db-reset -> fix/seed-guard-secrets -> fix/tenant-context-pool -> fix/pagination-stability -> chore/lint-warnings -> docs/architecture | main: b5af70d (push qilingan, KRITIK nuqson hali unda)
-- Faol vazifa: tasdiqlangan A→E tuzatish rejasi (A–E tugadi; reviewer tekshiruvi, keyin merge/push uchun tasdiq)
+- Faol vazifa: tasdiqlangan A→E tuzatish rejasi (A–E tugadi, reviewer: merge qilsa bo'ladi; merge/push uchun tasdiq kutilmoqda)
 
 ## Oxirgi o'zgarishlar
 - 2026-12-01 | arxitektor | E: docs/ARCHITECTURE.md, docs/DECISIONS.md, skills/, .claude/agents/; loyiha CLAUDE.md to'g'rilandi | testlar: kod o'zgarmadi
@@ -21,6 +21,11 @@
 - [x] E: hujjatlar, sub-agentlar, skill'lar
 
 ## Ma'lum muammolar / bloklar
+- Reviewer (2026-12-01), tuzatilmagan:
+  - o'rta: `pg-rls.patch.ts` da `set_config` xatosida ulanish bo'shatilmaydi (pool tugab qolishi mumkin)
+  - o'rta: `seed --force` development'da `binokor_db` ni tozalay oladi (qo'shimcha himoya yo'q)
+  - o'rta (sinalmagan): integratsiya bosqichi 3000-portdagi begona serverga yozishi mumkin
+  - past: `prod:check` `DB_APP_USER` ni tekshirmaydi; `--integratsiya` `--bazani-saqla` bilan ham test bazasini tozalaydi; `pool.query` va xato yo'li testsiz
 - E2E specs hali ham o'zidan keyin to'liq tozalamaydi; to'planishni darvozadagi qayta yaratish hal qiladi.
 - `docs/EVOLYUTSIYA-HISOBOTI.md` va boshqa eski hujjatlar yangilanmagan.
 - Bir marta kuzatilgan 12 talik e2e yiqilishi — sababi noma'lum.

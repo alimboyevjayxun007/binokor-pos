@@ -23,7 +23,7 @@ Ikki qatlam: servisdagi `store_id` filtri va PostgreSQL RLS.
 1. `JwtStrategy` har so'rovda do'kon va ruxsatlarni bazadan aniqlaydi (`storeId` mijozdan olinmaydi).
 2. `TenancyInterceptor` kontekstni `AsyncLocalStorage` ga qo'yadi.
 3. `pg-rls.patch.ts` ulanish so'ralgan paytdagi kontekstni shu ulanishga `set_config` bilan yozadi.
-4. Ilova cheklangan `binokor_app` roli bilan ulanadi (superuser RLS ni chetlab o'tadi).
+4. `DB_APP_USER` berilganda ilova cheklangan `binokor_app` roli bilan ulanadi. Berilmasa `DB_USER` ga (odatda superuser) qaytadi va RLS jimgina chetlab o'tiladi — buni `prod:check` hali tekshirmaydi.
 - Bypass faqat aniq chaqiriladi: `withSuperadminContext` / `runWithTenantContext({ bypass: true })`.
 - Boshqa do'kon resursi `404` qaytaradi. `store_id` ustunli yangi jadvalga RLS majburiy (`audit_logs` — hujjatlangan istisno).
 
