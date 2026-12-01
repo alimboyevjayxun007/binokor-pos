@@ -13,7 +13,7 @@ Qurilish mollari do'konlari uchun ko'p-do'konli POS/ERP. Tarix: `docs/ishlar/HOL
 
 ## Backend
 - `src/modules/<domen>/` — controller, service, `dto/`. Umumiy kod: `src/common/`.
-- Global guardlar tartibi: throttler (audit bilan) → JWT → `@Roles` → `@RequirePermission`.
+- Global guardlar tartibi: throttler (audit bilan) → JWT → `@Roles` → `@RequirePermission`. Do'kon endpointlari `@RequirePermission`, superadmin kontrollerlari ikkalasi bilan (ADR-9).
 - Global interceptorlar tartibi: tenancy → javob shakli → audit. Xatolar `HttpExceptionFilter` orqali.
 - Javob: obyekt `{ data }`, ro'yxat `{ data, meta: { page, limit, total, totalPages } }`.
 - Sahifalanadigan har bir so'rov `addStableOrder` bilan tugaydi.
@@ -29,6 +29,8 @@ Ikki qatlam: servisdagi `store_id` filtri va PostgreSQL RLS.
 
 ## Rollar
 `ADMIN`, `MENEJER`, `OMBORCHI`, `SOTUVCHI` (do'kon ichida) va `SUPERADMIN` (do'konlardan tashqarida: do'kon, xodim, ruxsat, audit).
+
+Rol standart ruxsatlarni beradi (`role_permissions`), superadmin bitta xodimga qo'shadi yoki olib qo'yadi (`user_permissions`). Effektiv ro'yxat har so'rovda hisoblanadi. Xarita: `common/permissions/route-permission-map.ts`, standart matritsa: `default-role-matrix.ts`.
 
 ## Frontend
 - `src/features/<domen>/` sahifalar; `src/shared/{ui,lib,hooks,types}` umumiy qism; `src/app/` router, layout, guardlar.

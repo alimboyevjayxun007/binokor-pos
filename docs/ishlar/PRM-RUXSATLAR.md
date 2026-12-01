@@ -363,6 +363,8 @@ qoidalari **ruxsat kodi EMAS**, alohida rol-asosli funksiya sifatida qoladi.
 
 ## C.1 — `@Roles` va `@RequirePermission` parallel yashashi
 
+> **2026-12-01:** bu bo'lim eskirgan. Do'kon endpointlari `@RequirePermission` ga o'tdi (`docs/DECISIONS.md` ADR-9).
+
 - Mavjud 18 controllerning **birortasi o'zgartirilmaydi** (PRM-03 talabi) — barcha
   78 endpoint `@Roles(...)`da **AYNAN hozirgidek** qoladi.
 - `role_permissions` jadvali B.1 jadvalini **data sifatida** ko'chiradi (seed

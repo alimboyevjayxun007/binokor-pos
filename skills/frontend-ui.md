@@ -7,7 +7,7 @@ Yuklash sharti: `02-frontend/` o'zgarishi.
 - Server holati TanStack Query; kalitlar `queryKeys.ts`; HTTP faqat `shared/lib/api.ts`.
 - Har sahifada yuklanish, xato va bo'sh holat.
 - Sahifalangan ro'yxat: `usePageClamp`.
-- Rolga bog'liq tugma yashiriladi, lekin himoya backendda.
+- Tugma va sahifa `can(user, '<kod>')` bilan yashiriladi (`features/auth/access.ts`), rol faqat backend ham rol bo'yicha hal qiladigan joyda. Himoya backendda.
 - Backendda yo'q endpointga tugma ulanmaydi: testlar API ni mock qiladi, shuning uchun kontraktni controller bilan solishtiring.
 - Foydalanuvchiga ko'rinadigan matn o'zbekcha.
 

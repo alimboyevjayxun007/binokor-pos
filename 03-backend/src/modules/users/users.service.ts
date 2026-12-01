@@ -22,7 +22,9 @@ const SORTABLE_COLUMNS = new Set(['id', 'full_name', 'email', 'role', 'is_active
 /**
  * Roles that a non-ADMIN holder of `users.manage` may create, assign and manage.
  * An allow-list: MENEJER, ADMIN, SUPERADMIN and any role added later stay out of
- * reach, so the permission cannot lead to more rights than the holder has.
+ * reach. It does not keep the holder within their own rights: a SOTUVCHI who
+ * manages an OMBORCHI account (or the reverse) can sign in as it and use that
+ * role's permissions. Accepted risk, see docs/DECISIONS.md ADR-10.
  */
 const STAFF_ROLES: readonly UserRole[] = [UserRole.OMBORCHI, UserRole.SOTUVCHI];
 

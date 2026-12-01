@@ -11,6 +11,7 @@
 - **Oqibat:** kontekst `connect()` chaqirilgan paytda o'qilishi shart. Callback ichida o'qish navbatdagi so'rovga boshqa do'kon kontekstini bergan (2026-12-01 da tuzatildi, `pg-rls.patch.spec.ts`).
 
 ## ADR-3. Ruxsatlar: `@Roles` saqlanadi, `@RequirePermission` yangi kod uchun
+- **Holat:** bekor qilindi, o'rniga ADR-9 (2026-12-01).
 - **Kontekst:** barcha endpointlarni birdan ko'chirish regressiya xavfi.
 - **Qaror:** eski endpointlar `@Roles` da qoladi; ikkalasi birga bo'lsa AND.
 - **Oqibat:** foydalanuvchiga qo'lda berilgan ruxsat eski endpointlarga ta'sir qilmaydi.
@@ -35,3 +36,16 @@
 ## ADR-8. Sahifalashda barqaror tartib
 - **Qaror:** serverda `addStableOrder`, frontendda `usePageClamp`.
 - **Oqibat:** yangi ro'yxatlar ikkalasini ishlatadi.
+
+## ADR-9. Do'kon endpointlari effektiv ruxsat bilan himoyalanadi
+- **Kontekst:** superadmin bergan yoki olib qo'ygan ruxsat do'kon endpointlariga ta'sir qilmagan (PRM-02 bajarilmagan).
+- **Qaror:** 68 endpoint `@RequirePermission` ga o'tdi; `@Roles` faqat superadmin kontrollerlarida. Interfeys (menyu, marshrut, tugma) ham `GET /auth/me` ruxsatlariga ergashadi, bu PRM-RUXSATLAR D.2 dagi "marshrut rolda qoladi" bandidan ataylab chetlanish. Standart matritsa va endpoint-kod bog'lanishi testda muzlatilgan.
+- **Rol bo'yicha qoladi:** maydonlarni yashirish (tannarx, mijoz kontakti, moliyaviy ko'rsatkich), qarz limitidan oshirish, birovning yetkazmasi va kassa smenasini yopish (faqat ADMIN/MENEJER).
+- **Oqibat:** bazada oldin yozilgan ruxsat va taqiqlar darhol kuchga kiradi; chiqarishdan oldin `user_permissions` ko'rib chiqiladi. `units.read`, `shop_config.read` va `platform.*` foydalanuvchi darajasida o'zgartirilmaydi.
+
+## ADR-10. `users.manage` rollar orasidagi chegarani kafolatlamaydi (qabul qilingan xavf)
+- **Kontekst:** ADMIN bo'lmagan egasi faqat omborchi va sotuvchi hisoblarini boshqaradi; boshqa do'konga biriktirilgan yoki unda yo'q ruxsat berilgan hisobga tega olmaydi.
+- **Qolgan xavf:** sotuvchi omborchining parolini almashtirib (yoki yangi omborchi yaratib) o'sha rol ruxsatlarini oladi: kirim-chiqim, filiallararo ko'chirish, yetkazishni yakunlash. Teskarisida omborchi sotuv, to'lov, kassa smenasi va mijoz tahririni oladi. Standart ruxsati olib qo'yilgan egasi o'z rolida yangi hisob yaratib uni qaytarib oladi.
+- **Qaror:** xavf qabul qilindi (foydalanuvchi, 2026-12-01). Muqobil (ruxsatlar to'plami egasinikidan oshmasin) sotuvchi va omborchining bir-birini boshqarishini taqiqlar edi.
+- **Oqibat:** superadmin `users.manage` ni faqat ishonchli xodimga beradi. Biror xodimga taqiq ishlashi kerak bo'lsa, undan `users.manage` ham olinadi.
+

@@ -809,7 +809,7 @@ do'konga biriktirilmagan — avval biriktiring").
 ruxsat berish urinishi → 400.
 
 ### PRM-08. Mavjud `@Roles()` endpointlarini migratsiya qilish — BACKLOG
-**Holati:** 🔴 (ATAYLAB shu bosqichda BAJARILMAYDI)
+**Holati:** 🟢 bajarildi (2026-12-01, `docs/DECISIONS.md` ADR-9). Quyidagi matn tarixiy yozuv.
 
 **Maqsad:** Shaffoflik — bu ishning QILINMAGANI, nega va qachon qilinishi
 mumkinligi hujjatlashtiriladi.
