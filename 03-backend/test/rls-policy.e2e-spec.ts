@@ -12,17 +12,12 @@
  * ta'minlanadi, MT-03/AUD-01 testlari orqali TASDIQLANADI.
  */
 import { Test, type TestingModule } from '@nestjs/testing';
-import { ClassSerializerInterceptor, ValidationPipe, type INestApplication } from '@nestjs/common';
-import { Reflector } from '@nestjs/core';
+import { type INestApplication } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { Client as PgClient } from 'pg';
-import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
-import { UserRole } from '../src/database/entities/index.js';
-import { createAllRoleSessions, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
 import {
-  createCategory, createProduct, createUnit, createWarehouse, createSupplier, resolveMainStoreId,
+  resolveMainStoreId,
 } from './helpers/fixtures.js';
 import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
 import { withSuperadminContext } from '../src/database/with-superadmin-context.js';

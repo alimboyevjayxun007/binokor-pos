@@ -73,7 +73,7 @@ describe('AuditLogsService.record — uzun maydon va xatoni yutmaslik', () => {
 
     await service.record(baseEntry({ action: longAction }));
 
-    expect(vi.mocked(repo.save)).toHaveBeenCalledTimes(1);
+    expect((repo.save as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(1);
     const saved = (repo.save as ReturnType<typeof vi.fn>).mock.calls[0]![0] as AuditLogEntry;
     expect(saved.action).toBe(longAction.slice(0, 30));
     expect(saved.action.length).toBe(30);

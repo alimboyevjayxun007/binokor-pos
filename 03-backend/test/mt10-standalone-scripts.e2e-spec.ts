@@ -14,7 +14,7 @@ import { Reflector } from '@nestjs/core';
 import { DataSource } from 'typeorm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
-import { AuditLog, FiscalReceipt, FiscalStatus, Order, Store, Unit, User, UserStore } from '../src/database/entities/index.js';
+import { FiscalReceipt, FiscalStatus, Order, Store, Unit, User, UserStore } from '../src/database/entities/index.js';
 import { createUnit } from './helpers/fixtures.js';
 import { buildStoreFixture, type StoreFixtureIds } from './fixtures/two-store.fixture.js';
 import { pruneAuditLogs } from '../src/database/audit-prune.js';

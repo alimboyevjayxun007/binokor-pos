@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { useDebouncedValue, usePageClamp } from '@/shared/hooks';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import {
@@ -17,7 +17,7 @@ import { apiErrorMessage } from '@/shared/lib/api';
 import type { ListParams } from '@/shared/lib/api';
 import { formatMoney } from '@/shared/lib/format';
 import { isValidMxikCode } from '@/shared/lib/mxik';
-import { csvFileName, downloadCsv, type CsvColumn } from '@/shared/lib/csv';
+import { csvFileName, downloadCsv } from '@/shared/lib/csv';
 import { STOCK_LEVEL_LABEL } from '@/shared/types/domain';
 import type { Product } from '@/shared/types/domain';
 import { isManager, useAuth } from '@/features/auth/auth.store';
@@ -26,6 +26,7 @@ import {
   useProducts, useSuppliers, useUnits, useUpdateProduct,
 } from './products.api';
 import type { ProductPayload } from './products.api';
+import { buildProductCsv } from './products.csv';
 
 /* ===== Forma validatsiyasi (brief talabiga ko'ra) ===== */
 
@@ -84,31 +85,6 @@ const EMPTY_FORM: ProductFormValues = {
 };
 
 const PAGE_SIZE = 10;
-
-/**
- * Mahsulotlar jadvalining CSV ustunlari.
- *
- * SEC-05/SEC-02 — "Kelish narxi" (tannarx) faqat ADMIN/MENEJER eksportida
- * bo'ladi; OMBORCHI/SOTUVCHI qisqa (narxsiz) versiyani oladi. Backend ham
- * bu rollar uchun `purchase_price` maydonini butunlay olib tashlaydi —
- * shuning uchun `includePurchasePrice=false` bo'lsa ustunni qo'shmaymiz.
- */
-export function buildProductCsv(includePurchasePrice: boolean): CsvColumn<Product>[] {
-  return [
-    { header: 'SKU', value: (p) => p.sku },
-    { header: 'Mahsulot', value: (p) => p.name },
-    { header: 'Kategoriya', value: (p) => p.category?.name },
-    { header: 'Yetkazib beruvchi', value: (p) => p.supplier?.name },
-    { header: "O'lchov birligi", value: (p) => p.unit?.short_name },
-    ...(includePurchasePrice
-      ? [{ header: 'Kelish narxi', value: (p: Product) => p.purchase_price } as CsvColumn<Product>]
-      : []),
-    { header: 'Sotuv narxi', value: (p) => p.sale_price },
-    { header: 'Qoldiq', value: (p) => p.total_stock ?? 0 },
-    { header: 'Minimal qoldiq', value: (p) => p.min_stock },
-    { header: 'Holat', value: (p) => (p.is_active ? 'Faol' : 'Nofaol') },
-  ];
-}
 
 export default function ProductsPage() {
   const navigate = useNavigate();
@@ -207,6 +183,9 @@ export default function ProductsPage() {
     resolver: zodResolver(productSchema),
     defaultValues: EMPTY_FORM,
   });
+
+  // `useWatch` instead of `form.watch`: the latter opts the component out of memoization.
+  const mxikCode = useWatch({ control: form.control, name: 'mxik_code' });
 
   function openCreate() {
     setEditingProduct(null);
@@ -560,7 +539,7 @@ export default function ProductsPage() {
             label="MXIK/IKPU kodi"
             error={errors.mxik_code?.message}
             optional
-            hint={!form.watch('mxik_code') ? "To'ldirilmagan — fiskal chek uchun keyinroq kiritiladi" : undefined}
+            hint={!mxikCode ? "To'ldirilmagan — fiskal chek uchun keyinroq kiritiladi" : undefined}
           >
             <Input
               {...form.register('mxik_code')}

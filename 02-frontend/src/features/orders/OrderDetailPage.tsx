@@ -22,6 +22,7 @@ import {
   Field, FiscalStatusBadge, Input, LoadingBlock, Modal, Num, OrderStatusBadge, PageHeader,
   PaymentStatusBadge, Select, Table, TableWrap, Textarea, toast,
 } from '@/shared/ui';
+import { useNow } from '@/shared/hooks';
 // POS-05 (E2) / E1 — fiskal holat ushbu sahifaga ulanadi (`fiscal.api.ts`
 // ATAYLAB alohida modulda, `docs/ishlar/HOLAT.md` izolyatsiya qoidasi).
 import { useFiscalStatus, useRetryFiscal } from '@/features/fiscal/fiscal.api';
@@ -50,6 +51,7 @@ export default function OrderDetailPage() {
   const { id } = useParams<{ id: string }>();
   const orderId = Number(id);
   const qc = useQueryClient();
+  const now = useNow();
 
   // SEC-05 — rol har doim `useAuth()` dan RENDER VAQTIDA o'qiladi.
   const user = useAuth((s) => s.user);
@@ -416,7 +418,7 @@ export default function OrderDetailPage() {
                   value={
                     <span
                       className="t-small"
-                      style={new Date(order.due_date) < new Date() ? { color: 'var(--danger-500)', fontWeight: 600 } : undefined}
+                      style={new Date(order.due_date) < now ? { color: 'var(--danger-500)', fontWeight: 600 } : undefined}
                     >
                       {formatDateTime(order.due_date)}
                     </span>

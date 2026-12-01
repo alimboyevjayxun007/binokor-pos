@@ -76,7 +76,8 @@ vi.mock('@/shared/lib/api', () => ({
   IS_MOCK_MODE: false,
 }));
 
-import ProductsPage, { buildProductCsv } from './ProductsPage';
+import ProductsPage from './ProductsPage';
+import { buildProductCsv } from './products.csv';
 import { useAuth } from '@/features/auth/auth.store';
 
 function setRole(role: UserRole) {

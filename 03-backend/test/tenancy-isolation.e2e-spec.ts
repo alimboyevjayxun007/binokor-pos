@@ -15,9 +15,9 @@ import { DataSource } from 'typeorm';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
-import { AuditLog, Store, Unit, User, UserRole, UserStore } from '../src/database/entities/index.js';
+import { Store, Unit, User, UserStore } from '../src/database/entities/index.js';
 import { createUnit } from './helpers/fixtures.js';
-import { buildStoreFixture, createSessionForStore, type StoreFixtureIds } from './fixtures/two-store.fixture.js';
+import { buildStoreFixture, type StoreFixtureIds } from './fixtures/two-store.fixture.js';
 import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
 import { createSuperadminSession, deleteSuperadminSession, type RoleSession } from './helpers/roles.js';
 

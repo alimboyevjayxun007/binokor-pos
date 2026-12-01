@@ -89,8 +89,8 @@ describe('FiscalService — kalitsiz holat (NullFiscalAdapter)', () => {
     expect(saved[0]!.status).toBe(FiscalStatus.SOZLANMAGAN);
     // Hech qachon soxta "muvaffaqiyatli" emas — BRIEF.md 6-qoida.
     expect(saved[0]!.status).not.toBe(FiscalStatus.MUVAFFAQIYATLI);
-    expect(ordersRepo.update).toHaveBeenCalledWith(order.id, { fiscal_status: FiscalStatus.SOZLANMAGAN });
-    expect(auditLogs.record).toHaveBeenCalledTimes(1);
+    expect((ordersRepo.update as ReturnType<typeof vi.fn>).mock.calls).toContainEqual([order.id, { fiscal_status: FiscalStatus.SOZLANMAGAN }]);
+    expect((auditLogs.record as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(1);
     const auditCall = (auditLogs.record as ReturnType<typeof vi.fn>).mock.calls[0][0];
     expect(auditCall.action).toBe('FISCAL_NULL_ADAPTER');
     expect(auditCall.action.length).toBeLessThan(30);

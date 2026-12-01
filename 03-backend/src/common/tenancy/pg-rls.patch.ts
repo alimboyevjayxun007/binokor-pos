@@ -39,8 +39,9 @@ export function ensurePgRlsPatchApplied(): void {
   // Monkeypatch — TypeORM/pg'ning TypeScript overload imzolariga TO'LIQ
   // mos kelmaydi (ataylab runtime darajasida ulanadi), shuning uchun `any`
   // bilan ishlaymiz.
+  // `Reflect.get`: the method is invoked with an explicit `this` below.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const originalConnect: any = Pool.prototype.connect;
+  const originalConnect: any = Reflect.get(Pool.prototype, 'connect');
 
   // `pg.Pool.prototype.connect` ham Promise, ham callback shaklida
   // chaqirilishi mumkin (TypeORM — callback shaklida ishlatadi). Ikkisini

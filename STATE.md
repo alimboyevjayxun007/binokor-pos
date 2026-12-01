@@ -1,8 +1,9 @@
 ## Joriy holat
-- Branch zanjiri: chore/claude-rules -> fix/test-db-reset -> fix/seed-guard-secrets -> fix/tenant-context-pool -> fix/pagination-stability -> D | main: b5af70d (push qilingan, KRITIK nuqson hali unda)
-- Faol vazifa: tasdiqlangan A→E tuzatish rejasi (A, B, C tugadi; D boshlanmoqda)
+- Branch zanjiri: chore/claude-rules -> fix/test-db-reset -> fix/seed-guard-secrets -> fix/tenant-context-pool -> fix/pagination-stability -> chore/lint-warnings -> docs/architecture | main: b5af70d (push qilingan, KRITIK nuqson hali unda)
+- Faol vazifa: tasdiqlangan A→E tuzatish rejasi (A–D tugadi; E boshlanmoqda)
 
 ## Oxirgi o'zgarishlar
+- 2026-12-01 | arxitektor | D: lint 27 -> 0; ruxsat yozuvini yangilashda entity prototipi saqlanadi; CSV ustunlari products.csv.ts ga | testlar: ✅ unit 276, e2e 453, frontend 256, integratsiya 174/174
 - 2026-12-01 | arxitektor | C: sahifa chegarasi (usePageClamp) va barqaror ORDER BY (addStableOrder), superadmin ro'yxatlari ham | testlar: ✅ unit 276, e2e 453, frontend 256, integratsiya 174/174
 - 2026-12-01 | arxitektor | KRITIK tuzatish: RLS konteksti pool navbatida boshqa so'rovga o'tardi (cross-tenant o'qish/yozish xavfi); integratsiyadagi eskirgan sxema sonlari yangilandi | fayllar: pg-rls.patch.ts(+spec), integratsiya-test.py | testlar: ✅ unit 267, e2e 453, frontend 253, integratsiya 174/174
 - 2026-12-01 | arxitektor | B: seed production himoyasi va egasi roli bilan ulanish (seed ishlamayotgan edi), repodan DB parollari olib tashlandi, o'rnatish hujjati tuzatildi | testlar: unit 264, e2e 453, frontend 253 ✅; integratsiya ❌ 170/174 (B dan tashqari sabab, pastga qarang)
@@ -14,7 +15,7 @@
 - [x] A: test bazasi va timeout yamog'i
 - [x] KRITIK: RLS tenant konteksti (fix/tenant-context-pool) — [ ] main ga qo'shish va push (tasdiq kerak)
 - [x] B: seed himoyasi va parollar (foydalanuvchi `binokor_app` parolini almashtirishi kerak — git tarixida qolgan)
-- [ ] 27 ta lint ogohlantirishi
+- [x] D: lint toza
 - [x] C: worktree'lardagi ikki tuzatish ko'chirildi (worktree'larni o'chirish foydalanuvchi ixtiyorida)
 - [ ] docs/ARCHITECTURE.md, docs/DECISIONS.md, .claude/agents/, skills/
 

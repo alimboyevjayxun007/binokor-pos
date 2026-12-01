@@ -11,7 +11,6 @@ import { ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { describe, expect, it } from 'vitest';
 import { PermissionsGuard } from './permissions.guard.js';
-import { REQUIRE_PERMISSION_KEY } from '../decorators/require-permission.decorator.js';
 import type { AuthUser } from '../decorators/current-user.decorator.js';
 import { UserRole } from '../../database/entities/enums.js';
 

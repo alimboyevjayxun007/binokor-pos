@@ -121,7 +121,7 @@ export class SuperadminPermissionsService {
       const oldGranted: boolean | null = existing?.granted ?? null;
 
       const saved = existing
-        ? await this.userPermissions.save({ ...existing, granted: dto.granted, granted_by: actor.id })
+        ? await this.userPermissions.save(Object.assign(existing, { granted: dto.granted, granted_by: actor.id }))
         : await this.userPermissions.save(
             this.userPermissions.create({
               user_id: userId,
