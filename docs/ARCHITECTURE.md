@@ -1,0 +1,46 @@
+# Arxitektura — BINOKOR POS
+
+Qurilish mollari do'konlari uchun ko'p-do'konli POS/ERP. Tarix: `docs/ishlar/HOLAT.md`, qarorlar: [DECISIONS.md](DECISIONS.md).
+
+## Tuzilma
+| Papka | Mazmun |
+|---|---|
+| `03-backend/` | NestJS 12, TypeORM, PostgreSQL 18. Prefiks `/api/v1` |
+| `02-frontend/` | React 19, Vite 8, TanStack Query, Zustand, React Router 7, Tailwind 4 |
+| `04-database/` | SQL sxema va migratsiyalar, integratsiya testi, `reset-test-db.sh` |
+| `01-figma-dizayn/` | Dizayn freymlari va tokenlar |
+| `tekshiruvlar.sh` | Tekshiruv darvozasi (lint, testlar, build, invariantlar) |
+
+## Backend
+- `src/modules/<domen>/` — controller, service, `dto/`. Umumiy kod: `src/common/`.
+- Global guardlar tartibi: throttler (audit bilan) → JWT → `@Roles` → `@RequirePermission`.
+- Global interceptorlar tartibi: tenancy → javob shakli → audit. Xatolar `HttpExceptionFilter` orqali.
+- Javob: obyekt `{ data }`, ro'yxat `{ data, meta: { page, limit, total, totalPages } }`.
+- Sahifalanadigan har bir so'rov `addStableOrder` bilan tugaydi.
+
+## Ko'p-do'konlilik (tenant izolyatsiyasi)
+Ikki qatlam: servisdagi `store_id` filtri va PostgreSQL RLS.
+1. `JwtStrategy` har so'rovda do'kon va ruxsatlarni bazadan aniqlaydi (`storeId` mijozdan olinmaydi).
+2. `TenancyInterceptor` kontekstni `AsyncLocalStorage` ga qo'yadi.
+3. `pg-rls.patch.ts` ulanish so'ralgan paytdagi kontekstni shu ulanishga `set_config` bilan yozadi.
+4. Ilova cheklangan `binokor_app` roli bilan ulanadi (superuser RLS ni chetlab o'tadi).
+- Bypass faqat aniq chaqiriladi: `withSuperadminContext` / `runWithTenantContext({ bypass: true })`.
+- Boshqa do'kon resursi `404` qaytaradi. `store_id` ustunli yangi jadvalga RLS majburiy (`audit_logs` — hujjatlangan istisno).
+
+## Rollar
+`ADMIN`, `MENEJER`, `OMBORCHI`, `SOTUVCHI` (do'kon ichida) va `SUPERADMIN` (do'konlardan tashqarida: do'kon, xodim, ruxsat, audit).
+
+## Frontend
+- `src/features/<domen>/` sahifalar; `src/shared/{ui,lib,hooks,types}` umumiy qism; `src/app/` router, layout, guardlar.
+- Server holati — TanStack Query (`shared/lib/queryKeys.ts`), sessiya — Zustand (`auth.store.ts`).
+- Superadmin paneli alohida `SuperadminLayout` da.
+- MSW mock faqat dev rejimida.
+
+## Ma'lumotlar bazasi
+- Toza o'rnatish: `01-schema.sql` → `02-indexes.sql` → `03-views.sql`.
+- `04..29` fayllar faqat mavjud o'rnatishni yangilash uchun. TypeORM `synchronize` o'chirilgan.
+- Yangi o'zgarish: raqamli migratsiya **va** `01/02/03` ga ham.
+- `binokor_db` — haqiqiy ma'lumot; testlar `binokor_test` da (darvoza uni har yurishda qayta yaratadi).
+
+## Deploy
+Repoda Docker, Nginx va CI konfiguratsiyasi yo'q. Qo'lda chiqarish ro'yxati: [ISHGA-TUSHIRISH.md](ISHGA-TUSHIRISH.md).
