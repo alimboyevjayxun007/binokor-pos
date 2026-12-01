@@ -193,9 +193,19 @@ shu bazaga ulaydi (3000-port bo'sh bo'lishi kerak):
 ./tekshiruvlar.sh --integratsiya 1
 ```
 
-> ⚠️ `testlar/integratsiya-test.py` ni **to'g'ridan-to'g'ri yuritmang**: `PG_DB` berilmasa u
-> haqiqiy `binokor_db` ni tekshiradi, ma'lumotni esa 3000-portdagi server qaysi bazaga
-> ulangan bo'lsa, o'shanga yozadi.
+`testlar/integratsiya-test.py` ning standart bazasi — `binokor_test`. `PG_DB` oddiy baza nomi
+bo'lmasa yoki unda `test` so'zi uchramasa, skript birorta so'rov yubormasdan to'xtaydi.
+
+> ⚠️ Skriptni **to'g'ridan-to'g'ri yuritmang**. `PG_DB` faqat `psql` tekshiruvlari bazasini
+> tanlaydi; ma'lumot API orqali 3000-portdagi server qaysi bazaga ulangan bo'lsa, o'shanga
+> yoziladi. Skript buni **tekshirmaydi**: `npm run start:dev` bilan ko'tarilgan server
+> `binokor_db` ga ulangan bo'lsa, yozuvlar haqiqiy bazaga tushadi.
+
+Baza nomi himoyasining tekshiruvi (server ham, baza ham kerak emas):
+
+```bash
+python3 04-database/testlar/test_db_guard.py
+```
 
 [`hisobotlar/`](hisobotlar/) dagi fayllar 4-bosqich (2026-10-14, 37/37) natijasi. Hozir
 skriptda 174 ta tekshiruv bor.

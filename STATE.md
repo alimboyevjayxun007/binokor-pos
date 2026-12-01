@@ -1,8 +1,9 @@
 ## Joriy holat
-- Branch: claude | Oxirgi to'liq yashil kod commit: 1260d24 (undan keyin faqat izoh va hujjat)
-- Faol vazifa: ichki README lar yangilandi — main ga merge va push tasdiq kutmoqda
+- Branch: fix/integration-test-db-guard (`claude` dagi `432f7b0` ustidan) | Oxirgi to'liq yashil kod commit: 1260d24
+- Faol vazifa: integratsiya skripti baza nomi himoyasi — to'liq integratsiya progoni, merge va push kutmoqda; `432f7b0` (README lar) ham hali main da emas
 
 ## Oxirgi o'zgarishlar
+- 2026-12-01 | arxitektor | `integratsiya-test.py`: standart baza `binokor_test`, nomida `test` yo'q yoki oddiy nom bo'lmagan `PG_DB` so'rovlardan oldin rad etiladi | fayllar: 04-database/testlar, 04-database/README.md | testlar: ✅ `test_db_guard.py` 3/3; to'liq integratsiya yuritilmagan (worktree da env fayli va `node_modules` yo'q)
 - 2026-12-01 | arxitektor | 02, 03, 04 README lari kod bilan moslandi | fayllar: */README.md | testlar: kod o'zgarmadi
 - 2026-12-01 | arxitektor | ildiz README qayta yozildi, evolyutsiya hisobotiga 6–8-bosqichlar qo'shildi; birinchi superadmin qadamlari vaqtinchalik e2e bilan test bazasida sinaldi | fayllar: README.md, docs/EVOLYUTSIYA-HISOBOTI.md | testlar: kod o'zgarmadi
 - 2026-12-01 | arxitektor | ADR-9, ADR-10 (qabul qilingan xavf), ADR-3 bekor; ARCHITECTURE, skills, ACCEPTANCE-2, PRM-RUXSATLAR moslandi | testlar: kod mantig'i o'zgarmadi
@@ -22,7 +23,8 @@
 - [ ] `.claude/worktrees/` dagi ikki eski worktree (ixtiyoriy)
 
 ## Ma'lum muammolar / bloklar
-- XAVF: `integratsiya-test.py` ning standart `PG_DB` qiymati `binokor_db`; to'g'ridan-to'g'ri yuritilsa 3000-portdagi server bazasiga yozadi. README da ogohlantirildi, kod tuzatilmagan.
+- XAVF (qisman yopildi): `integratsiya-test.py` API orqali 3000-portdagi server bazasiga yozadi va u qaysi baza ekanini tekshirmaydi; to'g'ridan-to'g'ri yuritilmasin. Faqat o'qish bilan isbotlab bo'lmaydi: ma'lumot qaytaradigan endpointlar token talab qiladi, login esa `audit_logs` ga yozadi. To'liq yechim backend o'zgarishini talab qiladi (qaror kerak).
+- `test_db_guard.py` darvozaga ulanmagan, qo'lda yuritiladi.
 - Qabul qilingan xavf: `users.manage` rollar orasidagi chegarani kafolatlamaydi (ADR-10).
 - Ruxsatlar, qaror kerak:
   - o'rta: ruxsati olib qo'yilgan ADMIN yangi ADMIN yaratib cheklovni aylanib o'tadi
