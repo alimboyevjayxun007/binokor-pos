@@ -11,6 +11,7 @@ import {
   payments, products, stock, suppliers, supplierPayments, supplies, supplyItems, units, users,
   warehouses, warehouseTransfers, warehouseTransferItems, nextId,
 } from './db';
+import { rolePermissions } from './permissions';
 import type {
   AuditLog, CashShift, Category, Customer, DashboardReport, Order, OrderItem, Product, SalesReport,
   StockLevel, StockMovement, Supplier, Supply, SupplyItem, User, Warehouse, WarehouseTransfer,
@@ -298,7 +299,8 @@ const authHandlers = [
   http.get(`${BASE}/auth/me`, async ({ request }) => {
     await delay(120);
     const { user, response } = requireAuth(request, '/auth/me');
-    return response ?? ok(user);
+    if (!user) return response!;
+    return ok({ ...user, permissions: rolePermissions(user.role) });
   }),
 
   // O'RQ-547 — xodim o'z shaxsiy ma'lumotlarini eksport qiladi. `password_hash`

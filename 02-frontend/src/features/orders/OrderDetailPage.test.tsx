@@ -140,10 +140,11 @@ vi.mock('@/shared/lib/api', () => ({
 
 import OrderDetailPage from './OrderDetailPage';
 import { useAuth } from '@/features/auth/auth.store';
+import { rolePermissions } from '@/mocks/permissions';
 
 function setRole(role: UserRole) {
   useAuth.setState({
-    user: { id: 1, full_name: 'Test', email: 't@binokor.uz', role, phone: null, is_active: true, created_at: '', updated_at: '' },
+    user: { id: 1, full_name: 'Test', email: 't@binokor.uz', role, permissions: rolePermissions(role), phone: null, is_active: true, created_at: '', updated_at: '' },
     initialized: true,
   });
 }

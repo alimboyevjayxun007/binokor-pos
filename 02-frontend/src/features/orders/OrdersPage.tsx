@@ -26,7 +26,7 @@ import {
 } from '@/shared/ui';
 import type { TabItem } from '@/shared/ui';
 import { useDebouncedValue, usePageClamp } from '@/shared/hooks';
-import { canSell, isManager, useAuth } from '@/features/auth/auth.store';
+import { can, isManager, useAuth } from '@/features/auth/auth.store';
 
 type StatusTab = OrderStatus | 'ALL';
 
@@ -50,9 +50,9 @@ const ORDER_CSV: CsvColumn<Order>[] = [
 ];
 
 export default function OrdersPage() {
-  // SEC-05 — rol har doim `useAuth()` dan RENDER VAQTIDA o'qiladi.
+  // SEC-05 — ruxsat har doim `useAuth()` dan RENDER VAQTIDA o'qiladi.
   const user = useAuth((s) => s.user);
-  const canCreateOrder = canSell(user);
+  const canCreateOrder = can(user, 'orders.create');
   // UX-FIX (2026-11-14) — moliyaviy KPI kartalari ("Jami sotuv"/"To'langan"/
   // "To'lanmagan"/"O'rtacha chek") ilgari HECH QANDAY rol tekshiruvisiz
   // hisoblanardi: OMBORCHI `DashboardPage.tsx` dagi kabi himoyalanmagan
@@ -126,6 +126,7 @@ export default function OrdersPage() {
   const warehousesQuery = useQuery({
     queryKey: qk.warehouses.list({ limit: 200 }),
     queryFn: () => getList<Warehouse>('/warehouses', { limit: 200 }),
+    enabled: can(user, 'warehouses.read'),
   });
   const warehouses = warehousesQuery.data?.data ?? [];
 

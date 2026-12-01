@@ -40,11 +40,12 @@ vi.mock('@/shared/lib/api', () => ({
 
 import ProfilePage from './ProfilePage';
 import { useAuth } from '@/features/auth/auth.store';
+import { rolePermissions } from '@/mocks/permissions';
 
 function renderPage() {
   useAuth.setState({
     user: {
-      id: 1, full_name: 'Test Foydalanuvchi', email: 'test@binokor.uz', role: 'SOTUVCHI',
+      id: 1, full_name: 'Test Foydalanuvchi', email: 'test@binokor.uz', role: 'SOTUVCHI', permissions: rolePermissions('SOTUVCHI'),
       phone: '+998901234567', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
     },
     initialized: true,

@@ -16,6 +16,7 @@ import type { ListParams } from '@/shared/lib/api';
 import { formatMoney, formatPhone } from '@/shared/lib/format';
 import { qk } from '@/shared/lib/queryKeys';
 import type { Supplier } from '@/shared/types/domain';
+import { can, useAuth } from '@/features/auth/auth.store';
 
 const PHONE_REGEX = /^\+998\d{9}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -43,6 +44,8 @@ const EMPTY_FORM: SupplierFormValues = {
 export default function SuppliersPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const user = useAuth((s) => s.user);
+  const canManage = can(user, 'suppliers.manage');
 
   const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState('');
@@ -165,11 +168,11 @@ export default function SuppliersPage() {
       <PageHeader
         title="Yetkazib beruvchilar"
         subtitle={`Jami ${meta?.total ?? 0} ta yetkazib beruvchi`}
-        actions={
+        actions={canManage ? (
           <Button variant="primary" icon={<Plus size={18} />} onClick={openCreate}>
             Yangi yetkazib beruvchi
           </Button>
-        }
+        ) : undefined}
       />
 
       <div className="flex flex-col gap-5">
@@ -215,11 +218,11 @@ export default function SuppliersPage() {
               <EmptyState
                 title="Yetkazib beruvchilar topilmadi"
                 description="Filtr shartlarini o'zgartirib ko'ring yoki yangi yetkazib beruvchi qo'shing."
-                action={
+                action={canManage ? (
                   <Button variant="primary" icon={<Plus size={18} />} onClick={openCreate}>
                     Yangi yetkazib beruvchi
                   </Button>
-                }
+                ) : undefined}
               />
             ) : (
               <>
@@ -279,12 +282,16 @@ export default function SuppliersPage() {
                             <button type="button" className="icon-btn" aria-label="Batafsil" onClick={() => navigate(`/suppliers/${supplier.id}`)}>
                               <Eye size={16} />
                             </button>
-                            <button type="button" className="icon-btn" aria-label="Tahrirlash" onClick={() => openEdit(supplier)}>
-                              <Pencil size={16} />
-                            </button>
-                            <button type="button" className="icon-btn" aria-label="O'chirish" onClick={() => setDeleting(supplier)}>
-                              <Trash2 size={16} />
-                            </button>
+                            {canManage ? (
+                              <>
+                                <button type="button" className="icon-btn" aria-label="Tahrirlash" onClick={() => openEdit(supplier)}>
+                                  <Pencil size={16} />
+                                </button>
+                                <button type="button" className="icon-btn" aria-label="O'chirish" onClick={() => setDeleting(supplier)}>
+                                  <Trash2 size={16} />
+                                </button>
+                              </>
+                            ) : null}
                           </RowActions>
                         </td>
                       </tr>

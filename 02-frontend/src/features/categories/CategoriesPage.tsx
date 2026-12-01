@@ -10,6 +10,7 @@ import {
 } from '@/shared/ui';
 import { apiErrorMessage, deleteItem, getList, patchItem, postItem } from '@/shared/lib/api';
 import { qk } from '@/shared/lib/queryKeys';
+import { can, useAuth } from '@/features/auth/auth.store';
 import type { Category } from '@/shared/types/domain';
 
 const categorySchema = z.object({
@@ -24,6 +25,8 @@ const EMPTY_FORM: CategoryFormValues = { name: '', parent_id: '', description: '
 
 export default function CategoriesPage() {
   const queryClient = useQueryClient();
+  const user = useAuth((s) => s.user);
+  const canManage = can(user, 'categories.manage');
 
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
@@ -136,7 +139,9 @@ export default function CategoriesPage() {
       <PageHeader
         title="Kategoriyalar"
         subtitle={`${ildizSoni} ta asosiy va ${ichkiSoni} ta ichki kategoriya`}
-        actions={<Button variant="primary" icon={<Plus size={18} />} onClick={openCreate}>Yangi kategoriya</Button>}
+        actions={canManage ? (
+          <Button variant="primary" icon={<Plus size={18} />} onClick={openCreate}>Yangi kategoriya</Button>
+        ) : undefined}
       />
 
       <div className="flex flex-col gap-5">
@@ -167,7 +172,9 @@ export default function CategoriesPage() {
           <EmptyState
             title="Kategoriyalar topilmadi"
             description="Filtr shartlarini o'zgartirib ko'ring yoki yangi kategoriya qo'shing."
-            action={<Button variant="primary" icon={<Plus size={18} />} onClick={openCreate}>Yangi kategoriya</Button>}
+            action={canManage ? (
+              <Button variant="primary" icon={<Plus size={18} />} onClick={openCreate}>Yangi kategoriya</Button>
+            ) : undefined}
           />
         ) : (
           <div className="flex flex-col gap-4">
@@ -186,14 +193,16 @@ export default function CategoriesPage() {
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
                     <span className="t-small muted whitespace-nowrap">{root.product_count ?? 0} ta mahsulot</span>
-                    <RowActions>
-                      <button type="button" className="icon-btn" aria-label="Tahrirlash" onClick={() => openEdit(root)}>
-                        <Pencil size={16} />
-                      </button>
-                      <button type="button" className="icon-btn" aria-label="O'chirish" onClick={() => setDeleting(root)}>
-                        <Trash2 size={16} />
-                      </button>
-                    </RowActions>
+                    {canManage ? (
+                      <RowActions>
+                        <button type="button" className="icon-btn" aria-label="Tahrirlash" onClick={() => openEdit(root)}>
+                          <Pencil size={16} />
+                        </button>
+                        <button type="button" className="icon-btn" aria-label="O'chirish" onClick={() => setDeleting(root)}>
+                          <Trash2 size={16} />
+                        </button>
+                      </RowActions>
+                    ) : null}
                   </div>
                 </div>
 
@@ -211,14 +220,16 @@ export default function CategoriesPage() {
                         </div>
                         <div className="flex items-center gap-3 shrink-0">
                           <span className="t-small muted whitespace-nowrap">{child.product_count ?? 0} ta mahsulot</span>
-                          <RowActions>
-                            <button type="button" className="icon-btn" aria-label="Tahrirlash" onClick={() => openEdit(child)}>
-                              <Pencil size={16} />
-                            </button>
-                            <button type="button" className="icon-btn" aria-label="O'chirish" onClick={() => setDeleting(child)}>
-                              <Trash2 size={16} />
-                            </button>
-                          </RowActions>
+                          {canManage ? (
+                            <RowActions>
+                              <button type="button" className="icon-btn" aria-label="Tahrirlash" onClick={() => openEdit(child)}>
+                                <Pencil size={16} />
+                              </button>
+                              <button type="button" className="icon-btn" aria-label="O'chirish" onClick={() => setDeleting(child)}>
+                                <Trash2 size={16} />
+                              </button>
+                            </RowActions>
+                          ) : null}
                         </div>
                       </div>
                     ))}

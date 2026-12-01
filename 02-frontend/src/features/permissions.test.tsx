@@ -1,0 +1,554 @@
+/**
+ * PRM — buttons, blocks and requests inside pages follow the effective
+ * permissions: with the code a place is rendered, without it it is not, and no
+ * page fires a request the user is not allowed to make.
+ */
+import { render, screen, waitFor, within, type RenderResult } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactElement } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { rolePermissions } from '@/mocks/permissions';
+import type { UserRole } from '@/shared/types/domain';
+import type { PermissionCode } from '@/shared/types/permissions';
+
+const { fake, getListMock, getItemMock, postItemMock, patchItemMock } = vi.hoisted(() => {
+  const warehouse = { id: 1, name: 'Markaziy ombor', address: null, manager_id: null, is_active: true, created_at: '' };
+  const product = {
+    id: 1, sku: 'SM-001', name: 'Sement M400', category_id: 1, unit_id: 1, supplier_id: 1, purchase_price: 1000,
+    sale_price: 2000, min_stock: 5, description: null, image_url: null, is_active: true, created_at: '', updated_at: '',
+    mxik_code: null, category: { id: 1, name: 'Sementlar' }, supplier: { id: 1, name: 'Qizilqum AJ' },
+    unit: { id: 1, name: 'Qop', short_name: 'qop' }, total_stock: 50, stock_level: 'YETARLI', warehouse_stock: 50,
+  };
+  const customer = {
+    id: 1, full_name: 'Test Mijoz', type: 'JISMONIY', phone: '+998901112233', email: null, address: 'Chilonzor',
+    inn: null, debt: 5000, created_at: '', updated_at: '',
+  };
+  const supplier = {
+    id: 1, name: 'Qizilqum AJ', contact_person: null, phone: null, email: null, address: null, inn: null,
+    is_active: true, created_at: '', product_count: 1, debt: 600000,
+  };
+  const order = {
+    id: 1, order_number: 'SOT-2026-000001', customer_id: 1, warehouse_id: 1, user_id: 1, status: 'YANGI',
+    payment_status: 'QISMAN', subtotal: 100000, discount: 0, total_amount: 100000, paid_amount: 40000, note: null,
+    created_at: '2026-01-01T10:00:00.000Z', updated_at: '', items: [], payments: [], fiscal_status: 'XATOLIK',
+    delivery_status: 'TAYINLANDI', delivery_user_id: 7, customer: { id: 1, full_name: 'Test Mijoz', type: 'JISMONIY' },
+  };
+  const state = {
+    product: product as Record<string, unknown>,
+    customer: customer as Record<string, unknown>,
+    openShift: true,
+    initial: { product, customer },
+  };
+
+  function list(url: string): unknown[] {
+    switch (url) {
+      case '/warehouses': return [warehouse];
+      case '/products': case '/products/low-stock': return [state.product];
+      case '/categories': return [{ id: 1, name: 'Sementlar', slug: 's', parent_id: null, description: null, created_at: '' }];
+      case '/units': return [{ id: 1, name: 'Qop', short_name: 'qop' }];
+      case '/suppliers': return [supplier];
+      case '/customers': return [state.customer];
+      case '/orders': return [order];
+      case '/stock': return [{
+        product_id: 1, sku: 'SM-001', name: 'Sement M400', unit: 'qop', min_stock: 5, total: 50, level: 'YETARLI',
+        value: 1000, per_warehouse: [{ warehouse_id: 1, warehouse_name: 'Markaziy ombor', quantity: 50 }],
+      }];
+      case '/stock-movements': return [{
+        id: 1, product_id: 1, warehouse_id: 1, user_id: 1, type: 'KIRIM', quantity: 3, unit_price: 1,
+        note: null, created_at: '2026-01-01T10:00:00.000Z', product: { id: 1, name: 'Sement M400', sku: 'SM-001' },
+      }];
+      case '/warehouse-transfers': return [{
+        id: 3, from_warehouse_id: 1, to_warehouse_id: 2, status: 'YUBORILDI', sent_by: 1, received_by: null,
+        sent_at: '2026-01-01T10:00:00.000Z', received_at: null, note: null,
+      }];
+      case '/supplies': case '/cash-shifts': return [];
+      case '/users': return [
+        { id: 1, full_name: 'Boshliq Admin', email: 'a@b.uz', role: 'ADMIN', phone: null, is_active: false, created_at: '', updated_at: '' },
+        { id: 2, full_name: 'Oddiy Sotuvchi', email: 's@b.uz', role: 'SOTUVCHI', phone: null, is_active: true, created_at: '', updated_at: '' },
+      ];
+      default: throw new Error(`unexpected getList: ${url}`);
+    }
+  }
+
+  function item(url: string): unknown {
+    switch (url) {
+      case '/reports/dashboard': return {
+        monthly_sales: 1, monthly_sales_delta: 0, active_customers: 1, active_customers_delta: 0, low_stock_count: 0,
+        low_stock_delta: 0, unpaid_amount: 1, unpaid_delta: 0, sales_chart: [], category_share: [],
+        recent_orders: [order], low_stock_items: [],
+      };
+      case '/reports/sales': return {
+        total_revenue: 1, order_count: 1, average_check: 1, net_profit: 1, net_profit_delta: 0,
+        monthly: [], top_products: [], top_customers: [],
+      };
+      case '/orders/1': return order;
+      case '/orders/delivery-candidates': return [{ id: 7, full_name: 'Yetkazuvchi', role: 'OMBORCHI' }];
+      case '/fiscal/orders/1': return { order_id: 1, fiscal_status: 'XATOLIK', receipts: [] };
+      case '/config/receipt': return { legal_name: 'X', inn: null, address: null, phone: null, fiscal_module_number: null };
+      case '/products/1': return state.product;
+      case '/suppliers/1': return supplier;
+      case '/suppliers/1/statement': return {
+        supplier: { id: 1, name: 'Qizilqum AJ' }, from: null, to: null, opening_balance: 0, lines: [], closing_balance: 0,
+      };
+      case '/stock/summary': return {
+        product_count: 1, total_value: 1, warehouses: [], levels: { YETARLI: 1, KAM: 0, KRITIK: 0 },
+      };
+      case '/cash-shifts/current':
+        if (!state.openShift) throw Object.assign(new Error('not found'), { response: { status: 404 } });
+        return { id: 9, warehouse_id: 1, status: 'OCHIQ', opened_at: '2026-01-01T10:00:00.000Z', starting_cash: 0, expected_cash: 0 };
+      default: throw new Error(`unexpected getItem: ${url}`);
+    }
+  }
+
+  return {
+    fake: state,
+    getListMock: vi.fn(async (url: string, _params?: unknown) => {
+      const data = list(url);
+      return { data, meta: { page: 1, limit: 20, total: data.length, totalPages: 1 } };
+    }),
+    getItemMock: vi.fn(async (url: string, _params?: unknown) => item(url)),
+    postItemMock: vi.fn(async (_url: string, _body?: unknown) => ({})),
+    patchItemMock: vi.fn(async (_url: string, _body?: unknown) => ({})),
+  };
+});
+
+vi.mock('@/shared/lib/api', () => ({
+  getList: getListMock,
+  getItem: getItemMock,
+  postItem: postItemMock,
+  patchItem: patchItemMock,
+  deleteItem: vi.fn(),
+  tokenStore: { get: () => null, set: vi.fn(), clear: vi.fn() },
+  apiErrorMessage: () => 'xato',
+  API_BASE_URL: '/api/v1',
+  IS_MOCK_MODE: false,
+}));
+
+import { useAuth } from '@/features/auth/auth.store';
+import CashShiftPage from './cash-shifts/CashShiftPage';
+import CategoriesPage from './categories/CategoriesPage';
+import CustomersPage from './customers/CustomersPage';
+import DashboardPage from './dashboard/DashboardPage';
+import NewOrderPage from './orders/NewOrderPage';
+import OrderDetailPage from './orders/OrderDetailPage';
+import OrdersPage from './orders/OrdersPage';
+import ProductDetailPage from './products/ProductDetailPage';
+import ProductsPage from './products/ProductsPage';
+import ProfilePage from './profile/ProfilePage';
+import ReportsPage from './reports/ReportsPage';
+import SupplierDetailPage from './suppliers/SupplierDetailPage';
+import SuppliersPage from './suppliers/SuppliersPage';
+import UsersPage from './users/UsersPage';
+import MovementsPage from './warehouse/MovementsPage';
+import StockPage from './warehouse/StockPage';
+import WarehouseTransfersPage from './warehouse/WarehouseTransfersPage';
+import { NewMovementForm } from './warehouse/NewMovementForm';
+
+interface Overrides { grant?: PermissionCode[]; revoke?: PermissionCode[] }
+
+function signIn(role: UserRole, { grant = [], revoke = [] }: Overrides = {}) {
+  signInWith(role, [...rolePermissions(role).filter((c) => !revoke.includes(c)), ...grant]);
+}
+
+function signInWith(role: UserRole, permissions: PermissionCode[]) {
+  useAuth.setState({
+    user: { id: 1, full_name: 'Test', email: 't@binokor.uz', role, permissions, phone: null, is_active: true, created_at: '', updated_at: '' },
+    initialized: true,
+  });
+}
+
+let client: QueryClient;
+
+function renderPage(element: ReactElement, path = '/', pattern = path): RenderResult {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path={pattern} element={element} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+/** Waits until every enabled query has answered. */
+async function settled() {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+}
+
+const requested = () => [...getListMock.mock.calls, ...getItemMock.mock.calls].map((c) => c[0]);
+
+const button = (name: string) => screen.queryByRole('button', { name });
+const text = (value: string) => screen.queryByText(value);
+
+const pages = {
+  dashboard: () => renderPage(<DashboardPage />),
+  orders: () => renderPage(<OrdersPage />),
+  newOrder: () => renderPage(<NewOrderPage />),
+  order: () => renderPage(<OrderDetailPage />, '/orders/1', '/orders/:id'),
+  cash: () => renderPage(<CashShiftPage />),
+  customers: () => renderPage(<CustomersPage />),
+  categories: () => renderPage(<CategoriesPage />),
+  products: () => renderPage(<ProductsPage />),
+  product: () => renderPage(<ProductDetailPage />, '/products/1', '/products/:id'),
+  stock: () => renderPage(<StockPage />),
+  movements: () => renderPage(<MovementsPage />),
+  transfers: () => renderPage(<WarehouseTransfersPage />),
+  suppliers: () => renderPage(<SuppliersPage />),
+  supplier: () => renderPage(<SupplierDetailPage />, '/suppliers/1', '/suppliers/:id'),
+  reports: () => renderPage(<ReportsPage />),
+  users: () => renderPage(<UsersPage />),
+  profile: () => renderPage(<ProfilePage />),
+};
+
+interface Place {
+  name: string;
+  page: keyof typeof pages;
+  code: PermissionCode;
+  /** A role that does NOT have the code by default (used for the grant case). */
+  without: UserRole;
+  /** Extra codes the grant case needs so that the place can exist at all. */
+  also?: PermissionCode[];
+  openShift?: boolean;
+  find: () => HTMLElement | null;
+}
+
+const PLACES: Place[] = [
+  { name: 'dashboard "Yangi sotuv"', page: 'dashboard', code: 'orders.create', without: 'OMBORCHI', find: () => button('Yangi sotuv') },
+  { name: 'orders "Yangi sotuv"', page: 'orders', code: 'orders.create', without: 'OMBORCHI', find: () => button('Yangi sotuv') },
+  { name: 'order status select', page: 'order', code: 'orders.update_status', without: 'SOTUVCHI', find: () => screen.queryByLabelText('Sotuv holati') },
+  { name: 'order cancel', page: 'order', code: 'orders.update_status', without: 'SOTUVCHI', find: () => button('Bekor qilish') },
+  { name: 'order add payment', page: 'order', code: 'orders.payments.create', without: 'OMBORCHI', find: () => button("To'lov qo'shish") },
+  { name: 'order print', page: 'order', code: 'orders.payments.create', without: 'OMBORCHI', find: () => button('Chek (80mm)') },
+  { name: 'order fiscal retry', page: 'order', code: 'fiscal.retry', without: 'OMBORCHI', find: () => button('Qayta urinish') },
+  { name: 'order assign delivery', page: 'order', code: 'orders.delivery.assign', without: 'SOTUVCHI', also: ['orders.delivery_candidates.read'], find: () => button('Tayinlash') },
+  { name: 'cash current shift', page: 'cash', code: 'cash_shifts.current.read', without: 'OMBORCHI', find: () => text('Joriy smena') },
+  { name: 'cash open', page: 'cash', code: 'cash_shifts.open', without: 'OMBORCHI', also: ['cash_shifts.current.read'], openShift: false, find: () => button('Smenani ochish') },
+  { name: 'cash close', page: 'cash', code: 'cash_shifts.close', without: 'OMBORCHI', also: ['cash_shifts.current.read'], find: () => button('Smenani yopish (Z-hisobot)') },
+  { name: 'cash force close', page: 'cash', code: 'cash_shifts.force_close', without: 'SOTUVCHI', find: () => button('Majburan yopish (boshqa kassirning smenasi)') },
+  { name: 'cash history', page: 'cash', code: 'cash_shifts.read', without: 'SOTUVCHI', find: () => text('Smenalar tarixi') },
+  { name: 'customer create', page: 'customers', code: 'customers.create', without: 'OMBORCHI', find: () => button('Yangi mijoz') },
+  { name: 'customer edit', page: 'customers', code: 'customers.update', without: 'OMBORCHI', find: () => button('Tahrirlash') },
+  { name: 'customer delete', page: 'customers', code: 'customers.delete', without: 'SOTUVCHI', find: () => button("O'chirish") },
+  { name: 'customer pay debt', page: 'customers', code: 'customers.payments.create', without: 'OMBORCHI', find: () => button("To'lov qabul qilish") },
+  { name: 'new order add customer', page: 'newOrder', code: 'customers.create', without: 'OMBORCHI', find: () => button("Yangi mijoz qo'shish") },
+  { name: 'category create', page: 'categories', code: 'categories.manage', without: 'SOTUVCHI', find: () => button('Yangi kategoriya') },
+  { name: 'category edit', page: 'categories', code: 'categories.manage', without: 'SOTUVCHI', find: () => button('Tahrirlash') },
+  { name: 'category delete', page: 'categories', code: 'categories.manage', without: 'SOTUVCHI', find: () => button("O'chirish") },
+  { name: 'product create', page: 'products', code: 'products.create', without: 'SOTUVCHI', find: () => button('Yangi mahsulot') },
+  { name: 'product edit', page: 'products', code: 'products.update', without: 'SOTUVCHI', find: () => button('Tahrirlash') },
+  { name: 'product delete', page: 'products', code: 'products.delete', without: 'SOTUVCHI', find: () => button("O'chirish") },
+  { name: 'product detail edit', page: 'product', code: 'products.update', without: 'SOTUVCHI', find: () => button('Tahrirlash') },
+  { name: 'product detail delete', page: 'product', code: 'products.delete', without: 'SOTUVCHI', find: () => button("O'chirish") },
+  { name: 'product detail receive', page: 'product', code: 'stock_movements.create', without: 'SOTUVCHI', find: () => button('Kirim qilish') },
+  { name: 'product detail warehouses', page: 'product', code: 'stock.read', without: 'SOTUVCHI', find: () => text("Omborlar bo'yicha qoldiq") },
+  { name: 'product detail movements', page: 'product', code: 'stock_movements.read', without: 'SOTUVCHI', find: () => text('Oxirgi harakatlar') },
+  { name: 'product detail statistics', page: 'product', code: 'stock_movements.read', without: 'SOTUVCHI', find: () => text('Statistika (30 kun)') },
+  { name: 'stock "Kirim qilish" link', page: 'stock', code: 'stock_movements.read', without: 'SOTUVCHI', find: () => button('Kirim qilish') },
+  { name: 'movements header buttons', page: 'movements', code: 'stock_movements.create', without: 'SOTUVCHI', find: () => screen.queryAllByRole('button', { name: 'Korreksiya' })[0] ?? null },
+  { name: 'movements form', page: 'movements', code: 'stock_movements.create', without: 'SOTUVCHI', find: () => text("Yangi harakat qo'shish") },
+  { name: 'transfer create', page: 'transfers', code: 'warehouse_transfers.manage', without: 'SOTUVCHI', find: () => button("Yangi ko'chirish") },
+  { name: 'transfer receive', page: 'transfers', code: 'warehouse_transfers.manage', without: 'SOTUVCHI', find: () => button('Qabul qilish') },
+  { name: 'supplier create', page: 'suppliers', code: 'suppliers.manage', without: 'SOTUVCHI', find: () => button('Yangi yetkazib beruvchi') },
+  { name: 'supplier edit', page: 'suppliers', code: 'suppliers.manage', without: 'SOTUVCHI', find: () => button('Tahrirlash') },
+  { name: 'supplier delete', page: 'suppliers', code: 'suppliers.manage', without: 'SOTUVCHI', find: () => button("O'chirish") },
+  { name: 'supplier new invoice', page: 'supplier', code: 'supplies.manage', without: 'SOTUVCHI', find: () => button('Yangi faktura') },
+  { name: 'supplier invoices', page: 'supplier', code: 'supplies.manage', without: 'SOTUVCHI', find: () => text('Fakturalar') },
+  { name: 'supplier payment', page: 'supplier', code: 'suppliers.payments.create', without: 'SOTUVCHI', find: () => button("To'lov qilish") },
+  { name: 'supplier statement', page: 'supplier', code: 'suppliers.statement.read', without: 'SOTUVCHI', find: () => text('Akt sverka') },
+  { name: 'profile order count', page: 'profile', code: 'orders.read', without: 'SUPERADMIN', find: () => text('Jami sotuvlar') },
+  { name: 'profile activity', page: 'profile', code: 'stock_movements.read', without: 'SUPERADMIN', find: () => text('Oxirgi faoliyat') },
+  { name: 'dashboard "all orders"', page: 'dashboard', code: 'orders.read', without: 'SUPERADMIN', find: () => button("Hammasini ko'rish") },
+];
+
+beforeEach(() => {
+  getListMock.mockClear();
+  getItemMock.mockClear();
+  postItemMock.mockClear();
+  patchItemMock.mockClear();
+  fake.product = fake.initial.product;
+  fake.customer = fake.initial.customer;
+  fake.openShift = true;
+});
+
+afterEach(() => {
+  useAuth.setState({ user: null, initialized: true });
+});
+
+describe.each(PLACES)('$name ($code)', ({ page, code, without, also = [], openShift = true, find }) => {
+  it('is rendered when the code is granted', async () => {
+    fake.openShift = openShift;
+    signIn(without, { grant: [code, ...also] });
+    pages[page]();
+    await waitFor(() => expect(find()).toBeInTheDocument());
+  });
+
+  it('is not rendered when ADMIN has the code revoked', async () => {
+    fake.openShift = openShift;
+    signIn('ADMIN', { revoke: [code] });
+    pages[page]();
+    await settled();
+    expect(find()).not.toBeInTheDocument();
+  });
+});
+
+describe('delivery completion', () => {
+  const done = () => button('Yetkazildi');
+
+  it('assigned OMBORCHI sees it by default and loses it on revoke', async () => {
+    signIn('OMBORCHI');
+    useAuth.setState((s) => ({ user: { ...s.user!, id: 7 } }));
+    pages.order();
+    await waitFor(() => expect(done()).toBeInTheDocument());
+  });
+
+  it('is hidden for the assigned OMBORCHI without the code', async () => {
+    signIn('OMBORCHI', { revoke: ['orders.delivery.complete'] });
+    useAuth.setState((s) => ({ user: { ...s.user!, id: 7 } }));
+    pages.order();
+    await settled();
+    expect(done()).not.toBeInTheDocument();
+  });
+
+  it("stays hidden for an OMBORCHI who is not the assigned one", async () => {
+    signIn('OMBORCHI');
+    pages.order();
+    await settled();
+    expect(done()).not.toBeInTheDocument();
+  });
+
+  it('is shown to an assigned SOTUVCHI who was granted the code', async () => {
+    signIn('SOTUVCHI', { grant: ['orders.delivery.complete'] });
+    useAuth.setState((s) => ({ user: { ...s.user!, id: 7 } }));
+    pages.order();
+    await waitFor(() => expect(done()).toBeInTheDocument());
+  });
+
+  it("stays hidden for a granted SOTUVCHI on somebody else's delivery (the backend rejects it)", async () => {
+    signIn('SOTUVCHI', { grant: ['orders.delivery.complete'] });
+    pages.order();
+    await settled();
+    expect(done()).not.toBeInTheDocument();
+  });
+
+  it.each<UserRole>(['ADMIN', 'MENEJER'])('stays hidden for %s by default, as before', async (role) => {
+    signIn(role);
+    pages.order();
+    await settled();
+    expect(done()).not.toBeInTheDocument();
+  });
+});
+
+/** Endpoint -> code, as in the backend `route-permission-map.ts` (GET only). */
+const READ_CODES: Array<[RegExp, PermissionCode]> = [
+  [/^\/reports\/dashboard$/, 'reports.dashboard'],
+  [/^\/reports\/sales$/, 'reports.sales'],
+  [/^\/orders\/delivery-candidates$/, 'orders.delivery_candidates.read'],
+  [/^\/orders(\/\d+)?$/, 'orders.read'],
+  [/^\/fiscal\/orders\/\d+$/, 'fiscal.status.read'],
+  [/^\/config\/receipt$/, 'shop_config.read'],
+  [/^\/products(\/.*)?$/, 'products.read'],
+  [/^\/categories$/, 'categories.read'],
+  [/^\/units$/, 'units.read'],
+  [/^\/warehouses$/, 'warehouses.read'],
+  [/^\/suppliers\/\d+\/statement$/, 'suppliers.statement.read'],
+  [/^\/suppliers(\/\d+)?$/, 'suppliers.read'],
+  [/^\/supplies$/, 'supplies.manage'],
+  [/^\/customers$/, 'customers.read'],
+  [/^\/stock(\/summary)?$/, 'stock.read'],
+  [/^\/stock-movements$/, 'stock_movements.read'],
+  [/^\/warehouse-transfers$/, 'warehouse_transfers.manage'],
+  [/^\/cash-shifts\/current$/, 'cash_shifts.current.read'],
+  [/^\/cash-shifts$/, 'cash_shifts.read'],
+  [/^\/users$/, 'users.manage'],
+];
+
+/** Page -> the least its route requires. `units.read`/`shop_config.read` cannot be revoked. */
+const MINIMAL: Array<[keyof typeof pages, PermissionCode[]]> = [
+  ['dashboard', ['reports.dashboard']],
+  ['orders', ['orders.read']],
+  ['newOrder', ['orders.create']],
+  ['order', ['orders.read']],
+  ['cash', ['cash_shifts.current.read']],
+  ['cash', ['cash_shifts.read']],
+  ['customers', ['customers.read']],
+  ['categories', ['categories.read', 'categories.manage']],
+  ['products', ['products.read']],
+  ['product', ['products.read']],
+  ['stock', ['stock.read']],
+  ['movements', ['stock_movements.read']],
+  ['movements', ['stock_movements.read', 'stock_movements.create']],
+  ['transfers', ['warehouse_transfers.manage']],
+  ['suppliers', ['suppliers.read']],
+  ['supplier', ['suppliers.read']],
+  ['reports', ['reports.sales']],
+  ['users', ['users.manage']],
+  ['profile', []],
+];
+
+describe.each(MINIMAL)('no forbidden requests: %s with %j', (page, codes) => {
+  it('only calls endpoints the user is allowed to call', async () => {
+    const allowed: PermissionCode[] = [...codes, 'units.read', 'shop_config.read'];
+    signInWith('SOTUVCHI', allowed);
+    pages[page]();
+    await settled();
+
+    const forbidden = requested().filter((url) => {
+      const match = READ_CODES.find(([pattern]) => pattern.test(url));
+      if (!match) throw new Error(`unmapped url: ${url}`);
+      return !allowed.includes(match[1]);
+    });
+    expect(forbidden).toEqual([]);
+  });
+});
+
+describe('forms stay usable and safe under overrides', () => {
+  it('movement form without stock.read does not block an outgoing movement', async () => {
+    signIn('OMBORCHI', { revoke: ['stock.read'] });
+    renderPage(<NewMovementForm type="CHIQIM" onTypeChange={() => {}} />);
+    await settled();
+    const user = userEvent.setup();
+    const [warehouse, product] = screen.getAllByRole('combobox');
+    await user.selectOptions(warehouse!, '1');
+    await user.selectOptions(product!, '1');
+    await user.type(screen.getAllByRole('spinbutton')[0]!, '2');
+
+    expect(screen.queryByText("Omborda yetarli qoldiq yo'q")).not.toBeInTheDocument();
+    expect(requested()).not.toContain('/stock');
+    await user.click(screen.getByRole('button', { name: 'Chiqimni saqlash' }));
+    await waitFor(() => expect(postItemMock).toHaveBeenCalledTimes(1));
+  });
+
+  it('editing a customer with masked contacts does not overwrite them', async () => {
+    // The backend deletes these keys for OMBORCHI (field-level masking).
+    fake.customer = { id: 1, full_name: 'Test Mijoz', type: 'YURIDIK', debt: 0, created_at: '', updated_at: '' };
+    signIn('OMBORCHI', { grant: ['customers.update'] });
+    pages.customers();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Tahrirlash' }));
+
+    const dialog = within(screen.getByRole('dialog'));
+    for (const label of ['Telefon', 'Email', 'INN', 'Manzil']) {
+      expect(dialog.queryByText(label)).not.toBeInTheDocument();
+    }
+    await user.click(dialog.getByRole('button', { name: 'Saqlash' }));
+
+    await waitFor(() => expect(patchItemMock).toHaveBeenCalledTimes(1));
+    const body = patchItemMock.mock.calls[0]![1] as Record<string, unknown>;
+    expect(body).toMatchObject({ full_name: 'Test Mijoz', type: 'YURIDIK' });
+    for (const key of ['phone', 'email', 'inn', 'address']) expect(body).not.toHaveProperty(key);
+  });
+
+  it('editing a customer with visible contacts still sends them', async () => {
+    signIn('SOTUVCHI');
+    pages.customers();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Tahrirlash' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Saqlash' }));
+
+    await waitFor(() => expect(patchItemMock).toHaveBeenCalledTimes(1));
+    expect(patchItemMock.mock.calls[0]![1]).toMatchObject({ phone: '+998901112233', address: 'Chilonzor' });
+  });
+
+  it('editing a product with a masked purchase price leaves it untouched', async () => {
+    const masked: Record<string, unknown> = { ...fake.initial.product };
+    delete masked.purchase_price;
+    fake.product = masked;
+    signIn('SOTUVCHI', { grant: ['products.update'] });
+    pages.products();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Tahrirlash' }));
+
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.queryByText('Kelish narxi')).not.toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Saqlash' }));
+
+    await waitFor(() => expect(patchItemMock).toHaveBeenCalledTimes(1));
+    const body = patchItemMock.mock.calls[0]![1] as Record<string, unknown>;
+    expect(body).toMatchObject({ sale_price: 2000, supplier_id: 1 });
+    expect(body).not.toHaveProperty('purchase_price');
+  });
+
+  it('keeps the current supplier selectable without suppliers.read', async () => {
+    signIn('MENEJER', { revoke: ['suppliers.read'] });
+    pages.products();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Tahrirlash' }));
+
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByRole('option', { name: 'Qizilqum AJ' })).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Saqlash' }));
+    await waitFor(() => expect(patchItemMock).toHaveBeenCalledTimes(1));
+    expect(patchItemMock.mock.calls[0]![1]).toMatchObject({ supplier_id: 1, purchase_price: 1000 });
+  });
+});
+
+describe('field-level blocks stay role based', () => {
+  it('granting orders.create to OMBORCHI does not reveal financial KPI', async () => {
+    signIn('OMBORCHI', { grant: ['orders.create'] });
+    pages.dashboard();
+    expect(await screen.findByText('Faol mijozlar')).toBeInTheDocument();
+    expect(screen.queryByText('Oylik sotuv')).not.toBeInTheDocument();
+    expect(screen.queryByText("To'lanmagan")).not.toBeInTheDocument();
+  });
+
+  it('granting products.update does not reveal the price block', async () => {
+    signIn('SOTUVCHI', { grant: ['products.update'] });
+    pages.product();
+    expect(await screen.findByRole('button', { name: 'Tahrirlash' })).toBeInTheDocument();
+    expect(screen.queryByText('Narxlar')).not.toBeInTheDocument();
+  });
+});
+
+describe('UsersPage — only an ADMIN actor manages ADMIN accounts', () => {
+  const rowOf = async (name: string) => within((await screen.findByText(name)).closest('tr')!);
+
+  it('non-ADMIN with users.manage gets no actions on ADMIN rows and no ADMIN role option', async () => {
+    signIn('MENEJER', { grant: ['users.manage'] });
+    pages.users();
+    const adminRow = await rowOf('Boshliq Admin');
+    for (const name of ['Tahrirlash', "O'chirish", 'Faollashtirish']) {
+      expect(adminRow.queryByRole('button', { name })).not.toBeInTheDocument();
+    }
+    const otherRow = await rowOf('Oddiy Sotuvchi');
+    expect(otherRow.getByRole('button', { name: "O'chirish" })).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(otherRow.getByRole('button', { name: 'Tahrirlash' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByRole('option', { name: 'Menejer' })).toBeInTheDocument();
+    expect(dialog.queryByRole('option', { name: 'Administrator' })).not.toBeInTheDocument();
+  });
+
+  it('non-ADMIN cannot change their own role', async () => {
+    signIn('MENEJER', { grant: ['users.manage'] });
+    useAuth.setState((s) => ({ user: { ...s.user!, id: 2 } }));
+    pages.users();
+    const user = userEvent.setup();
+    await user.click((await rowOf('Oddiy Sotuvchi')).getByRole('button', { name: 'Tahrirlash' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByRole('option', { name: 'Menejer' }).closest('select')).toBeDisabled();
+
+    await user.click(dialog.getByRole('button', { name: 'Saqlash' }));
+    await waitFor(() => expect(patchItemMock).toHaveBeenCalledTimes(1));
+    expect(patchItemMock.mock.calls[0]![1]).toMatchObject({ role: 'SOTUVCHI' });
+  });
+
+  it('ADMIN keeps every action and the ADMIN role option', async () => {
+    signIn('ADMIN');
+    pages.users();
+    const adminRow = await rowOf('Boshliq Admin');
+    for (const name of ['Tahrirlash', "O'chirish", 'Faollashtirish']) {
+      expect(adminRow.getByRole('button', { name })).toBeInTheDocument();
+    }
+    const user = userEvent.setup();
+    await user.click(adminRow.getByRole('button', { name: 'Tahrirlash' }));
+    expect(within(screen.getByRole('dialog')).getByRole('option', { name: 'Administrator' })).toBeInTheDocument();
+  });
+});

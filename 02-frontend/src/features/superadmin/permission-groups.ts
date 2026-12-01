@@ -64,3 +64,13 @@ export const SENSITIVE_PERMISSION_CODES = new Set([
 export function isSensitivePermission(code: string): boolean {
   return SENSITIVE_PERMISSION_CODES.has(code);
 }
+
+/**
+ * The backend rejects per-user overrides for platform codes and for the two
+ * reference reads every store employee needs.
+ */
+const LOCKED_PERMISSION_CODES = new Set(['units.read', 'shop_config.read']);
+
+export function isOverridablePermission(code: string): boolean {
+  return prefixOf(code) !== 'platform' && !LOCKED_PERMISSION_CODES.has(code);
+}

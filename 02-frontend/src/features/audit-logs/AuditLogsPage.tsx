@@ -4,7 +4,7 @@
  * Kim, qachon, qaysi amalni (CREATE/UPDATE/DELETE/LOGIN_*) bajarganini
  * ko'rish uchun — ichki firibgarlik/o'g'irlikni tekshirish, kimning narx
  * o'zgartirgani yoki buyurtmani bekor qilgani haqidagi savollarga javob.
- * Marshrut: `/audit-logs` (`router.tsx`, `RequireRole roles={['ADMIN']}`).
+ * Marshrut: `/audit-logs` (`router.tsx`, `audit_logs.read` ruxsati).
  */
 import { useState } from 'react';
 import { usePageClamp } from '@/shared/hooks';

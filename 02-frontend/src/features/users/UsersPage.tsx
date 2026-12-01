@@ -15,6 +15,7 @@ import type { ListParams } from '@/shared/lib/api';
 import { formatDate, formatPhone } from '@/shared/lib/format';
 import { qk } from '@/shared/lib/queryKeys';
 import { USER_ROLES, USER_ROLE_LABEL, type User, type UserRole } from '@/shared/types/domain';
+import { isAdmin, useAuth } from '@/features/auth/auth.store';
 
 const PHONE_REGEX = /^\+998\d{9}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -72,6 +73,11 @@ const EMPTY_FORM: UserFormValues = {
 
 export default function UsersPage() {
   const queryClient = useQueryClient();
+  // Role checks kept on purpose: even with `users.manage`, the backend lets only
+  // an ADMIN create or modify ADMIN accounts, or change their own role.
+  const actor = useAuth((s) => s.user);
+  const actorIsAdmin = isAdmin(actor);
+  const assignableRoles = USER_ROLES.filter((role) => actorIsAdmin || role !== 'ADMIN');
 
   const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState('');
@@ -366,26 +372,28 @@ export default function UsersPage() {
                         </td>
                         <td>{formatDate(user.created_at)}</td>
                         <td>
-                          <RowActions>
-                            {!user.is_active ? (
-                              <button
-                                type="button"
-                                className="icon-btn"
-                                aria-label="Faollashtirish"
-                                title="Hisobni faollashtirish"
-                                onClick={() => activateMutation.mutate(user.id)}
-                                disabled={activateMutation.isPending}
-                              >
-                                <CheckCircle2 size={16} />
+                          {actorIsAdmin || user.role !== 'ADMIN' ? (
+                            <RowActions>
+                              {!user.is_active ? (
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  aria-label="Faollashtirish"
+                                  title="Hisobni faollashtirish"
+                                  onClick={() => activateMutation.mutate(user.id)}
+                                  disabled={activateMutation.isPending}
+                                >
+                                  <CheckCircle2 size={16} />
+                                </button>
+                              ) : null}
+                              <button type="button" className="icon-btn" aria-label="Tahrirlash" onClick={() => openEdit(user)}>
+                                <Pencil size={16} />
                               </button>
-                            ) : null}
-                            <button type="button" className="icon-btn" aria-label="Tahrirlash" onClick={() => openEdit(user)}>
-                              <Pencil size={16} />
-                            </button>
-                            <button type="button" className="icon-btn" aria-label="O'chirish" onClick={() => setDeleting(user)}>
-                              <Trash2 size={16} />
-                            </button>
-                          </RowActions>
+                              <button type="button" className="icon-btn" aria-label="O'chirish" onClick={() => setDeleting(user)}>
+                                <Trash2 size={16} />
+                              </button>
+                            </RowActions>
+                          ) : null}
                         </td>
                       </tr>
                     ))}
@@ -435,8 +443,8 @@ export default function UsersPage() {
             </Field>
           </div>
           <Field label="Rol">
-            <Select {...form.register('role')}>
-              {USER_ROLES.map((role) => <option key={role} value={role}>{USER_ROLE_LABEL[role]}</option>)}
+            <Select {...form.register('role')} disabled={!actorIsAdmin && editing !== null && editing.id === actor?.id}>
+              {assignableRoles.map((role) => <option key={role} value={role}>{USER_ROLE_LABEL[role]}</option>)}
             </Select>
           </Field>
           {!editing ? (

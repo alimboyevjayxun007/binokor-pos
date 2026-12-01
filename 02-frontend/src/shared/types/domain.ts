@@ -236,6 +236,8 @@ export interface User {
   is_active: boolean;
   created_at: string;
   updated_at: string;
+  /** Effective permission codes. Only `GET /auth/me` returns them. */
+  permissions?: string[];
 }
 
 export interface Category {

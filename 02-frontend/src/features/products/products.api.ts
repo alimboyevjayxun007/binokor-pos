@@ -24,7 +24,8 @@ export interface ProductPayload {
   category_id: number;
   unit_id: number;
   supplier_id: number | null;
-  purchase_price: number;
+  /** Omitted on update when the backend masked it, so it stays unchanged. */
+  purchase_price?: number;
   sale_price: number;
   min_stock: number;
   description: string | null;
@@ -71,24 +72,25 @@ export function useLowStockCount() {
 /**
  * Topbar "Bildirishnomalar" paneli uchun — kritik qoldiqdagi bir nechta
  * mahsulot (haqiqiy `/products/low-stock` endpointidan, hech qanday qattiq
- * kodlangan ma'lumot yo'q). Har bir xodim ko'ra oladigan endpoint (BASELINE
- * 5.1-bo'lim), shuning uchun rol cheklovi kerak emas.
+ * kodlangan ma'lumot yo'q). `enabled` — the endpoint needs `products.read`.
  */
-export function useLowStockProducts(limit = 5) {
+export function useLowStockProducts(limit = 5, enabled = true) {
   return useQuery({
     queryKey: qk.products.lowStockList(limit),
     queryFn: () => getList<Product>('/products/low-stock', { limit }),
     staleTime: 60_000,
+    enabled,
   });
 }
 
 /* ===== Ma'lumotnomalar — filtr va forma select'lari uchun ===== */
 
-export function useCategories() {
+export function useCategories(enabled = true) {
   return useQuery({
     queryKey: qk.categories.list({ limit: 100 }),
     queryFn: () => getList<Category>('/categories', { limit: 100 }),
     select: (res) => res.data,
+    enabled,
   });
 }
 
@@ -100,11 +102,12 @@ export function useUnits() {
   });
 }
 
-export function useSuppliers() {
+export function useSuppliers(enabled = true) {
   return useQuery({
     queryKey: qk.suppliers.list({ limit: 100 }),
     queryFn: () => getList<Supplier>('/suppliers', { limit: 100 }),
     select: (res) => res.data,
+    enabled,
   });
 }
 
@@ -168,21 +171,21 @@ export interface ProductStockRow {
   value: number;
 }
 
-export function useProductStockRow(sku: string) {
+export function useProductStockRow(sku: string, enabled = true) {
   return useQuery({
     queryKey: qk.stock.list({ search: sku }),
     queryFn: () => getList<ProductStockRow>('/stock', { search: sku }),
-    enabled: sku.length > 0,
+    enabled: enabled && sku.length > 0,
     select: (res) => res.data.find((row) => row.sku === sku),
   });
 }
 
-export function useProductMovements(productId: number, params?: ListParams) {
+export function useProductMovements(productId: number, params?: ListParams, enabled = true) {
   const query: ListParams = { productId, ...params };
   return useQuery({
     queryKey: qk.movements.list(query),
     queryFn: () => getList<StockMovement>('/stock-movements', query),
-    enabled: Number.isFinite(productId) && productId > 0,
+    enabled: enabled && Number.isFinite(productId) && productId > 0,
   });
 }
 

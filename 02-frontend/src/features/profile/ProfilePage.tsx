@@ -23,7 +23,7 @@ import { csvFileName, downloadCsv, type CsvColumn } from '@/shared/lib/csv';
 import { formatDate, formatDateTime, formatNumber, formatRelative } from '@/shared/lib/format';
 import { MOVEMENT_TYPE_LABEL, USER_ROLE_LABEL } from '@/shared/types/domain';
 import type { MovementType, Order, StockMovement, User } from '@/shared/types/domain';
-import { useAuth } from '@/features/auth/auth.store';
+import { can, useAuth } from '@/features/auth/auth.store';
 
 /**
  * O'RQ-547 — xodim o'z shaxsiy ma'lumotlarini eksport qiladi.
@@ -116,6 +116,8 @@ export default function ProfilePage() {
   const user = useAuth((s) => s.user);
   const setUser = useAuth((s) => s.setUser);
   const logout = useAuth((s) => s.logout);
+  const canViewOrders = can(user, 'orders.read');
+  const canViewMovements = can(user, 'stock_movements.read');
 
   const [tab, setTab] = useState<ProfileTab>('personal');
   const [language, setLanguage] = useState('uz');
@@ -152,12 +154,13 @@ export default function ProfilePage() {
   const ordersQuery = useQuery({
     queryKey: ['profile-order-count', user?.id],
     queryFn: () => getList<Order>('/orders', { userId: user?.id, limit: 1 }),
-    enabled: !!user,
+    enabled: canViewOrders,
   });
 
   const movementsQuery = useQuery({
     queryKey: ['profile-recent-movements'],
     queryFn: () => getList<StockMovement>('/stock-movements', { limit: 4 }),
+    enabled: canViewMovements,
   });
 
   const browserName = useMemo(() => detectBrowser(navigator.userAgent), []);
@@ -483,12 +486,14 @@ export default function ProfilePage() {
                 <span className="t-body muted">Oxirgi kirish</span>
                 <span className="t-body-strong tabular-nums">{formatDateTime(loginTime)}</span>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="t-body muted">Jami sotuvlar</span>
-                <span className="t-body-strong tabular-nums">
-                  {ordersQuery.isLoading || totalOrders === undefined ? '—' : `${formatNumber(totalOrders)} ta`}
-                </span>
-              </div>
+              {canViewOrders ? (
+                <div className="flex items-center justify-between">
+                  <span className="t-body muted">Jami sotuvlar</span>
+                  <span className="t-body-strong tabular-nums">
+                    {ordersQuery.isLoading || totalOrders === undefined ? '—' : `${formatNumber(totalOrders)} ta`}
+                  </span>
+                </div>
+              ) : null}
               <div style={{ borderTop: '1px solid var(--border)', paddingTop: 'var(--sp-3)' }}>
                 <Button
                   variant="secondary"
@@ -504,33 +509,35 @@ export default function ProfilePage() {
             </CardBody>
           </Card>
 
-          <Card>
-            <CardHeader title="Oxirgi faoliyat" />
-            <CardBody className="col gap-4">
-              {movementsQuery.isLoading ? (
-                <LoadingBlock label="Yuklanmoqda..." />
-              ) : movementsQuery.data && movementsQuery.data.data.length > 0 ? (
-                movementsQuery.data.data.map((movement) => {
-                  const Icon = MOVEMENT_ICON[movement.type];
-                  return (
-                    <div key={movement.id} className="flex items-start gap-3">
-                      <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-[var(--r-md)] bg-[var(--neutral-100)] text-[var(--neutral-600)]">
-                        <Icon size={16} />
-                      </span>
-                      <div className="col" style={{ gap: 2 }}>
-                        <span className="t-small" style={{ fontWeight: 600 }}>
-                          {MOVEMENT_TYPE_LABEL[movement.type]} · {movement.product?.name ?? 'Mahsulot'}
+          {canViewMovements ? (
+            <Card>
+              <CardHeader title="Oxirgi faoliyat" />
+              <CardBody className="col gap-4">
+                {movementsQuery.isLoading ? (
+                  <LoadingBlock label="Yuklanmoqda..." />
+                ) : movementsQuery.data && movementsQuery.data.data.length > 0 ? (
+                  movementsQuery.data.data.map((movement) => {
+                    const Icon = MOVEMENT_ICON[movement.type];
+                    return (
+                      <div key={movement.id} className="flex items-start gap-3">
+                        <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-[var(--r-md)] bg-[var(--neutral-100)] text-[var(--neutral-600)]">
+                          <Icon size={16} />
                         </span>
-                        <span className="t-caption muted">{formatRelative(movement.created_at)}</span>
+                        <div className="col" style={{ gap: 2 }}>
+                          <span className="t-small" style={{ fontWeight: 600 }}>
+                            {MOVEMENT_TYPE_LABEL[movement.type]} · {movement.product?.name ?? 'Mahsulot'}
+                          </span>
+                          <span className="t-caption muted">{formatRelative(movement.created_at)}</span>
+                        </div>
                       </div>
-                    </div>
-                  );
-                })
-              ) : (
-                <span className="t-caption muted">Harakatlar topilmadi</span>
-              )}
-            </CardBody>
-          </Card>
+                    );
+                  })
+                ) : (
+                  <span className="t-caption muted">Harakatlar topilmadi</span>
+                )}
+              </CardBody>
+            </Card>
+          ) : null}
         </div>
       </div>
     </div>

@@ -10,6 +10,7 @@
  * orqali haqiqiy NestJS serveriga ketadi — kodning o'zi o'zgarmaydi.
  */
 import axios, { AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
+import { emitForbidden } from './forbidden';
 
 /**
  * Backend manzili — standart holatda Vite dev-proksi (`vite.config.ts`)
@@ -131,6 +132,10 @@ api.interceptors.response.use(
   async (error: AxiosError) => {
     const originalRequest = error.config as RetryConfig | undefined;
     const isAuthCall = originalRequest?.url?.includes("/auth/");
+
+    // Permissions may have changed since login — let the auth store reload them.
+    // `/auth/` calls are excluded so that the reload cannot trigger itself.
+    if (error.response?.status === 403 && !isAuthCall) emitForbidden();
 
     // 401 xatosi kelsa, bu /auth/ so'rovi bo'lmasa va bu so'rov hali qayta urinilmagan bo'lsa:
     // _retry bayrog'i cheksiz tsikl (infinite loop) yuzaga kelishining oldini oladi —

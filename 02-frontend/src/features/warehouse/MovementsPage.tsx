@@ -13,7 +13,7 @@ import { formatDate, formatNumber, formatTime, toInputDate } from '@/shared/lib/
 import { qk } from '@/shared/lib/queryKeys';
 import type { MovementType, StockMovement, Warehouse } from '@/shared/types/domain';
 import { useDebouncedValue, usePageClamp } from '@/shared/hooks';
-import { canManageStock, useAuth } from '@/features/auth/auth.store';
+import { can, useAuth } from '@/features/auth/auth.store';
 import { NewMovementForm } from './NewMovementForm';
 
 const LIMIT = 12;
@@ -30,9 +30,9 @@ const TABS: { value: MovementTab; label: string }[] = [
 const THIRTY_DAYS_AGO = toInputDate(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000));
 
 export default function MovementsPage() {
-  // SEC-05 — rol har doim `useAuth()` dan RENDER VAQTIDA o'qiladi.
+  // SEC-05 — ruxsat har doim `useAuth()` dan RENDER VAQTIDA o'qiladi.
   const user = useAuth((s) => s.user);
-  const canCreateMovement = canManageStock(user);
+  const canCreateMovement = can(user, 'stock_movements.create');
 
   const [formType, setFormType] = useState<MovementType>('KIRIM');
 
@@ -47,6 +47,7 @@ export default function MovementsPage() {
   const warehousesQuery = useQuery({
     queryKey: qk.warehouses.list({ limit: 100 }),
     queryFn: () => getList<Warehouse>('/warehouses', { limit: 100 }),
+    enabled: can(user, 'warehouses.read'),
   });
 
   const statsQuery = useQuery({
@@ -269,7 +270,7 @@ export default function MovementsPage() {
           </Card>
         </div>
 
-        {/* O'NG PANEL — SEC-05: "Yangi harakat" formasi SOTUVCHI uchun yo'q */}
+        {/* O'NG PANEL — SEC-05: "Yangi harakat" formasi `stock_movements.create` bilan */}
         {canCreateMovement ? <NewMovementForm type={formType} onTypeChange={setFormType} /> : null}
       </div>
     </>

@@ -16,6 +16,7 @@ import {
 } from '@/shared/lib/format';
 import { qk } from '@/shared/lib/queryKeys';
 import type { Category, SalesReport, Warehouse } from '@/shared/types/domain';
+import { can, useAuth } from '@/features/auth/auth.store';
 
 interface SalesFilters {
   from: string;
@@ -87,6 +88,7 @@ const TOP_CUSTOMERS_CSV: CsvColumn<TopCustomerItem>[] = [
 ];
 
 export default function ReportsPage() {
+  const user = useAuth((s) => s.user);
   const [draft, setDraft] = useState<SalesFilters>(createDefaultFilters);
   const [applied, setApplied] = useState<SalesFilters>(createDefaultFilters);
 
@@ -100,11 +102,13 @@ export default function ReportsPage() {
   const { data: warehousesData } = useQuery({
     queryKey: qk.warehouses.list({ limit: 100 }),
     queryFn: () => getList<Warehouse>('/warehouses', { limit: 100 }),
+    enabled: can(user, 'warehouses.read'),
   });
 
   const { data: categoriesData } = useQuery({
     queryKey: qk.categories.list({ onlyRoot: true, limit: 100 }),
     queryFn: () => getList<Category>('/categories', { onlyRoot: true, limit: 100 }),
+    enabled: can(user, 'categories.read'),
   });
 
   const handleApply = () => setApplied(draft);

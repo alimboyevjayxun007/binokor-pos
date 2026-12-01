@@ -16,7 +16,7 @@ import {
   DELIVERY_STATUS_LABEL, PAYMENT_METHODS, PAYMENT_METHOD_LABEL, PAYMENT_TYPE_LABEL,
 } from '@/shared/types/domain';
 import type { DeliveryStatus, Order, OrderStatus, PaymentMethod } from '@/shared/types/domain';
-import { canSell, hasRole, isManager, useAuth } from '@/features/auth/auth.store';
+import { can, isManager, useAuth } from '@/features/auth/auth.store';
 import {
   Badge, Breadcrumb, Button, Card, CardBody, CardHeader, ConfirmModal, EmptyState, ErrorBlock,
   Field, FiscalStatusBadge, Input, LoadingBlock, Modal, Num, OrderStatusBadge, PageHeader,
@@ -53,13 +53,16 @@ export default function OrderDetailPage() {
   const qc = useQueryClient();
   const now = useNow();
 
-  // SEC-05 — rol har doim `useAuth()` dan RENDER VAQTIDA o'qiladi.
+  // SEC-05 — ruxsat har doim `useAuth()` dan RENDER VAQTIDA o'qiladi.
   const user = useAuth((s) => s.user);
-  const canManageOrder = isManager(user);
-  const canHandlePayment = canSell(user);
-  // D3 — yetkazishga tayinlash faqat ADMIN/MENEJER qo'lida.
-  const canAssignDelivery = isManager(user);
-  const isOmborchi = hasRole(user, 'OMBORCHI');
+  const canChangeStatus = can(user, 'orders.update_status');
+  const canTakePayment = can(user, 'orders.payments.create');
+  const canSeeFiscal = can(user, 'fiscal.status.read');
+  const canRetryFiscal = can(user, 'fiscal.retry');
+  // D3 — assigning needs the candidate list as well.
+  const canAssignDelivery = can(user, 'orders.delivery.assign') && can(user, 'orders.delivery_candidates.read');
+  // Field-level block (who changed a price, SYS-02): stays role based.
+  const canSeePriceOverride = isManager(user);
 
   const [cancelOpen, setCancelOpen] = useState(false);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
@@ -76,16 +79,12 @@ export default function OrderDetailPage() {
 
   // E1 — POS-05: fiskal holat + urinishlar tarixi (chek shablonidagi
   // QR/fiskal belgi aynan shu so'rovdan keladi). UX-2-FIX (🔵 5-band) —
-  // backend `@Roles(ADMIN, MENEJER, SOTUVCHI)` (OMBORCHI uchun 403) bilan
-  // BIR XIL `canHandlePayment` (=`canSell`) shart qilib qo'yiladi — OMBORCHI
-  // uchun bu so'rov umuman yuborilmaydi (ilgari har order sahifasida "jim"
-  // 403 bo'lardi).
-  const fiscalQuery = useFiscalStatus(orderId, canHandlePayment);
+  // ruxsati bo'lmagan foydalanuvchi uchun bu so'rov umuman yuborilmaydi.
+  const fiscalQuery = useFiscalStatus(orderId, canSeeFiscal);
+  const fiscalReceipt = canSeeFiscal ? fiscalQuery.data?.receipts[0] : undefined;
   const retryFiscal = useRetryFiscal();
 
-  // D3 — faqat ADMIN/MENEJER uchun yuklanadi: `GET /orders/delivery-candidates`
-  // `@Roles(ADMIN, MENEJER)` bilan himoyalangan, OMBORCHI uchun so'ralsa 403
-  // qaytaradi — shuning uchun `enabled: canAssignDelivery`.
+  // D3 — only loaded for users who can assign a delivery.
   const candidatesQuery = useQuery({
     queryKey: qk.orders.deliveryCandidates(),
     queryFn: () => getItem<DeliveryCandidate[]>('/orders/delivery-candidates'),
@@ -177,8 +176,11 @@ export default function OrderDetailPage() {
   // D3 -- delivery_status eski yozuvlarda/mockda yo'q bo'lishi mumkin
   // (ixtiyoriy maydon) -> yo'q bo'lsa hali tayinlanmagan deb qabul qilinadi.
   const deliveryStatus: DeliveryStatus = order.delivery_status ?? 'TAYINLANMAGAN';
-  const isMyDelivery = isOmborchi && order.delivery_user_id === user?.id;
-  const canCompleteDelivery = isMyDelivery && deliveryStatus !== 'YETKAZILDI';
+  // Role check kept on purpose: the backend limits everyone but ADMIN/MENEJER
+  // to their own delivery, and managers never had this button here.
+  const isMyDelivery = !isManager(user) && order.delivery_user_id === user?.id;
+  const canCompleteDelivery =
+    can(user, 'orders.delivery.complete') && isMyDelivery && deliveryStatus !== 'YETKAZILDI';
   // Backend kontekstli PII istisnosi orqali hal qiladi (pickCustomerDetail)
   // -- bu yerda faqat javobda borligiga qarab ko'rsatamiz, qo'shimcha rol
   // tekshiruvi yo'q (aks holda ikki joyda bir xil qoida takrorlanib qolardi).
@@ -247,11 +249,11 @@ export default function OrderDetailPage() {
         subtitle={`${formatDateTime(order.created_at)} · ${order.customer?.full_name ?? '—'} · ${order.warehouse?.name ?? '—'}`}
         actions={
           <>
-            {/* SEC-05 — "Chop etish" ADMIN/MENEJER/SOTUVCHI (OMBORCHI yo'q).
+            {/* SEC-05 — "Chop etish" (`orders.payments.create`, PRM D.2).
                 POS-02 — 80mm (standart) va 58mm (ixtiyoriy) termal chek
                 o'lchamlari alohida tugmalar bilan — shablon mazmuni bir xil
                 (`ReceiptPrint.tsx`), faqat chop etishdagi kengligi farqlanadi. */}
-            {canHandlePayment ? (
+            {canTakePayment ? (
               <>
                 <Button variant="secondary" icon={<Printer size={16} />} onClick={() => handlePrint('80mm')}>
                   Chek (80mm)
@@ -261,8 +263,8 @@ export default function OrderDetailPage() {
                 </Button>
               </>
             ) : null}
-            {/* SEC-05 — status o'zgartirish / "Bekor qilish" faqat ADMIN/MENEJER */}
-            {canManageOrder ? (
+            {/* SEC-05 — status o'zgartirish / "Bekor qilish" */}
+            {canChangeStatus ? (
               <>
                 {!isCancelled ? (
                   <Select
@@ -318,11 +320,11 @@ export default function OrderDetailPage() {
                     // auditi, RET-02/SYS-02) — kassir `unit_price`ni qo'lda
                     // o'zgartirgan bo'lsa (`list_price`dan FARQLI), standart
                     // narx chizilgan holda ko'rsatiladi. FAQAT ADMIN/MENEJER
-                    // uchun (`canManageOrder`) — SOTUVCHI/OMBORCHI uchun
+                    // uchun (`canSeePriceOverride`) — SOTUVCHI/OMBORCHI uchun
                     // oddiy narx, "kim chegirma berdi" degan tafsilot ularga
                     // tegishli emas (SYS-02 auditi faqat boshqaruvchiga).
                     const isOverridden =
-                      canManageOrder && item.list_price !== undefined && item.list_price !== item.unit_price;
+                      canSeePriceOverride && item.list_price !== undefined && item.list_price !== item.unit_price;
                     return (
                       <tr key={item.id}>
                         <td>{i + 1}</td>
@@ -432,26 +434,25 @@ export default function OrderDetailPage() {
             E1 — POS-05 (E2 qoldirgan ochiq band): fiskal holat/hujjat
             raqami va "Qayta urinish" tugmasi endi sotuv tafsilotida
             ko'rinadi (`FiscalStatusBadge`/`fiscal.api.ts` E2 yozgan, lekin
-            hech qayerda render qilinmagan edi). Tugma `@Roles(ADMIN,
-            MENEJER, SOTUVCHI)` bilan BIR XIL ro'yxat (`canHandlePayment`,
-            backend `FiscalController.retry` ruxsatiga mos).
+            hech qayerda render qilinmagan edi). Tugma `fiscal.retry`
+            ruxsati bilan (`FiscalController.retry`).
           */}
           <Card>
             <CardHeader title="Fiskal holat" />
             <CardBody className="col gap-3">
               <DetailRow label="Holat" value={<FiscalStatusBadge value={order.fiscal_status ?? 'SOZLANMAGAN'} />} />
-              {fiscalQuery.data?.receipts[0]?.receipt_number ? (
+              {fiscalReceipt?.receipt_number ? (
                 <DetailRow
                   label="Fiskal hujjat №"
-                  value={<span className="t-small strong">{fiscalQuery.data.receipts[0].receipt_number}</span>}
+                  value={<span className="t-small strong">{fiscalReceipt.receipt_number}</span>}
                 />
               ) : null}
-              {fiscalQuery.data?.receipts[0]?.error_message ? (
+              {fiscalReceipt?.error_message ? (
                 <span className="t-small" style={{ color: 'var(--danger-500)' }}>
-                  {fiscalQuery.data.receipts[0].error_message}
+                  {fiscalReceipt.error_message}
                 </span>
               ) : null}
-              {canHandlePayment && order.fiscal_status !== 'MUVAFFAQIYATLI' ? (
+              {canRetryFiscal && order.fiscal_status !== 'MUVAFFAQIYATLI' ? (
                 <Button
                   variant="secondary"
                   size="sm"
@@ -531,8 +532,8 @@ export default function OrderDetailPage() {
               <DetailRow label="Jami summa" value={<Num>{formatMoney(order.total_amount)}</Num>} />
               <DetailRow label="To'langan" value={<Num tone="success">{formatMoney(order.paid_amount)}</Num>} />
               <DetailRow label="Qolgan" value={<span className="t-h3" style={{ color: 'var(--danger-500)' }}>{formatMoney(remaining)}</span>} />
-              {/* SEC-05 — "To'lov qo'shish" ADMIN/MENEJER/SOTUVCHI (OMBORCHI yo'q) */}
-              {remaining > 0 && canHandlePayment ? (
+              {/* SEC-05 — "To'lov qo'shish" (`orders.payments.create`) */}
+              {remaining > 0 && canTakePayment ? (
                 <Button variant="primary" block onClick={openPaymentModal}>To'lov qo'shish</Button>
               ) : null}
             </CardBody>
@@ -586,7 +587,7 @@ export default function OrderDetailPage() {
       </Modal>
 
       {/* POS-02 — ekranda ko'rinmaydi (`.receipt-print`), faqat chop etishda. */}
-      <ReceiptPrint order={order} fiscalReceipt={fiscalQuery.data?.receipts[0] ?? null} />
+      <ReceiptPrint order={order} fiscalReceipt={fiscalReceipt ?? null} />
     </>
   );
 }

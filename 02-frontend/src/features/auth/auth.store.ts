@@ -4,9 +4,14 @@
  * Tokenlar `localStorage` da (`tokenStore`), foydalanuvchi obyekti esa shu
  * store'da saqlanadi. Sahifa yangilanganda token bo'lsa `/auth/me` orqali
  * foydalanuvchi qayta yuklanadi.
+ *
+ * The stored user always comes with effective permissions: login, store
+ * selection and registration read `/auth/me` before publishing it.
  */
 import { create } from 'zustand';
 import { getItem, postItem, tokenStore } from '@/shared/lib/api';
+import { onForbidden } from '@/shared/lib/forbidden';
+import { toast } from '@/shared/ui/toast.store';
 import type {
   AuthResponse, BlockedLoginResponse, PendingStoreSelectionResponse, User, UserRole,
 } from '@/shared/types/domain';
@@ -68,6 +73,35 @@ interface PendingRegistrationResponse {
   user: User;
 }
 
+/** A further 403 within this window does not reload permissions again. */
+const REFRESH_COOLDOWN_MS = 10_000;
+
+let sessionId = 0;
+let refreshing = false;
+let lastRefreshAt = 0;
+
+/** Discards any in-flight permission reload and clears the throttle. */
+function startNewSession(): void {
+  sessionId += 1;
+  refreshing = false;
+  lastRefreshAt = 0;
+}
+
+/**
+ * Saves the tokens and loads the user with permissions. The store is updated
+ * only afterwards, so the UI never flashes a "no access" state.
+ */
+async function openSession({ access_token, refresh_token }: AuthResponse): Promise<User> {
+  tokenStore.set(access_token, refresh_token);
+  startNewSession();
+  try {
+    return await getItem<User>('/auth/me');
+  } catch (err) {
+    tokenStore.clear();
+    throw err;
+  }
+}
+
 export const useAuth = create<AuthState>((set) => ({
   user: null,
   initialized: false,
@@ -91,9 +125,7 @@ export const useAuth = create<AuthState>((set) => ({
       return { status: 'pending_store_selection', stores: res.stores, preAuthToken: res.preauth_token };
     }
 
-    const authRes = res as AuthResponse;
-    tokenStore.set(authRes.access_token, authRes.refresh_token);
-    set({ user: authRes.user, initialized: true });
+    set({ user: await openSession(res as AuthResponse), initialized: true });
     return { status: 'ok' };
   },
 
@@ -102,8 +134,7 @@ export const useAuth = create<AuthState>((set) => ({
       preauth_token: preAuthToken,
       store_id: storeId,
     });
-    tokenStore.set(res.access_token, res.refresh_token);
-    set({ user: res.user, initialized: true });
+    set({ user: await openSession(res), initialized: true });
   },
 
   async register(payload) {
@@ -113,9 +144,7 @@ export const useAuth = create<AuthState>((set) => ({
       // hali tizimga kirmagan hisoblanadi.
       return { pending: true, message: res.message };
     }
-    const authRes = res as AuthResponse;
-    tokenStore.set(authRes.access_token, authRes.refresh_token);
-    set({ user: authRes.user, initialized: true });
+    set({ user: await openSession(res as AuthResponse), initialized: true });
     return { pending: false };
   },
 
@@ -125,6 +154,7 @@ export const useAuth = create<AuthState>((set) => ({
     } catch {
       // Server javob bermasa ham mahalliy sessiyani tozalaymiz
     }
+    startNewSession();
     tokenStore.clear();
     set({ user: null });
   },
@@ -143,10 +173,50 @@ export const useAuth = create<AuthState>((set) => ({
     }
   },
 
-  setUser: (user) => set({ user }),
+  // `PATCH /auth/me` answers without `permissions` — keep the ones we have.
+  setUser: (user) =>
+    set((state) => ({
+      user: {
+        ...user,
+        permissions: user.permissions ?? (state.user?.id === user.id ? state.user.permissions : undefined),
+      },
+    })),
 }));
 
-/** Rolga asoslangan ruxsat tekshiruvi. */
+const accessKey = (user: User) => [user.role, ...[...(user.permissions ?? [])].sort()].join();
+
+/**
+ * Runs after a 403: reads `/auth/me` once so the UI catches up with changed
+ * permissions. Parallel and rapid repeated 403s share that single request.
+ */
+async function refreshPermissions(): Promise<void> {
+  if (!useAuth.getState().user || refreshing || Date.now() - lastRefreshAt < REFRESH_COOLDOWN_MS) return;
+  const session = sessionId;
+  refreshing = true;
+  try {
+    const fresh = await getItem<User>('/auth/me');
+    const current = useAuth.getState().user;
+    if (session !== sessionId || !current || accessKey(current) === accessKey(fresh)) return;
+    useAuth.setState({ user: fresh });
+    toast.info("Ruxsatlaringiz o'zgardi", 'Sahifa yangi ruxsatlarga moslab yangilandi.');
+  } catch {
+    // The request that got the 403 already reports its error; keep the user as is.
+  } finally {
+    if (session === sessionId) {
+      refreshing = false;
+      lastRefreshAt = Date.now();
+    }
+  }
+}
+
+onForbidden(() => void refreshPermissions());
+
+export { can } from './permissions';
+
+/**
+ * Role checks are only for rules the backend itself decides by role (field-level
+ * masking, ownership limits, the superadmin area). Use `can()` for everything else.
+ */
 export function hasRole(user: User | null, ...roles: UserRole[]): boolean {
   return !!user && roles.includes(user.role);
 }
@@ -156,7 +226,3 @@ export const isManager = (user: User | null) => hasRole(user, 'ADMIN', 'MENEJER'
 export const isAdmin = (user: User | null) => hasRole(user, 'ADMIN');
 /** A.4/SA-08 — platforma darajasidagi administrator (do'konlardan tashqarida). */
 export const isSuperadmin = (user: User | null) => hasRole(user, 'SUPERADMIN');
-/** Ombor amallari — ADMIN, MENEJER va OMBORCHI. */
-export const canManageStock = (user: User | null) => hasRole(user, 'ADMIN', 'MENEJER', 'OMBORCHI');
-/** SEC-04/SEC-05 — sotuv (kassa) amallari: ADMIN, MENEJER, SOTUVCHI. OMBORCHI chiqarib tashlanadi. */
-export const canSell = (user: User | null) => hasRole(user, 'ADMIN', 'MENEJER', 'SOTUVCHI');

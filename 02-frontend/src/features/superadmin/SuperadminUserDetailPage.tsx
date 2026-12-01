@@ -19,7 +19,7 @@ import { apiErrorMessage } from '@/shared/lib/api';
 import { formatDate } from '@/shared/lib/format';
 import { USER_ROLE_LABEL } from '@/shared/types/domain';
 import {
-  isSensitivePermission, PERMISSION_GROUP_ORDER, permissionGroupLabel,
+  isOverridablePermission, isSensitivePermission, PERMISSION_GROUP_ORDER, permissionGroupLabel,
 } from './permission-groups';
 import {
   useAssignUserToStore, usePermissionCatalog, usePlatformUser, useRemoveUserFromStore,
@@ -376,11 +376,15 @@ function PermissionRows({
                 </td>
                 <td>{badge ? <Badge className={badge.cls}>{badge.label}</Badge> : <span className="t-caption muted">—</span>}</td>
                 <td>
-                  <Switch
-                    checked={isOn}
-                    onChange={() => onToggle(perm.code, perm.description)}
-                    aria-label={perm.description}
-                  />
+                  {isOverridablePermission(perm.code) ? (
+                    <Switch
+                      checked={isOn}
+                      onChange={() => onToggle(perm.code, perm.description)}
+                      aria-label={perm.description}
+                    />
+                  ) : (
+                    <span className="t-caption muted">O'zgartirib bo'lmaydi</span>
+                  )}
                 </td>
               </tr>
             );

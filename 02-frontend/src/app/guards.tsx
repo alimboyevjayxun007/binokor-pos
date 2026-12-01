@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '@/features/auth/auth.store';
+import { hasAccess, type AccessRule } from '@/features/auth/access';
 import type { UserRole } from '@/shared/types/domain';
 import { LoadingBlock, EmptyState } from '@/shared/ui';
 import { ShieldAlert } from 'lucide-react';
@@ -23,17 +24,25 @@ export function RequireGuest() {
   return <Outlet />;
 }
 
+function NoAccess() {
+  return (
+    <EmptyState
+      icon={<ShieldAlert size={24} />}
+      title="Ruxsat yo'q"
+      description="Bu bo'limga kirish uchun huquqingiz yetarli emas. Administratorga murojaat qiling."
+    />
+  );
+}
+
+/** Opens a page only when the effective permissions satisfy its rule. */
+export function RequirePermission({ rule, children }: { rule: AccessRule; children: ReactNode }) {
+  const user = useAuth((s) => s.user);
+  return hasAccess(user, rule) ? <>{children}</> : <NoAccess />;
+}
+
 /** Faqat berilgan rollarga ruxsat beradi. */
 export function RequireRole({ roles, children }: { roles: UserRole[]; children?: ReactNode }) {
   const user = useAuth((s) => s.user);
-  if (!user || !roles.includes(user.role)) {
-    return (
-      <EmptyState
-        icon={<ShieldAlert size={24} />}
-        title="Ruxsat yo'q"
-        description="Bu bo'limga kirish uchun huquqingiz yetarli emas. Administratorga murojaat qiling."
-      />
-    );
-  }
+  if (!user || !roles.includes(user.role)) return <NoAccess />;
   return children ? <>{children}</> : <Outlet />;
 }

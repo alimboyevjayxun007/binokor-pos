@@ -17,7 +17,7 @@ import {
   TRANSFER_STATUS_BADGE, TRANSFER_STATUS_LABEL,
 } from '@/shared/types/domain';
 import type { TransferStatus, Warehouse, WarehouseTransfer } from '@/shared/types/domain';
-import { canManageStock, useAuth } from '@/features/auth/auth.store';
+import { can, useAuth } from '@/features/auth/auth.store';
 import { NewTransferForm } from './NewTransferForm';
 import { ReceiveTransferModal } from './ReceiveTransferModal';
 
@@ -26,9 +26,8 @@ const LIMIT = 10;
 export default function WarehouseTransfersPage() {
   const queryClient = useQueryClient();
   const user = useAuth((s) => s.user);
-  // RET-06 — bu modul OMBORCHI uchun ham ochiq (`canManageStock` ADMIN/
-  // MENEJER/OMBORCHI), SOTUVCHI uchun yo'q — backend @Roles bilan bir xil.
-  const canManage = canManageStock(user);
+  // RET-06 — bitta kod butun modulni boshqaradi (backend bilan bir xil).
+  const canManage = can(user, 'warehouse_transfers.manage');
 
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState<TransferStatus | ''>('');
@@ -39,6 +38,7 @@ export default function WarehouseTransfersPage() {
   const warehousesQuery = useQuery({
     queryKey: qk.warehouses.list({ limit: 100 }),
     queryFn: () => getList<Warehouse>('/warehouses', { limit: 100 }),
+    enabled: can(user, 'warehouses.read'),
   });
 
   const transfersQuery = useQuery({

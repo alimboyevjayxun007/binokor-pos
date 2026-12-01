@@ -197,3 +197,31 @@ describe('SuperadminUserDetailPage — do\'kon tanlanmagan holat', () => {
     expect(getItemMock.mock.calls.some((c) => (c[0] as string).endsWith('/5/permissions'))).toBe(false);
   });
 });
+
+describe("SuperadminUserDetailPage — o'zgartirib bo'lmaydigan ruxsatlar", () => {
+  it('platform.*, units.read va shop_config.read uchun Switch taklif qilinmaydi', async () => {
+    const locked = ['platform.stores.manage', 'platform.permissions.manage', 'units.read', 'shop_config.read'];
+    getItemMock.mockImplementation(async (url: string) => {
+      if (url === '/superadmin/users/5') return USER;
+      if (url.endsWith('/stores')) return ASSIGNED_STORES;
+      if (url === '/superadmin/permissions') {
+        return [...CATALOG, ...locked.map((code) => ({ code, description: `Tavsif ${code}`, created_at: '' }))];
+      }
+      if (url.endsWith('/permissions')) return PERMISSIONS_VIEW;
+      throw new Error(`unexpected: ${url}`);
+    });
+    renderPage(5);
+    await screen.findByText(/sardor@binokor.uz/);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('tab', { name: 'Ruxsatlar' }));
+
+    await screen.findByText('products.read');
+    for (const code of locked) {
+      const row = screen.getByText(code).closest('tr')!;
+      expect(within(row).queryByRole('checkbox'), code).not.toBeInTheDocument();
+      expect(within(row).getByText("O'zgartirib bo'lmaydi")).toBeInTheDocument();
+    }
+    const editable = screen.getByText('orders.create').closest('tr')!;
+    expect(within(editable).getByRole('checkbox')).toBeInTheDocument();
+  });
+});

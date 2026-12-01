@@ -28,7 +28,7 @@ import {
   Badge, Breadcrumb, Button, Card, CardBody, CardHeader, Chip, ConfirmModal, EmptyState, Field,
   Input, LoadingBlock, Modal, Num, PageHeader, Select, toast,
 } from '@/shared/ui';
-import { isManager, useAuth } from '@/features/auth/auth.store';
+import { can, isManager, useAuth } from '@/features/auth/auth.store';
 import { useCart } from './useCart';
 import { getProductUnits, resolveUnitPrice } from './pricing.util';
 import { useDebouncedValue } from '@/shared/hooks';
@@ -83,7 +83,10 @@ export default function NewOrderPage() {
   // DE-FIX band 4 — qarz limiti override'i FAQAT ADMIN/MENEJER uchun
   // taklif qilinadi (`isManager`, boshqa B-bo'lim sahifalari bilan BIR XIL
   // qoida). SOTUVCHI uchun 409 oddiy xabar bilan qoladi — modal ko'rsatilmaydi.
+  // Role based because the backend decides the override by role.
   const canOverrideDebtLimit = isManager(user);
+  const canReadProducts = can(user, 'products.read');
+  const canCreateCustomer = can(user, 'customers.create');
 
   const [productSearchInput, setProductSearchInput] = useState('');
   const [categoryId, setCategoryId] = useState<number | null>(null);
@@ -121,18 +124,21 @@ export default function NewOrderPage() {
   const categoriesQuery = useQuery({
     queryKey: qk.categories.list({ onlyRoot: true }),
     queryFn: () => getList<Category>('/categories', { onlyRoot: true, limit: 200 }),
+    enabled: can(user, 'categories.read'),
   });
   const categories = categoriesQuery.data?.data ?? [];
 
   const customersQuery = useQuery({
     queryKey: qk.customers.list({ limit: 200 }),
     queryFn: () => getList<Customer>('/customers', { limit: 200 }),
+    enabled: can(user, 'customers.read'),
   });
   const customers = customersQuery.data?.data ?? [];
 
   const warehousesQuery = useQuery({
     queryKey: qk.warehouses.list({ limit: 200 }),
     queryFn: () => getList<Warehouse>('/warehouses', { limit: 200 }),
+    enabled: can(user, 'warehouses.read'),
   });
   const warehouses = warehousesQuery.data?.data ?? [];
 
@@ -158,6 +164,7 @@ export default function NewOrderPage() {
   const productsQuery = useQuery({
     queryKey: qk.products.list(productParams),
     queryFn: () => getList<Product>('/products', productParams),
+    enabled: canReadProducts,
   });
   const products = productsQuery.data?.data ?? [];
 
@@ -265,6 +272,7 @@ export default function NewOrderPage() {
    * `apiErrorMessage` uni to'g'ridan-to'g'ri ko'rsatadi).
    */
   async function handleBarcodeScan(code: string) {
+    if (!canReadProducts) return;
     setScanning(true);
     try {
       const params = effectiveWarehouseId ? { warehouseId: effectiveWarehouseId } : undefined;
@@ -549,14 +557,16 @@ export default function NewOrderPage() {
                     Noma'lum xaridor
                   </Button>
                 ) : null}
-                <button
-                  type="button"
-                  className="icon-btn"
-                  aria-label="Yangi mijoz qo'shish"
-                  onClick={() => setCustomerModalOpen(true)}
-                >
-                  <Plus size={18} />
-                </button>
+                {canCreateCustomer ? (
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label="Yangi mijoz qo'shish"
+                    onClick={() => setCustomerModalOpen(true)}
+                  >
+                    <Plus size={18} />
+                  </button>
+                ) : null}
               </div>
               {selectedCustomer ? (
                 <span className="t-small muted">

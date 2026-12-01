@@ -15,6 +15,7 @@ import { qk } from '@/shared/lib/queryKeys';
 import type { StockLevel } from '@/shared/types/domain';
 import { useDebouncedValue, useNow, usePageClamp } from '@/shared/hooks';
 import type { StockRow, StockSummary } from './warehouse.types';
+import { can, useAuth } from '@/features/auth/auth.store';
 
 const LIMIT = 12;
 
@@ -42,6 +43,9 @@ const STOCK_CSV: CsvColumn<StockRow>[] = [
 ];
 
 export default function StockPage() {
+  const user = useAuth((s) => s.user);
+  // The button only opens the movement journal, so it needs its read code.
+  const canViewMovements = can(user, 'stock_movements.read');
   const [warehouseId, setWarehouseId] = useState<number | null>(null);
   const [search, setSearch] = useState('');
   const [level, setLevel] = useState<StockLevelFilter>('');
@@ -111,9 +115,11 @@ export default function StockPage() {
             >
               Eksport
             </Button>
-            <Link to="/warehouse/movements">
-              <Button variant="primary" icon={<Plus size={16} />}>Kirim qilish</Button>
-            </Link>
+            {canViewMovements ? (
+              <Link to="/warehouse/movements">
+                <Button variant="primary" icon={<Plus size={16} />}>Kirim qilish</Button>
+              </Link>
+            ) : null}
           </>
         }
       />

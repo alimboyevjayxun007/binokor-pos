@@ -53,6 +53,8 @@ vi.mock('@/shared/lib/api', () => ({
 }));
 
 import { NewMovementForm } from './NewMovementForm';
+import { useAuth } from '@/features/auth/auth.store';
+import { rolePermissions } from '@/mocks/permissions';
 
 function renderForm() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -79,9 +81,15 @@ async function selectWarehouseAndProduct() {
 beforeEach(() => {
   getListMock.mockClear();
   postItemMock.mockClear();
+  useAuth.setState({
+    user: { id: 1, full_name: 'Test', email: 't@binokor.uz', role: 'OMBORCHI', permissions: rolePermissions('OMBORCHI'), phone: null, is_active: true, created_at: '', updated_at: '' },
+    initialized: true,
+  });
 });
 
-afterEach(() => {});
+afterEach(() => {
+  useAuth.setState({ user: null, initialized: true });
+});
 
 describe("NewMovementForm — RET-07 (KORREKSIYA yo'nalishi)", () => {
   it('standart holat "Ayirish" — qoldiq kamayadi (eski xatti-harakat, regress yo\'q)', async () => {

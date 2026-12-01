@@ -17,7 +17,7 @@ import { formatDate, formatMonth, formatMoney, formatMoneyShort } from '@/shared
 import { qk } from '@/shared/lib/queryKeys';
 import { useNow } from '@/shared/hooks';
 import type { DashboardReport } from '@/shared/types/domain';
-import { canSell, isManager, useAuth } from '@/features/auth/auth.store';
+import { can, hasRole, isManager, useAuth } from '@/features/auth/auth.store';
 
 type ChartRange = 'month' | 'quarter' | 'year';
 
@@ -33,13 +33,15 @@ const CATEGORY_COLORS = [
 ];
 
 export default function DashboardPage() {
-  // SEC-05 — rol har doim `useAuth()` dan RENDER VAQTIDA o'qiladi.
+  // SEC-05 — ruxsat har doim `useAuth()` dan RENDER VAQTIDA o'qiladi.
   const user = useAuth((s) => s.user);
-  const canCreateOrder = canSell(user);
+  const canCreateOrder = can(user, 'orders.create');
+  const canViewOrders = can(user, 'orders.read');
   // Moliyaviy KPI (aylanma/oylik sotuv, to'lanmagan qarz) — ADMIN/MENEJER
   // uchun to'liq, SOTUVCHI uchun faqat sotuv hajmi (minimallashtirilgan),
-  // OMBORCHI uchun umuman yo'q.
-  const canSeeRevenueKpi = isManager(user) || canSell(user);
+  // OMBORCHI uchun umuman yo'q. Field-level masking: stays role based, like
+  // the backend `canSeeFinancialKpi`.
+  const canSeeRevenueKpi = hasRole(user, 'ADMIN', 'MENEJER', 'SOTUVCHI');
   const canSeeDebtKpi = isManager(user);
 
   const [range, setRange] = useState<ChartRange>('month');
@@ -250,7 +252,9 @@ export default function DashboardPage() {
             <Card>
               <CardHeader
                 title="Oxirgi sotuvlar"
-                action={<Link to="/orders"><Button variant="ghost" size="sm">Hammasini ko'rish</Button></Link>}
+                action={canViewOrders ? (
+                  <Link to="/orders"><Button variant="ghost" size="sm">Hammasini ko'rish</Button></Link>
+                ) : undefined}
               />
               {isLoading || !data ? (
                 <Skeleton height={240} />

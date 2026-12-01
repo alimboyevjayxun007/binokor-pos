@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { usePageClamp } from '@/shared/hooks';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, HandCoins, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
-import { canSell, isManager, useAuth } from '@/features/auth/auth.store';
+import { can, useAuth } from '@/features/auth/auth.store';
 import {
   Avatar, Badge, Breadcrumb, Button, CellMain, Chip, ConfirmModal, EmptyState,
   ErrorBlock, Field, Input, Modal, Num, PageHeader, Pagination, RowActions, Select,
@@ -24,31 +24,53 @@ import {
 const PHONE_REGEX = /^\+998\d{9}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-const customerSchema = z
-  .object({
-    full_name: z.string().trim().min(3, "Ism kamida 3 ta belgidan iborat bo'lishi kerak"),
-    type: z.enum(CUSTOMER_TYPES),
-    phone: z.string().refine((v) => v === '' || PHONE_REGEX.test(v), {
-      message: "Telefon +998XXXXXXXXX ko'rinishida bo'lishi kerak",
-    }),
-    email: z.string().refine((v) => v === '' || EMAIL_REGEX.test(v), {
-      message: "Email noto'g'ri formatda",
-    }),
-    inn: z.string(),
-    address: z.string(),
-    // RET-02 — mijoz narx toifasi.
-    price_type: z.enum(PRICE_TYPES),
-    // RET-03 — kredit limiti (0 = limitsiz) va nasiya to'lov muddati (kun).
-    debt_limit: z.number().min(0, "Qarz limiti manfiy bo'lishi mumkin emas"),
-    default_payment_days: z.number().int().positive("To'lov muddati noldan katta bo'lishi kerak"),
-  })
-  .superRefine((data, ctx) => {
-    if (data.type === 'YURIDIK' && !/^\d{9}$/.test(data.inn)) {
-      ctx.addIssue({ code: 'custom', path: ['inn'], message: "INN 9 ta raqamdan iborat bo'lishi kerak" });
-    }
-  });
+/** `requireInn` is off when the INN is masked, so its field is not rendered. */
+function buildCustomerSchema(requireInn: boolean) {
+  return z
+    .object({
+      full_name: z.string().trim().min(3, "Ism kamida 3 ta belgidan iborat bo'lishi kerak"),
+      type: z.enum(CUSTOMER_TYPES),
+      phone: z.string().refine((v) => v === '' || PHONE_REGEX.test(v), {
+        message: "Telefon +998XXXXXXXXX ko'rinishida bo'lishi kerak",
+      }),
+      email: z.string().refine((v) => v === '' || EMAIL_REGEX.test(v), {
+        message: "Email noto'g'ri formatda",
+      }),
+      inn: z.string(),
+      address: z.string(),
+      // RET-02 — mijoz narx toifasi.
+      price_type: z.enum(PRICE_TYPES),
+      // RET-03 — kredit limiti (0 = limitsiz) va nasiya to'lov muddati (kun).
+      debt_limit: z.number().min(0, "Qarz limiti manfiy bo'lishi mumkin emas"),
+      default_payment_days: z.number().int().positive("To'lov muddati noldan katta bo'lishi kerak"),
+    })
+    .superRefine((data, ctx) => {
+      if (requireInn && data.type === 'YURIDIK' && !/^\d{9}$/.test(data.inn)) {
+        ctx.addIssue({ code: 'custom', path: ['inn'], message: "INN 9 ta raqamdan iborat bo'lishi kerak" });
+      }
+    });
+}
 
-type CustomerFormValues = z.infer<typeof customerSchema>;
+type CustomerFormValues = z.infer<ReturnType<typeof buildCustomerSchema>>;
+
+/** Request body; contact fields are left out when the user never received them. */
+function toCustomerBody(values: CustomerFormValues, withContacts: boolean) {
+  return {
+    full_name: values.full_name,
+    type: values.type,
+    ...(withContacts
+      ? {
+          phone: values.phone || null,
+          email: values.email || null,
+          inn: values.inn || null,
+          address: values.address || null,
+        }
+      : {}),
+    price_type: values.price_type,
+    debt_limit: values.debt_limit,
+    default_payment_days: values.default_payment_days,
+  };
+}
 
 const EMPTY_FORM: CustomerFormValues = {
   full_name: '', type: 'JISMONIY', phone: '', email: '', inn: '', address: '',
@@ -74,23 +96,13 @@ const CUSTOMER_CSV: CsvColumn<Customer>[] = [
 export default function CustomersPage() {
   const queryClient = useQueryClient();
 
-  // SEC-05 — rol har doim `useAuth()` dan RENDER VAQTIDA o'qiladi, xuddi
-  // `OrderDetailPage.tsx`dagi "To'lov qo'shish" tugmasi kabi. RET-04 backend
-  // `@Roles(ADMIN,MENEJER,SOTUVCHI)` bilan himoyalangan (OMBORCHI -> 403),
-  // lekin bu tugma ilgari rolga qaramasdan har doim ko'rsatilardi — OMBORCHI
-  // bosganda faqat 403 xatosi ko'rinardi, tugmaning o'zi yashirilmasdi
-  // (boshqa sahifalardagi SEC-05 naqshiga zid edi).
+  // SEC-05 — ruxsat har doim `useAuth()` dan RENDER VAQTIDA o'qiladi: tugma
+  // faqat mos endpointga ruxsati bor foydalanuvchiga ko'rsatiladi.
   const user = useAuth((s) => s.user);
-  const canAcceptPayment = canSell(user);
-  // SEC-05 (UX-FIX 2026-11-14) — backend ruxsat matritsasi bilan bir xil:
-  // `POST/PATCH /customers` -> ADMIN/MENEJER/SOTUVCHI (OMBORCHI ❌),
-  // `DELETE /customers/:id` -> faqat ADMIN/MENEJER. Ilgari "Yangi mijoz"
-  // va qatordagi "Tahrirlash"/"O'chirish" hech qanday rol tekshiruvisiz
-  // (shartsiz) render qilinardi — OMBORCHI forma to'ldirib "Saqlash"dan
-  // keyin GINA 403 ko'rardi (Phantom-UI, "To'lov qabul qilish" tugmasi
-  // yonida mavjud bo'lgan naqshning o'zi qolganlariga qo'llanmagan edi).
-  const canEditCustomer = canSell(user);
-  const canDeleteCustomer = isManager(user);
+  const canAcceptPayment = can(user, 'customers.payments.create');
+  const canCreateCustomer = can(user, 'customers.create');
+  const canEditCustomer = can(user, 'customers.update');
+  const canDeleteCustomer = can(user, 'customers.delete');
 
   const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState('');
@@ -138,7 +150,11 @@ export default function CustomersPage() {
   const jamiQarz = qarzdorlar.reduce((sum, c) => sum + c.debt, 0);
   const jamiMijoz = statsData?.meta.total ?? statsRows.length;
 
-  const form = useForm<CustomerFormValues>({ resolver: zodResolver(customerSchema), defaultValues: EMPTY_FORM });
+  // The backend removes contact fields from responses for some roles. Editing
+  // such a record must neither show empty inputs nor overwrite the real values.
+  const contactsHidden = editing !== null && editing.phone === undefined;
+  const schema = useMemo(() => buildCustomerSchema(!contactsHidden), [contactsHidden]);
+  const form = useForm<CustomerFormValues>({ resolver: zodResolver(schema), defaultValues: EMPTY_FORM });
   const customerType = useWatch({ control: form.control, name: 'type' });
 
   function openCreate() {
@@ -172,17 +188,7 @@ export default function CustomersPage() {
 
   const createMutation = useMutation({
     mutationFn: (payload: CustomerFormValues) =>
-      postItem<Customer>('/customers', {
-        full_name: payload.full_name,
-        type: payload.type,
-        phone: payload.phone || null,
-        email: payload.email || null,
-        inn: payload.inn || null,
-        address: payload.address || null,
-        price_type: payload.price_type,
-        debt_limit: payload.debt_limit,
-        default_payment_days: payload.default_payment_days,
-      }),
+      postItem<Customer>('/customers', toCustomerBody(payload, true)),
     onSuccess: () => {
       invalidate();
       toast.success("Mijoz qo'shildi");
@@ -193,17 +199,7 @@ export default function CustomersPage() {
 
   const updateMutation = useMutation({
     mutationFn: (payload: CustomerFormValues) =>
-      patchItem<Customer>(`/customers/${editing?.id}`, {
-        full_name: payload.full_name,
-        type: payload.type,
-        phone: payload.phone || null,
-        email: payload.email || null,
-        inn: payload.inn || null,
-        address: payload.address || null,
-        price_type: payload.price_type,
-        debt_limit: payload.debt_limit,
-        default_payment_days: payload.default_payment_days,
-      }),
+      patchItem<Customer>(`/customers/${editing?.id}`, toCustomerBody(payload, !contactsHidden)),
     onSuccess: () => {
       invalidate();
       toast.success("O'zgarishlar saqlandi");
@@ -284,7 +280,7 @@ export default function CustomersPage() {
             >
               Eksport
             </Button>
-            {canEditCustomer ? (
+            {canCreateCustomer ? (
               <Button variant="primary" icon={<Plus size={18} />} onClick={openCreate}>Yangi mijoz</Button>
             ) : null}
           </>
@@ -371,7 +367,7 @@ export default function CustomersPage() {
               <EmptyState
                 title="Mijozlar topilmadi"
                 description="Filtr shartlarini o'zgartirib ko'ring yoki yangi mijoz qo'shing."
-                action={canEditCustomer ? (
+                action={canCreateCustomer ? (
                   <Button variant="primary" icon={<Plus size={18} />} onClick={openCreate}>Yangi mijoz</Button>
                 ) : undefined}
               />
@@ -437,8 +433,7 @@ export default function CustomersPage() {
                         <td>
                           <RowActions>
                             {/* RET-04/SEC-05 — umumiy qarzni FIFO yopish: faqat qarzi bor
-                                mijozda VA faqat ADMIN/MENEJER/SOTUVCHI uchun (OMBORCHI yo'q,
-                                backend `@Roles` bilan bir xil). */}
+                                mijozda VA `customers.payments.create` ruxsati bilan. */}
                             {customer.debt > 0 && canAcceptPayment ? (
                               <button type="button" className="icon-btn" aria-label="To'lov qabul qilish" onClick={() => openPayModal(customer)}>
                                 <HandCoins size={16} />
@@ -501,23 +496,29 @@ export default function CustomersPage() {
                 {CUSTOMER_TYPES.map((t) => <option key={t} value={t}>{CUSTOMER_TYPE_LABEL[t]}</option>)}
               </Select>
             </Field>
-            <Field label="Telefon" error={form.formState.errors.phone?.message} optional>
-              <Input {...form.register('phone')} placeholder="+998901234567" invalid={!!form.formState.errors.phone} />
-            </Field>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <Field label="Email" error={form.formState.errors.email?.message} optional>
-              <Input {...form.register('email')} invalid={!!form.formState.errors.email} />
-            </Field>
-            {customerType === 'YURIDIK' ? (
-              <Field label="INN" error={form.formState.errors.inn?.message}>
-                <Input {...form.register('inn')} invalid={!!form.formState.errors.inn} />
+            {contactsHidden ? null : (
+              <Field label="Telefon" error={form.formState.errors.phone?.message} optional>
+                <Input {...form.register('phone')} placeholder="+998901234567" invalid={!!form.formState.errors.phone} />
               </Field>
-            ) : null}
+            )}
           </div>
-          <Field label="Manzil" optional>
-            <Textarea rows={3} {...form.register('address')} />
-          </Field>
+          {contactsHidden ? null : (
+            <>
+              <div className="grid grid-cols-2 gap-4">
+                <Field label="Email" error={form.formState.errors.email?.message} optional>
+                  <Input {...form.register('email')} invalid={!!form.formState.errors.email} />
+                </Field>
+                {customerType === 'YURIDIK' ? (
+                  <Field label="INN" error={form.formState.errors.inn?.message}>
+                    <Input {...form.register('inn')} invalid={!!form.formState.errors.inn} />
+                  </Field>
+                ) : null}
+              </div>
+              <Field label="Manzil" optional>
+                <Textarea rows={3} {...form.register('address')} />
+              </Field>
+            </>
+          )}
           <div className="grid grid-cols-3 gap-4">
             <Field label="Narx turi" hint="RET-02: sotuvda narx avtomatik shunga moslanadi">
               <Select {...form.register('price_type')}>

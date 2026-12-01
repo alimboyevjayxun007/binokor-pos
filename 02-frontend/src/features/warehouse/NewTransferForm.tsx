@@ -9,6 +9,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import { Button, Field, Input, Select, Textarea, toast } from '@/shared/ui';
 import { getList, postItem, apiErrorMessage } from '@/shared/lib/api';
 import { qk } from '@/shared/lib/queryKeys';
+import { can, useAuth } from '@/features/auth/auth.store';
 import type { Product, Warehouse, WarehouseTransfer } from '@/shared/types/domain';
 
 interface TransferLine {
@@ -20,6 +21,7 @@ const EMPTY_LINE: TransferLine = { product_id: 0, quantity: 0 };
 
 export function NewTransferForm({ onDone }: { onDone: () => void }) {
   const queryClient = useQueryClient();
+  const user = useAuth((s) => s.user);
 
   const [fromId, setFromId] = useState(0);
   const [toId, setToId] = useState(0);
@@ -29,10 +31,12 @@ export function NewTransferForm({ onDone }: { onDone: () => void }) {
   const warehousesQuery = useQuery({
     queryKey: qk.warehouses.list({ limit: 100 }),
     queryFn: () => getList<Warehouse>('/warehouses', { limit: 100 }),
+    enabled: can(user, 'warehouses.read'),
   });
   const productsQuery = useQuery({
     queryKey: qk.products.list({ limit: 200 }),
     queryFn: () => getList<Product>('/products', { limit: 200 }),
+    enabled: can(user, 'products.read'),
   });
 
   function updateLine(index: number, patch: Partial<TransferLine>) {

@@ -10,7 +10,7 @@ import {
 import { apiErrorMessage } from '@/shared/lib/api';
 import { formatDate, formatMoney, formatQuantity } from '@/shared/lib/format';
 import { useNow } from '@/shared/hooks';
-import { canManageStock, isManager, useAuth } from '@/features/auth/auth.store';
+import { can, isManager, useAuth } from '@/features/auth/auth.store';
 import {
   computeStockLevel, useDeleteProduct, useProduct, useProductMovements, useProductStockRow,
 } from './products.api';
@@ -19,18 +19,23 @@ export default function ProductDetailPage() {
   const now = useNow();
   const routeParams = useParams<{ id: string }>();
   const navigate = useNavigate();
-  // SEC-05 — rol har doim `useAuth()` dan RENDER VAQTIDA o'qiladi.
+  // SEC-05 — ruxsat har doim `useAuth()` dan RENDER VAQTIDA o'qiladi.
   const user = useAuth((s) => s.user);
-  const canManage = isManager(user);
-  const canStock = canManageStock(user);
+  const canUpdate = can(user, 'products.update');
+  const canDelete = can(user, 'products.delete');
+  const canReceive = can(user, 'stock_movements.create');
+  const canViewStock = can(user, 'stock.read');
+  const canViewMovements = can(user, 'stock_movements.read');
+  // Field-level block (purchase price, profit, margin): stays role based.
+  const canSeePrices = isManager(user);
   const productId = Number(routeParams.id);
   const validId = Number.isFinite(productId) && productId > 0;
 
   const { data: product, isLoading, isError, error } = useProduct(productId);
-  const stockRowQuery = useProductStockRow(product?.sku ?? '');
-  const recentMovements = useProductMovements(productId, { limit: 6 });
-  const sparklineMovements = useProductMovements(productId, { limit: 12 });
-  const outMovements = useProductMovements(productId, { type: 'CHIQIM', limit: 200 });
+  const stockRowQuery = useProductStockRow(product?.sku ?? '', canViewStock);
+  const recentMovements = useProductMovements(productId, { limit: 6 }, canViewMovements);
+  const sparklineMovements = useProductMovements(productId, { limit: 12 }, canViewMovements);
+  const outMovements = useProductMovements(productId, { type: 'CHIQIM', limit: 200 }, canViewMovements);
 
   const deleteMutation = useDeleteProduct();
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -81,11 +86,11 @@ export default function ProductDetailPage() {
     return <ErrorBlock message={apiErrorMessage(error)} />;
   }
 
-  const stockRow = stockRowQuery.data;
+  const stockRow = canViewStock ? stockRowQuery.data : undefined;
   // SEC-02 — OMBORCHI/SOTUVCHI uchun backend `purchase_price`ni butunlay
   // olib tashlaydi (undefined), shu sababli "Narxlar" blokini ko'rsatishdan
   // oldin aniq tekshiramiz — `NaN` chiqib ketmasligi uchun.
-  const hasPurchasePrice = canManage && product.purchase_price != null;
+  const hasPurchasePrice = canSeePrices && product.purchase_price != null;
   const profit = hasPurchasePrice ? product.sale_price - product.purchase_price : 0;
   const margin = hasPurchasePrice && product.sale_price > 0 ? (profit / product.sale_price) * 100 : 0;
 
@@ -107,18 +112,18 @@ export default function ProductDetailPage() {
         subtitle={`SKU: ${product.sku} · ${product.category?.name ?? '—'} · ${product.supplier?.name ?? "Yetkazib beruvchisiz"}`}
         actions={
           <>
-            {/* SEC-05 — "Tahrirlash"/"O'chirish" faqat ADMIN/MENEJER */}
-            {canManage ? (
+            {/* SEC-05 — "Tahrirlash"/"O'chirish" */}
+            {canUpdate ? (
               <Button variant="secondary" icon={<Pencil size={16} />} onClick={() => navigate('/products')}>
                 Tahrirlash
               </Button>
             ) : null}
-            {canStock ? (
+            {canReceive ? (
               <Button variant="secondary" icon={<Download size={16} />} onClick={() => navigate('/warehouse/movements')}>
                 Kirim qilish
               </Button>
             ) : null}
-            {canManage ? (
+            {canDelete ? (
               <Button variant="danger" icon={<Trash2 size={16} />} onClick={() => setDeleteOpen(true)}>
                 O'chirish
               </Button>
@@ -199,89 +204,93 @@ export default function ProductDetailPage() {
             </CardBody>
           </Card>
 
-          <Card>
-            <CardHeader title="Omborlar bo'yicha qoldiq" />
-            <CardBody>
-              {/* UX-2-FIX (🟡 4-band) — `TableWrap` sahifa darajasidagi
-                  gorizontal skrollning oldini oladi (`OrderDetailPage.tsx`
-                  bilan bir xil naqsh). */}
-              <TableWrap>
-              <Table>
-                <thead>
-                  <tr>
-                    <th>Ombor</th>
-                    <th className="table__num">Qoldiq</th>
-                    <th className="table__num">Minimal</th>
-                    <th>Holat</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {stockRow?.per_warehouse.map((w) => {
-                    const level = computeStockLevel(w.quantity, product.min_stock);
-                    return (
-                      <tr key={w.warehouse_id}>
-                        <td>{w.warehouse_name}</td>
-                        <td className="table__num">
-                          <Num value={w.quantity} suffix={product.unit?.short_name} tone={level === 'KRITIK' ? 'danger' : undefined} />
-                        </td>
-                        <td className="table__num">
-                          <Num value={product.min_stock} suffix={product.unit?.short_name} />
-                        </td>
-                        <td><StockLevelBadge value={level} /></td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </Table>
-              </TableWrap>
-              <div className="row flex-between" style={{ borderTop: '1px solid var(--border)', paddingTop: 'var(--sp-3)' }}>
-                <span className="t-small strong">Jami</span>
-                <span className="t-small strong"><Num value={stockRow?.total} suffix={product.unit?.short_name} /></span>
-              </div>
-            </CardBody>
-          </Card>
-
-          <Card>
-            <CardHeader title="Oxirgi harakatlar" />
-            <CardBody>
-              <TableWrap>
-              <Table>
-                <thead>
-                  <tr>
-                    <th>Sana</th>
-                    <th>Turi</th>
-                    <th className="table__num">Miqdor</th>
-                    <th>Ombor</th>
-                    <th>Xodim</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {recentMovements.data?.data.map((m) => (
-                    <tr key={m.id}>
-                      <td>{formatDate(m.created_at)}</td>
-                      <td><MovementTypeBadge value={m.type} /></td>
-                      <td className="table__num">
-                        <Num tone={m.type === 'CHIQIM' ? 'danger' : m.type === 'KIRIM' ? 'success' : undefined}>
-                          {m.type === 'CHIQIM' ? '−' : m.type === 'KIRIM' ? '+' : ''}
-                          {formatQuantity(m.quantity, product.unit?.short_name)}
-                        </Num>
-                      </td>
-                      <td>{m.warehouse?.name ?? '—'}</td>
-                      <td>{m.user?.full_name ?? '—'}</td>
+          {canViewStock ? (
+            <Card>
+              <CardHeader title="Omborlar bo'yicha qoldiq" />
+              <CardBody>
+                {/* UX-2-FIX (🟡 4-band) — `TableWrap` sahifa darajasidagi
+                    gorizontal skrollning oldini oladi (`OrderDetailPage.tsx`
+                    bilan bir xil naqsh). */}
+                <TableWrap>
+                <Table>
+                  <thead>
+                    <tr>
+                      <th>Ombor</th>
+                      <th className="table__num">Qoldiq</th>
+                      <th className="table__num">Minimal</th>
+                      <th>Holat</th>
                     </tr>
-                  ))}
-                </tbody>
-              </Table>
-              </TableWrap>
-            </CardBody>
-          </Card>
+                  </thead>
+                  <tbody>
+                    {stockRow?.per_warehouse.map((w) => {
+                      const level = computeStockLevel(w.quantity, product.min_stock);
+                      return (
+                        <tr key={w.warehouse_id}>
+                          <td>{w.warehouse_name}</td>
+                          <td className="table__num">
+                            <Num value={w.quantity} suffix={product.unit?.short_name} tone={level === 'KRITIK' ? 'danger' : undefined} />
+                          </td>
+                          <td className="table__num">
+                            <Num value={product.min_stock} suffix={product.unit?.short_name} />
+                          </td>
+                          <td><StockLevelBadge value={level} /></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </Table>
+                </TableWrap>
+                <div className="row flex-between" style={{ borderTop: '1px solid var(--border)', paddingTop: 'var(--sp-3)' }}>
+                  <span className="t-small strong">Jami</span>
+                  <span className="t-small strong"><Num value={stockRow?.total} suffix={product.unit?.short_name} /></span>
+                </div>
+              </CardBody>
+            </Card>
+          ) : null}
+
+          {canViewMovements ? (
+            <Card>
+              <CardHeader title="Oxirgi harakatlar" />
+              <CardBody>
+                <TableWrap>
+                <Table>
+                  <thead>
+                    <tr>
+                      <th>Sana</th>
+                      <th>Turi</th>
+                      <th className="table__num">Miqdor</th>
+                      <th>Ombor</th>
+                      <th>Xodim</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {recentMovements.data?.data.map((m) => (
+                      <tr key={m.id}>
+                        <td>{formatDate(m.created_at)}</td>
+                        <td><MovementTypeBadge value={m.type} /></td>
+                        <td className="table__num">
+                          <Num tone={m.type === 'CHIQIM' ? 'danger' : m.type === 'KIRIM' ? 'success' : undefined}>
+                            {m.type === 'CHIQIM' ? '−' : m.type === 'KIRIM' ? '+' : ''}
+                            {formatQuantity(m.quantity, product.unit?.short_name)}
+                          </Num>
+                        </td>
+                        <td>{m.warehouse?.name ?? '—'}</td>
+                        <td>{m.user?.full_name ?? '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </Table>
+                </TableWrap>
+              </CardBody>
+            </Card>
+          ) : null}
 
         </div>
 
         <div className="col gap-5">
 
           {/* SEC-05/SEC-02 — "Narxlar" bloki (tannarx/foyda/marja) faqat ADMIN/MENEJER */}
-          {canManage ? (
+          {canSeePrices ? (
             <Card>
               <CardHeader title="Narxlar" />
               <CardBody>
@@ -311,32 +320,34 @@ export default function ProductDetailPage() {
             </Card>
           ) : null}
 
-          <Card>
-            <CardHeader title="Statistika (30 kun)" />
-            <CardBody>
-              <div className="row flex-between">
-                <span className="t-small muted">Sotilgan</span>
-                <span className="t-small strong">{formatQuantity(stats30d.quantity, product.unit?.short_name)}</span>
-              </div>
-              <div className="row flex-between">
-                <span className="t-small muted">Tushum</span>
-                <span className="t-small strong">{formatMoney(stats30d.revenue)}</span>
-              </div>
-              <div className="row flex-between">
-                <span className="t-small muted">Sotuvlar soni</span>
-                <span className="t-small strong">{stats30d.count} ta</span>
-              </div>
-              <div className="row flex-between">
-                <span className="t-small muted">O'rtacha partiya</span>
-                <span className="t-small strong">{formatQuantity(stats30d.avgBatch, product.unit?.short_name)}</span>
-              </div>
-              <ResponsiveContainer width="100%" height={60}>
-                <LineChart data={sparkData}>
-                  <Line type="monotone" dataKey="quantity" stroke="var(--brand-500)" strokeWidth={2} dot={false} isAnimationActive={false} />
-                </LineChart>
-              </ResponsiveContainer>
-            </CardBody>
-          </Card>
+          {canViewMovements ? (
+            <Card>
+              <CardHeader title="Statistika (30 kun)" />
+              <CardBody>
+                <div className="row flex-between">
+                  <span className="t-small muted">Sotilgan</span>
+                  <span className="t-small strong">{formatQuantity(stats30d.quantity, product.unit?.short_name)}</span>
+                </div>
+                <div className="row flex-between">
+                  <span className="t-small muted">Tushum</span>
+                  <span className="t-small strong">{formatMoney(stats30d.revenue)}</span>
+                </div>
+                <div className="row flex-between">
+                  <span className="t-small muted">Sotuvlar soni</span>
+                  <span className="t-small strong">{stats30d.count} ta</span>
+                </div>
+                <div className="row flex-between">
+                  <span className="t-small muted">O'rtacha partiya</span>
+                  <span className="t-small strong">{formatQuantity(stats30d.avgBatch, product.unit?.short_name)}</span>
+                </div>
+                <ResponsiveContainer width="100%" height={60}>
+                  <LineChart data={sparkData}>
+                    <Line type="monotone" dataKey="quantity" stroke="var(--brand-500)" strokeWidth={2} dot={false} isAnimationActive={false} />
+                  </LineChart>
+                </ResponsiveContainer>
+              </CardBody>
+            </Card>
+          ) : null}
 
           {criticalWarehouse ? (
             <div className="card" style={{ background: 'var(--warning-50)', borderLeft: '3px solid var(--warning-500)' }}>
@@ -346,9 +357,11 @@ export default function ProductDetailPage() {
                   <p className="t-small">
                     {`${criticalWarehouse.warehouse_name}da qoldiq minimal darajadan past (${criticalWarehouse.quantity} / ${product.min_stock} ${product.unit?.short_name ?? ''}). Yetkazib beruvchiga buyurtma berish tavsiya etiladi.`}
                   </p>
-                  <Button variant="secondary" size="sm" onClick={() => navigate('/warehouse/movements')}>
-                    Buyurtma berish
-                  </Button>
+                  {canViewMovements ? (
+                    <Button variant="secondary" size="sm" onClick={() => navigate('/warehouse/movements')}>
+                      Buyurtma berish
+                    </Button>
+                  ) : null}
                 </div>
               </div>
             </div>

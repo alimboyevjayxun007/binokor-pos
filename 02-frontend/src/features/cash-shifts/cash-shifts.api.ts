@@ -31,7 +31,7 @@ export function useCurrentCashShift(warehouseId: number | '') {
  * himoyalangan (OMBORCHI/SOTUVCHI uchun 403). Ilgari `enabled` yo'q edi —
  * `CashShiftPage.tsx` sahifasini SOTUVCHI ochganda ham bu so'rov yuborilib,
  * har safar "jim" 403 (foydasiz so'rov, konsol shovqini) qaytardi.
- * `CashShiftPage.tsx` endi `canSeeHistory` (`isManager`) bilan o'chiradi.
+ * `CashShiftPage.tsx` endi `canSeeHistory` (`cash_shifts.read`) bilan o'chiradi.
  */
 export function useCashShifts(params?: ListParams, enabled = true) {
   return useQuery({

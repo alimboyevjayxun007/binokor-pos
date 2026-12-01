@@ -40,10 +40,11 @@ vi.mock('@/shared/lib/api', () => ({
 
 import SupplierDetailPage from './SupplierDetailPage';
 import { useAuth } from '@/features/auth/auth.store';
+import { rolePermissions } from '@/mocks/permissions';
 
 function renderPage() {
   useAuth.setState({
-    user: { id: 1, full_name: 'Test', email: 't@binokor.uz', role: 'ADMIN', phone: null, is_active: true, created_at: '', updated_at: '' },
+    user: { id: 1, full_name: 'Test', email: 't@binokor.uz', role: 'ADMIN', permissions: rolePermissions('ADMIN'), phone: null, is_active: true, created_at: '', updated_at: '' },
     initialized: true,
   });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });

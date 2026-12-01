@@ -3,9 +3,8 @@
  * va akt sverka (statement). `OrderDetailPage.tsx` dagi 2-ustunli joylashuv
  * va "To'lov qo'shish" naqshiga tayangan.
  *
- * Marshrut `RequireRole roles={['ADMIN','MENEJER']}` ostida (`router.tsx`) —
- * SEC-03 bilan bir xil qoida, chunki bu sahifa ta'minotchi qarzi va kelish
- * narxini ko'rsatadi.
+ * Marshrut `suppliers.read` ruxsati ostida (`router.tsx`); fakturalar, akt
+ * sverka va to'lov o'z ruxsatlari bilan alohida ochiladi.
  */
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
@@ -24,11 +23,16 @@ import {
 } from '@/shared/types/domain';
 import type { Supplier, Supply, SupplierStatement } from '@/shared/types/domain';
 import { NewSupplyForm } from './NewSupplyForm';
+import { can, useAuth } from '@/features/auth/auth.store';
 
 export default function SupplierDetailPage() {
   const { id } = useParams<{ id: string }>();
   const supplierId = Number(id);
   const qc = useQueryClient();
+  const user = useAuth((s) => s.user);
+  const canManageSupplies = can(user, 'supplies.manage');
+  const canViewStatement = can(user, 'suppliers.statement.read');
+  const canPay = can(user, 'suppliers.payments.create');
 
   const [supplyModalOpen, setSupplyModalOpen] = useState(false);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
@@ -44,13 +48,13 @@ export default function SupplierDetailPage() {
   const suppliesQuery = useQuery({
     queryKey: qk.supplies.list({ supplierId, limit: 50 }),
     queryFn: () => getList<Supply>('/supplies', { supplierId, limit: 50 }),
-    enabled: Number.isFinite(supplierId),
+    enabled: canManageSupplies && Number.isFinite(supplierId),
   });
 
   const statementQuery = useQuery({
     queryKey: qk.suppliers.statement(supplierId),
     queryFn: () => getItem<SupplierStatement>(`/suppliers/${supplierId}/statement`),
-    enabled: Number.isFinite(supplierId),
+    enabled: canViewStatement && Number.isFinite(supplierId),
   });
 
   const addPayment = useMutation({
@@ -114,10 +118,12 @@ export default function SupplierDetailPage() {
         subtitle={`${supplier.contact_person ?? '—'} · ${supplier.phone ?? '—'}`}
         actions={
           <>
-            <Button variant="secondary" icon={<Plus size={16} />} onClick={() => setSupplyModalOpen(true)}>
-              Yangi faktura
-            </Button>
-            {debt > 0 ? (
+            {canManageSupplies ? (
+              <Button variant="secondary" icon={<Plus size={16} />} onClick={() => setSupplyModalOpen(true)}>
+                Yangi faktura
+              </Button>
+            ) : null}
+            {canPay && debt > 0 ? (
               <Button variant="primary" onClick={() => { setPaymentAmount(debt); setPaymentModalOpen(true); }}>
                 To'lov qilish
               </Button>
@@ -128,75 +134,79 @@ export default function SupplierDetailPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-5">
         <div className="flex flex-col gap-5">
-          <Card>
-            <CardHeader title="Fakturalar" />
-            {supplyRows.length === 0 ? (
-              <EmptyState title="Faktura yo'q" description="Bu ta'minotchi uchun hali faktura kiritilmagan." />
-            ) : (
-              <TableWrap>
-              <Table>
-                <thead>
-                  <tr>
-                    <th>Faktura</th>
-                    <th>Sana</th>
-                    <th>Ombor</th>
-                    <th className="table__num">Summa</th>
-                    <th className="table__num">To'langan</th>
-                    <th>Holat</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {supplyRows.map((s) => (
-                    <tr key={s.id}>
-                      <td>{s.invoice_number}</td>
-                      <td>{formatDate(s.created_at)}</td>
-                      <td>{s.warehouse?.name ?? '—'}</td>
-                      <td className="table__num"><Num>{formatMoney(s.total_amount)}</Num></td>
-                      <td className="table__num"><Num tone="success">{formatMoney(s.paid_amount)}</Num></td>
-                      <td><Badge className={SUPPLY_STATUS_BADGE[s.status]}>{SUPPLY_STATUS_LABEL[s.status]}</Badge></td>
+          {canManageSupplies ? (
+            <Card>
+              <CardHeader title="Fakturalar" />
+              {supplyRows.length === 0 ? (
+                <EmptyState title="Faktura yo'q" description="Bu ta'minotchi uchun hali faktura kiritilmagan." />
+              ) : (
+                <TableWrap>
+                <Table>
+                  <thead>
+                    <tr>
+                      <th>Faktura</th>
+                      <th>Sana</th>
+                      <th>Ombor</th>
+                      <th className="table__num">Summa</th>
+                      <th className="table__num">To'langan</th>
+                      <th>Holat</th>
                     </tr>
-                  ))}
-                </tbody>
-              </Table>
-              </TableWrap>
-            )}
-          </Card>
+                  </thead>
+                  <tbody>
+                    {supplyRows.map((s) => (
+                      <tr key={s.id}>
+                        <td>{s.invoice_number}</td>
+                        <td>{formatDate(s.created_at)}</td>
+                        <td>{s.warehouse?.name ?? '—'}</td>
+                        <td className="table__num"><Num>{formatMoney(s.total_amount)}</Num></td>
+                        <td className="table__num"><Num tone="success">{formatMoney(s.paid_amount)}</Num></td>
+                        <td><Badge className={SUPPLY_STATUS_BADGE[s.status]}>{SUPPLY_STATUS_LABEL[s.status]}</Badge></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </Table>
+                </TableWrap>
+              )}
+            </Card>
+          ) : null}
 
-          <Card>
-            <CardHeader title="Akt sverka" />
-            {!statementQuery.data || statementQuery.data.lines.length === 0 ? (
-              <EmptyState title="Harakat yo'q" description="Bu ta'minotchi bo'yicha hali faktura/to'lov yo'q." />
-            ) : (
-              <TableWrap>
-              <Table>
-                <thead>
-                  <tr>
-                    <th>Sana</th>
-                    <th>Tur</th>
-                    <th>Izoh</th>
-                    <th className="table__num">Summa</th>
-                    <th className="table__num">Qoldiq</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {statementQuery.data.lines.map((line, i) => (
-                    <tr key={i}>
-                      <td>{formatDate(line.date)}</td>
-                      <td>{line.type === 'FAKTURA' ? 'Faktura' : "To'lov"}</td>
-                      <td className="truncate">{line.reference}</td>
-                      <td className="table__num">
-                        <Num tone={line.amount >= 0 ? 'danger' : 'success'}>
-                          {`${line.amount >= 0 ? '+' : ''}${formatMoney(line.amount)}`}
-                        </Num>
-                      </td>
-                      <td className="table__num"><Num>{formatMoney(line.balance)}</Num></td>
+          {canViewStatement ? (
+            <Card>
+              <CardHeader title="Akt sverka" />
+              {!statementQuery.data || statementQuery.data.lines.length === 0 ? (
+                <EmptyState title="Harakat yo'q" description="Bu ta'minotchi bo'yicha hali faktura/to'lov yo'q." />
+              ) : (
+                <TableWrap>
+                <Table>
+                  <thead>
+                    <tr>
+                      <th>Sana</th>
+                      <th>Tur</th>
+                      <th>Izoh</th>
+                      <th className="table__num">Summa</th>
+                      <th className="table__num">Qoldiq</th>
                     </tr>
-                  ))}
-                </tbody>
-              </Table>
-              </TableWrap>
-            )}
-          </Card>
+                  </thead>
+                  <tbody>
+                    {statementQuery.data.lines.map((line, i) => (
+                      <tr key={i}>
+                        <td>{formatDate(line.date)}</td>
+                        <td>{line.type === 'FAKTURA' ? 'Faktura' : "To'lov"}</td>
+                        <td className="truncate">{line.reference}</td>
+                        <td className="table__num">
+                          <Num tone={line.amount >= 0 ? 'danger' : 'success'}>
+                            {`${line.amount >= 0 ? '+' : ''}${formatMoney(line.amount)}`}
+                          </Num>
+                        </td>
+                        <td className="table__num"><Num>{formatMoney(line.balance)}</Num></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </Table>
+                </TableWrap>
+              )}
+            </Card>
+          ) : null}
         </div>
 
         <div className="flex flex-col gap-5">

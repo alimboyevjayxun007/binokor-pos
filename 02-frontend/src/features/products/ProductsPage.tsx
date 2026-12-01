@@ -20,7 +20,7 @@ import { isValidMxikCode } from '@/shared/lib/mxik';
 import { csvFileName, downloadCsv } from '@/shared/lib/csv';
 import { STOCK_LEVEL_LABEL } from '@/shared/types/domain';
 import type { Product } from '@/shared/types/domain';
-import { isManager, useAuth } from '@/features/auth/auth.store';
+import { can, isManager, useAuth } from '@/features/auth/auth.store';
 import {
   useCategories, useCreateProduct, useDeleteProduct, useLowStockCount,
   useProducts, useSuppliers, useUnits, useUpdateProduct,
@@ -86,12 +86,26 @@ const EMPTY_FORM: ProductFormValues = {
 
 const PAGE_SIZE = 10;
 
+/** Select options plus the currently assigned one, if the list does not have it. */
+function withCurrent<T extends { id: number; name: string }>(
+  options: T[] | undefined,
+  current: { id: number; name: string } | null | undefined,
+): { id: number; name: string }[] {
+  const list: { id: number; name: string }[] = options ?? [];
+  if (!current || list.some((option) => option.id === current.id)) return list;
+  return [...list, current];
+}
+
 export default function ProductsPage() {
   const navigate = useNavigate();
-  // SEC-05 — rol har doim `useAuth()` dan RENDER VAQTIDA o'qiladi
+  // SEC-05 — ruxsat har doim `useAuth()` dan RENDER VAQTIDA o'qiladi
   // (keshlangan qiymat emas), shu sababli bu komponent darajasida.
   const user = useAuth((s) => s.user);
-  const canManage = isManager(user);
+  const canCreate = can(user, 'products.create');
+  const canUpdate = can(user, 'products.update');
+  const canDelete = can(user, 'products.delete');
+  // Field-level: only managers receive and export the purchase price.
+  const canExportPurchasePrice = isManager(user);
 
   /* ----- Filtrlar va sahifa — URL da saqlanadi ----- */
   /**
@@ -165,9 +179,9 @@ export default function ProductsPage() {
   );
 
   const { data, isLoading, isError, error, refetch } = useProducts(params);
-  const { data: categories } = useCategories();
+  const { data: categories } = useCategories(can(user, 'categories.read'));
   const { data: units } = useUnits();
-  const { data: suppliers } = useSuppliers();
+  const { data: suppliers } = useSuppliers(can(user, 'suppliers.read'));
   const { data: lowStockCount } = useLowStockCount();
 
   const createMutation = useCreateProduct();
@@ -187,6 +201,13 @@ export default function ProductsPage() {
   // `useWatch` instead of `form.watch`: the latter opts the component out of memoization.
   const mxikCode = useWatch({ control: form.control, name: 'mxik_code' });
 
+  // The backend removes the purchase price for some roles: hide the input and
+  // leave the stored value untouched.
+  const purchasePriceHidden = editingProduct !== null && editingProduct.purchase_price == null;
+  // Keep the product's current choices selectable when a list is not available.
+  const categoryOptions = withCurrent(categories, editingProduct?.category);
+  const supplierOptions = withCurrent(suppliers, editingProduct?.supplier);
+
   function openCreate() {
     setEditingProduct(null);
     form.reset(EMPTY_FORM);
@@ -201,7 +222,7 @@ export default function ProductsPage() {
       category_id: product.category_id,
       unit_id: product.unit_id,
       supplier_id: product.supplier_id ?? 0,
-      purchase_price: product.purchase_price,
+      purchase_price: product.purchase_price ?? 0,
       sale_price: product.sale_price,
       min_stock: product.min_stock,
       description: product.description ?? '',
@@ -222,7 +243,7 @@ export default function ProductsPage() {
       category_id: values.category_id,
       unit_id: values.unit_id,
       supplier_id: values.supplier_id > 0 ? values.supplier_id : null,
-      purchase_price: values.purchase_price,
+      ...(purchasePriceHidden ? {} : { purchase_price: values.purchase_price }),
       sale_price: values.sale_price,
       min_stock: values.min_stock,
       description: values.description.trim() ? values.description.trim() : null,
@@ -271,11 +292,11 @@ export default function ProductsPage() {
             <Button
               variant="secondary"
               icon={<Download size={16} />}
-              onClick={() => downloadCsv(csvFileName('mahsulotlar'), rows, buildProductCsv(canManage))}
+              onClick={() => downloadCsv(csvFileName('mahsulotlar'), rows, buildProductCsv(canExportPurchasePrice))}
             >
               Eksport
             </Button>
-            {canManage ? (
+            {canCreate ? (
               <Button variant="primary" icon={<Plus size={16} />} onClick={openCreate}>Yangi mahsulot</Button>
             ) : null}
           </>
@@ -342,7 +363,7 @@ export default function ProductsPage() {
                   <th className="table__num">Sotuv narxi</th>
                   <th className="table__num">Qoldiq</th>
                   <th>Holat</th>
-                  <th style={{ width: 112 }}>{canManage ? 'Amallar' : "Ko'rish"}</th>
+                  <th style={{ width: 112 }}>{canUpdate || canDelete ? 'Amallar' : "Ko'rish"}</th>
                 </tr>
               </thead>
               {isLoading ? (
@@ -411,16 +432,16 @@ export default function ProductsPage() {
                           <button type="button" className="icon-btn" aria-label="Ko'rish" onClick={() => navigate(`/products/${p.id}`)}>
                             <Eye size={16} />
                           </button>
-                          {/* SEC-05 — "Tahrirlash"/"O'chirish" faqat ADMIN/MENEJER */}
-                          {canManage ? (
-                            <>
-                              <button type="button" className="icon-btn" aria-label="Tahrirlash" onClick={() => openEdit(p)}>
-                                <Pencil size={16} />
-                              </button>
-                              <button type="button" className="icon-btn" aria-label="O'chirish" onClick={() => setDeleteTarget(p)}>
-                                <Trash2 size={16} />
-                              </button>
-                            </>
+                          {/* SEC-05 — "Tahrirlash"/"O'chirish" */}
+                          {canUpdate ? (
+                            <button type="button" className="icon-btn" aria-label="Tahrirlash" onClick={() => openEdit(p)}>
+                              <Pencil size={16} />
+                            </button>
+                          ) : null}
+                          {canDelete ? (
+                            <button type="button" className="icon-btn" aria-label="O'chirish" onClick={() => setDeleteTarget(p)}>
+                              <Trash2 size={16} />
+                            </button>
                           ) : null}
                         </RowActions>
                       </td>
@@ -434,7 +455,7 @@ export default function ProductsPage() {
               <EmptyState
                 title="Mahsulot topilmadi"
                 description="Filtr shartlarini o'zgartirib ko'ring yoki yangi mahsulot qo'shing."
-                action={canManage ? (
+                action={canCreate ? (
                   <Button variant="primary" icon={<Plus size={16} />} onClick={openCreate}>Yangi mahsulot</Button>
                 ) : undefined}
               />
@@ -485,7 +506,7 @@ export default function ProductsPage() {
           <Field label="Kategoriya" error={errors.category_id?.message}>
             <Select {...form.register('category_id', { valueAsNumber: true })} invalid={Boolean(errors.category_id)}>
               <option value={0}>Tanlang...</option>
-              {categories?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              {categoryOptions.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </Select>
           </Field>
 
@@ -498,19 +519,21 @@ export default function ProductsPage() {
           <Field label="Yetkazib beruvchi" optional>
             <Select {...form.register('supplier_id', { valueAsNumber: true })}>
               <option value={0}>Belgilanmagan</option>
-              {suppliers?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              {supplierOptions.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </Select>
           </Field>
 
-          <Field label="Kelish narxi" error={errors.purchase_price?.message}>
-            <Input
-              type="number"
-              step="0.01"
-              suffix="so'm"
-              {...form.register('purchase_price', { valueAsNumber: true })}
-              invalid={Boolean(errors.purchase_price)}
-            />
-          </Field>
+          {purchasePriceHidden ? null : (
+            <Field label="Kelish narxi" error={errors.purchase_price?.message}>
+              <Input
+                type="number"
+                step="0.01"
+                suffix="so'm"
+                {...form.register('purchase_price', { valueAsNumber: true })}
+                invalid={Boolean(errors.purchase_price)}
+              />
+            </Field>
+          )}
           <Field label="Sotuv narxi" error={errors.sale_price?.message}>
             <Input
               type="number"

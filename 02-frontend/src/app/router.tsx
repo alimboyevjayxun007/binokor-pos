@@ -9,7 +9,8 @@ import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { AppLayout } from './layouts/AppLayout';
 import { AuthLayout } from './layouts/AuthLayout';
 import { SuperadminLayout } from './layouts/SuperadminLayout';
-import { RequireAuth, RequireGuest, RequireRole } from './guards';
+import { RequireAuth, RequireGuest, RequirePermission, RequireRole } from './guards';
+import { ACCESS, type AccessRule } from '@/features/auth/access';
 import { LoadingBlock } from '@/shared/ui';
 
 const LoginPage = lazy(() => import('@/features/auth/LoginPage'));
@@ -46,6 +47,11 @@ const SuperadminAuditPage = lazy(() => import('@/features/superadmin/SuperadminA
 /** Sahifa yuklanayotganda ko'rsatiladigan oraliq holat. */
 const page = (node: React.ReactNode) => (
   <Suspense fallback={<LoadingBlock label="Sahifa yuklanmoqda..." />}>{node}</Suspense>
+);
+
+/** A lazy page behind a permission rule. */
+const guarded = (rule: AccessRule, node: React.ReactNode) => (
+  <RequirePermission rule={rule}>{page(node)}</RequirePermission>
 );
 
 export const router = createBrowserRouter([
@@ -99,59 +105,32 @@ export const router = createBrowserRouter([
       {
         element: <AppLayout />,
         children: [
-          { index: true, element: page(<DashboardPage />) },
+          { index: true, element: guarded(ACCESS.dashboard, <DashboardPage />) },
 
-          { path: 'products', element: page(<ProductsPage />) },
-          { path: 'products/:id', element: page(<ProductDetailPage />) },
+          { path: 'products', element: guarded(ACCESS.products, <ProductsPage />) },
+          { path: 'products/:id', element: guarded(ACCESS.products, <ProductDetailPage />) },
 
-          { path: 'warehouse', element: page(<StockPage />) },
-          { path: 'warehouse/movements', element: page(<MovementsPage />) },
-          {
-            // RET-06 — ADMIN, MENEJER, OMBORCHI. SOTUVCHI uchun yo'q (backend @Roles bilan bir xil).
-            path: 'warehouse/transfers',
-            element: <RequireRole roles={['ADMIN', 'MENEJER', 'OMBORCHI']}>{page(<WarehouseTransfersPage />)}</RequireRole>,
-          },
+          { path: 'warehouse', element: guarded(ACCESS.stock, <StockPage />) },
+          { path: 'warehouse/movements', element: guarded(ACCESS.movements, <MovementsPage />) },
+          // RET-06
+          { path: 'warehouse/transfers', element: guarded(ACCESS.transfers, <WarehouseTransfersPage />) },
 
-          { path: 'orders', element: page(<OrdersPage />) },
-          {
-            // SEC-04/SEC-05 — "Yangi sotuv": ADMIN, MENEJER, SOTUVCHI. OMBORCHI chiqarib tashlanadi.
-            path: 'orders/new',
-            element: <RequireRole roles={['ADMIN', 'MENEJER', 'SOTUVCHI']}>{page(<NewOrderPage />)}</RequireRole>,
-          },
-          { path: 'orders/:id', element: page(<OrderDetailPage />) },
-          {
-            // POS-03 — OMBORCHI kassa bilan ishlamaydi (SEC-04 bilan BIR XIL qoida).
-            path: 'cash-shifts',
-            element: <RequireRole roles={['ADMIN', 'MENEJER', 'SOTUVCHI']}>{page(<CashShiftPage />)}</RequireRole>,
-          },
+          { path: 'orders', element: guarded(ACCESS.orders, <OrdersPage />) },
+          // SEC-04/SEC-05 — "Yangi sotuv".
+          { path: 'orders/new', element: guarded(ACCESS.newOrder, <NewOrderPage />) },
+          { path: 'orders/:id', element: guarded(ACCESS.orders, <OrderDetailPage />) },
+          // POS-03
+          { path: 'cash-shifts', element: guarded(ACCESS.cashShifts, <CashShiftPage />) },
 
-          { path: 'customers', element: page(<CustomersPage />) },
+          { path: 'customers', element: guarded(ACCESS.customers, <CustomersPage />) },
 
-          {
-            path: 'categories',
-            element: <RequireRole roles={['ADMIN', 'MENEJER']}>{page(<CategoriesPage />)}</RequireRole>,
-          },
-          {
-            path: 'suppliers',
-            element: <RequireRole roles={['ADMIN', 'MENEJER']}>{page(<SuppliersPage />)}</RequireRole>,
-          },
-          {
-            // RET-05 — ta'minotchi qarzi/kelish narxi faqat ADMIN/MENEJER (SEC-03 bilan bir xil).
-            path: 'suppliers/:id',
-            element: <RequireRole roles={['ADMIN', 'MENEJER']}>{page(<SupplierDetailPage />)}</RequireRole>,
-          },
-          {
-            path: 'reports',
-            element: <RequireRole roles={['ADMIN', 'MENEJER']}>{page(<ReportsPage />)}</RequireRole>,
-          },
-          {
-            path: 'users',
-            element: <RequireRole roles={['ADMIN']}>{page(<UsersPage />)}</RequireRole>,
-          },
-          {
-            path: 'audit-logs',
-            element: <RequireRole roles={['ADMIN']}>{page(<AuditLogsPage />)}</RequireRole>,
-          },
+          { path: 'categories', element: guarded(ACCESS.categories, <CategoriesPage />) },
+          { path: 'suppliers', element: guarded(ACCESS.suppliers, <SuppliersPage />) },
+          // RET-05
+          { path: 'suppliers/:id', element: guarded(ACCESS.suppliers, <SupplierDetailPage />) },
+          { path: 'reports', element: guarded(ACCESS.reports, <ReportsPage />) },
+          { path: 'users', element: guarded(ACCESS.users, <UsersPage />) },
+          { path: 'audit-logs', element: guarded(ACCESS.auditLogs, <AuditLogsPage />) },
 
           { path: 'profile', element: page(<ProfilePage />) },
           { path: '404', element: page(<NotFoundPage />) },

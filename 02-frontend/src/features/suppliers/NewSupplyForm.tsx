@@ -14,6 +14,7 @@ import {
 } from '@/shared/ui';
 import { getList, postItem, apiErrorMessage } from '@/shared/lib/api';
 import { qk } from '@/shared/lib/queryKeys';
+import { can, useAuth } from '@/features/auth/auth.store';
 import { formatMoney } from '@/shared/lib/format';
 import type { Product, Supply, Warehouse } from '@/shared/types/domain';
 
@@ -32,6 +33,7 @@ export function NewSupplyForm({
   onDone: () => void;
 }) {
   const queryClient = useQueryClient();
+  const user = useAuth((s) => s.user);
 
   const [invoiceNumber, setInvoiceNumber] = useState('');
   const [warehouseId, setWarehouseId] = useState(0);
@@ -41,10 +43,12 @@ export function NewSupplyForm({
   const warehousesQuery = useQuery({
     queryKey: qk.warehouses.list({ limit: 100 }),
     queryFn: () => getList<Warehouse>('/warehouses', { limit: 100 }),
+    enabled: can(user, 'warehouses.read'),
   });
   const productsQuery = useQuery({
     queryKey: qk.products.list({ limit: 200 }),
     queryFn: () => getList<Product>('/products', { limit: 200 }),
+    enabled: can(user, 'products.read'),
   });
 
   const total = lines.reduce((sum, line) => sum + line.quantity * line.purchase_price, 0);

@@ -15,16 +15,18 @@ import { getList } from '@/shared/lib/api';
 import { useDebouncedValue } from '@/shared/hooks';
 import { useLowStockProducts } from '@/features/products/products.api';
 import { STOCK_LEVEL_BADGE, STOCK_LEVEL_LABEL, USER_ROLE_LABEL } from '@/shared/types/domain';
-import type { Customer, Order, Product, User, UserRole } from '@/shared/types/domain';
+import type { Customer, Order, Product, User } from '@/shared/types/domain';
 import { useAuth } from '@/features/auth/auth.store';
+import { ACCESS, hasAccess, type AccessRule } from '@/features/auth/access';
+import { can } from '@/features/auth/permissions';
 import { Avatar, Badge, Modal, toast } from '@/shared/ui';
 
 interface NavEntry {
   to: string;
   label: string;
   icon: typeof LayoutGrid;
-  /** Shu rollar uchun ko'rinadi; bo'sh bo'lsa — hammaga */
-  roles?: UserRole[];
+  /** Shown when the permissions satisfy the rule; without a rule — to everyone. */
+  access?: AccessRule;
   end?: boolean;
 }
 
@@ -37,31 +39,31 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Asosiy',
     items: [
-      { to: '/', label: 'Boshqaruv paneli', icon: LayoutGrid, end: true },
-      { to: '/orders', label: 'Sotuvlar', icon: ShoppingCart },
-      // POS-03 — OMBORCHI kassa bilan ishlamaydi (SEC-04 bilan BIR XIL qoida).
-      { to: '/cash-shifts', label: 'Kassa smenasi', icon: Wallet, roles: ['ADMIN', 'MENEJER', 'SOTUVCHI'] },
-      { to: '/customers', label: 'Mijozlar', icon: Users },
+      { to: '/', label: 'Boshqaruv paneli', icon: LayoutGrid, end: true, access: ACCESS.dashboard },
+      { to: '/orders', label: 'Sotuvlar', icon: ShoppingCart, access: ACCESS.orders },
+      // POS-03
+      { to: '/cash-shifts', label: 'Kassa smenasi', icon: Wallet, access: ACCESS.cashShifts },
+      { to: '/customers', label: 'Mijozlar', icon: Users, access: ACCESS.customers },
     ],
   },
   {
     label: 'Ombor',
     items: [
-      { to: '/products', label: 'Mahsulotlar', icon: Package },
-      { to: '/warehouse', label: 'Ombor qoldiqlari', icon: Warehouse, end: true },
-      { to: '/warehouse/movements', label: 'Kirim / Chiqim', icon: ArrowDownUp },
-      // RET-06 — SOTUVCHI uchun yo'q (backend @Roles bilan bir xil).
-      { to: '/warehouse/transfers', label: "Filiallararo ko'chirish", icon: ArrowLeftRight, roles: ['ADMIN', 'MENEJER', 'OMBORCHI'] },
+      { to: '/products', label: 'Mahsulotlar', icon: Package, access: ACCESS.products },
+      { to: '/warehouse', label: 'Ombor qoldiqlari', icon: Warehouse, end: true, access: ACCESS.stock },
+      { to: '/warehouse/movements', label: 'Kirim / Chiqim', icon: ArrowDownUp, access: ACCESS.movements },
+      // RET-06
+      { to: '/warehouse/transfers', label: "Filiallararo ko'chirish", icon: ArrowLeftRight, access: ACCESS.transfers },
     ],
   },
   {
     label: 'Boshqaruv',
     items: [
-      { to: '/reports', label: 'Hisobotlar', icon: LineChart, roles: ['ADMIN', 'MENEJER'] },
-      { to: '/categories', label: 'Kategoriyalar', icon: FolderTree, roles: ['ADMIN', 'MENEJER'] },
-      { to: '/suppliers', label: 'Yetkazib beruvchilar', icon: Building2, roles: ['ADMIN', 'MENEJER'] },
-      { to: '/users', label: 'Foydalanuvchilar', icon: Users, roles: ['ADMIN'] },
-      { to: '/audit-logs', label: 'Audit jurnali', icon: ScrollText, roles: ['ADMIN'] },
+      { to: '/reports', label: 'Hisobotlar', icon: LineChart, access: ACCESS.reports },
+      { to: '/categories', label: 'Kategoriyalar', icon: FolderTree, access: ACCESS.categories },
+      { to: '/suppliers', label: 'Yetkazib beruvchilar', icon: Building2, access: ACCESS.suppliers },
+      { to: '/users', label: 'Foydalanuvchilar', icon: Users, access: ACCESS.users },
+      { to: '/audit-logs', label: 'Audit jurnali', icon: ScrollText, access: ACCESS.auditLogs },
       { to: '/profile', label: 'Profil va sozlamalar', icon: Settings },
     ],
   },
@@ -70,7 +72,7 @@ const NAV_GROUPS: NavGroup[] = [
 function visibleGroups(user: User | null): NavGroup[] {
   return NAV_GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter((item) => !item.roles || (user && item.roles.includes(user.role))),
+    items: group.items.filter((item) => !item.access || hasAccess(user, item.access)),
   })).filter((group) => group.items.length > 0);
 }
 
@@ -81,19 +83,23 @@ interface GlobalSearchResult {
   orders: Order[];
 }
 
-function useGlobalSearch(query: string) {
+/** Which resources the user may search. */
+type SearchScope = Record<keyof GlobalSearchResult, boolean>;
+
+function useGlobalSearch(query: string, scope: SearchScope) {
   const trimmed = query.trim();
   return useQuery({
-    queryKey: ['global-search', trimmed],
+    queryKey: ['global-search', trimmed, scope],
     queryFn: async (): Promise<GlobalSearchResult> => {
+      const params = { search: trimmed, limit: 5 };
       const [products, customers, orders] = await Promise.all([
-        getList<Product>('/products', { search: trimmed, limit: 5 }),
-        getList<Customer>('/customers', { search: trimmed, limit: 5 }),
-        getList<Order>('/orders', { search: trimmed, limit: 5 }),
+        scope.products ? getList<Product>('/products', params) : null,
+        scope.customers ? getList<Customer>('/customers', params) : null,
+        scope.orders ? getList<Order>('/orders', params) : null,
       ]);
-      return { products: products.data, customers: customers.data, orders: orders.data };
+      return { products: products?.data ?? [], customers: customers?.data ?? [], orders: orders?.data ?? [] };
     },
-    enabled: trimmed.length >= 2,
+    enabled: trimmed.length >= 2 && Object.values(scope).some(Boolean),
     staleTime: 15_000,
   });
 }
@@ -120,12 +126,19 @@ export function AppLayout() {
   const [searchInput, setSearchInput] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const debouncedSearch = useDebouncedValue(searchInput, 300);
-  const { data: searchResults, isFetching: searchLoading } = useGlobalSearch(debouncedSearch);
+  const searchScope: SearchScope = {
+    products: can(user, 'products.read'),
+    customers: can(user, 'customers.read'),
+    orders: can(user, 'orders.read'),
+  };
+  const canSearch = Object.values(searchScope).some(Boolean);
+  const { data: searchResults, isFetching: searchLoading } = useGlobalSearch(debouncedSearch, searchScope);
   const searchRef = useClickOutside(() => setSearchOpen(false));
 
   const [notifOpen, setNotifOpen] = useState(false);
   const notifRef = useClickOutside(() => setNotifOpen(false));
-  const { data: lowStockRes } = useLowStockProducts(5);
+  const canSeeLowStock = searchScope.products;
+  const { data: lowStockRes } = useLowStockProducts(5, canSeeLowStock);
   const lowStockItems = lowStockRes?.data ?? [];
   const lowStockTotal = lowStockRes?.meta.total ?? 0;
 
@@ -218,149 +231,153 @@ export function AppLayout() {
               <Menu size={18} />
             </button>
 
-            <div className="relative" ref={searchRef}>
-              <div className="topbar__search">
-                <Search size={18} aria-hidden />
-                <input
-                  type="search"
-                  placeholder="Qidirish: mahsulot, mijoz, sotuv"
-                  aria-label="Qidirish"
-                  value={searchInput}
-                  onChange={(e) => { setSearchInput(e.target.value); setSearchOpen(true); }}
-                  onFocus={() => setSearchOpen(true)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape') { setSearchOpen(false); (e.target as HTMLInputElement).blur(); }
-                  }}
-                />
-              </div>
-
-              {searchOpen && searchHasQuery ? (
-                <div
-                  className="absolute left-0 top-full z-50 mt-2 w-[360px] max-h-[420px] overflow-y-auto"
-                  style={{
-                    background: 'var(--bg-surface)', border: '1px solid var(--border)',
-                    borderRadius: 'var(--r-lg)', boxShadow: 'var(--sh-lg)',
-                  }}
-                  role="listbox"
-                >
-                  {searchLoading ? (
-                    <p className="t-caption muted p-4">Qidirilmoqda...</p>
-                  ) : totalResults === 0 ? (
-                    <p className="t-caption muted p-4">Hech narsa topilmadi.</p>
-                  ) : (
-                    <div className="flex flex-col gap-1 p-2">
-                      {searchResults && searchResults.products.length > 0 ? (
-                        <SearchGroup title="Mahsulotlar">
-                          {searchResults.products.map((p) => (
-                            <button
-                              key={`p-${p.id}`}
-                              type="button"
-                              className="flex w-full flex-col gap-0.5 rounded-md px-3 py-2 text-left transition-colors hover:bg-[var(--neutral-50)] cursor-pointer"
-                              onClick={() => goTo(`/products/${p.id}`)}
-                            >
-                              <span className="t-small" style={{ color: 'var(--text-primary)' }}>{p.name}</span>
-                              <span className="t-caption muted">{p.sku}</span>
-                            </button>
-                          ))}
-                        </SearchGroup>
-                      ) : null}
-
-                      {searchResults && searchResults.customers.length > 0 ? (
-                        <SearchGroup title="Mijozlar">
-                          {searchResults.customers.map((c) => (
-                            <button
-                              key={`c-${c.id}`}
-                              type="button"
-                              className="flex w-full flex-col gap-0.5 rounded-md px-3 py-2 text-left transition-colors hover:bg-[var(--neutral-50)] cursor-pointer"
-                              onClick={() => goTo('/customers')}
-                            >
-                              <span className="t-small" style={{ color: 'var(--text-primary)' }}>{c.full_name}</span>
-                              <span className="t-caption muted">{c.phone ?? c.email ?? ''}</span>
-                            </button>
-                          ))}
-                        </SearchGroup>
-                      ) : null}
-
-                      {searchResults && searchResults.orders.length > 0 ? (
-                        <SearchGroup title="Sotuvlar">
-                          {searchResults.orders.map((o) => (
-                            <button
-                              key={`o-${o.id}`}
-                              type="button"
-                              className="flex w-full flex-col gap-0.5 rounded-md px-3 py-2 text-left transition-colors hover:bg-[var(--neutral-50)] cursor-pointer"
-                              onClick={() => goTo(`/orders/${o.id}`)}
-                            >
-                              <span className="t-small" style={{ color: 'var(--text-primary)' }}>{o.order_number}</span>
-                              <span className="t-caption muted">{o.customer?.full_name ?? ''}</span>
-                            </button>
-                          ))}
-                        </SearchGroup>
-                      ) : null}
-                    </div>
-                  )}
+            {canSearch ? (
+              <div className="relative" ref={searchRef}>
+                <div className="topbar__search">
+                  <Search size={18} aria-hidden />
+                  <input
+                    type="search"
+                    placeholder="Qidirish: mahsulot, mijoz, sotuv"
+                    aria-label="Qidirish"
+                    value={searchInput}
+                    onChange={(e) => { setSearchInput(e.target.value); setSearchOpen(true); }}
+                    onFocus={() => setSearchOpen(true)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') { setSearchOpen(false); (e.target as HTMLInputElement).blur(); }
+                    }}
+                  />
                 </div>
-              ) : null}
-            </div>
+
+                {searchOpen && searchHasQuery ? (
+                  <div
+                    className="absolute left-0 top-full z-50 mt-2 w-[360px] max-h-[420px] overflow-y-auto"
+                    style={{
+                      background: 'var(--bg-surface)', border: '1px solid var(--border)',
+                      borderRadius: 'var(--r-lg)', boxShadow: 'var(--sh-lg)',
+                    }}
+                    role="listbox"
+                  >
+                    {searchLoading ? (
+                      <p className="t-caption muted p-4">Qidirilmoqda...</p>
+                    ) : totalResults === 0 ? (
+                      <p className="t-caption muted p-4">Hech narsa topilmadi.</p>
+                    ) : (
+                      <div className="flex flex-col gap-1 p-2">
+                        {searchResults && searchResults.products.length > 0 ? (
+                          <SearchGroup title="Mahsulotlar">
+                            {searchResults.products.map((p) => (
+                              <button
+                                key={`p-${p.id}`}
+                                type="button"
+                                className="flex w-full flex-col gap-0.5 rounded-md px-3 py-2 text-left transition-colors hover:bg-[var(--neutral-50)] cursor-pointer"
+                                onClick={() => goTo(`/products/${p.id}`)}
+                              >
+                                <span className="t-small" style={{ color: 'var(--text-primary)' }}>{p.name}</span>
+                                <span className="t-caption muted">{p.sku}</span>
+                              </button>
+                            ))}
+                          </SearchGroup>
+                        ) : null}
+
+                        {searchResults && searchResults.customers.length > 0 ? (
+                          <SearchGroup title="Mijozlar">
+                            {searchResults.customers.map((c) => (
+                              <button
+                                key={`c-${c.id}`}
+                                type="button"
+                                className="flex w-full flex-col gap-0.5 rounded-md px-3 py-2 text-left transition-colors hover:bg-[var(--neutral-50)] cursor-pointer"
+                                onClick={() => goTo('/customers')}
+                              >
+                                <span className="t-small" style={{ color: 'var(--text-primary)' }}>{c.full_name}</span>
+                                <span className="t-caption muted">{c.phone ?? c.email ?? ''}</span>
+                              </button>
+                            ))}
+                          </SearchGroup>
+                        ) : null}
+
+                        {searchResults && searchResults.orders.length > 0 ? (
+                          <SearchGroup title="Sotuvlar">
+                            {searchResults.orders.map((o) => (
+                              <button
+                                key={`o-${o.id}`}
+                                type="button"
+                                className="flex w-full flex-col gap-0.5 rounded-md px-3 py-2 text-left transition-colors hover:bg-[var(--neutral-50)] cursor-pointer"
+                                onClick={() => goTo(`/orders/${o.id}`)}
+                              >
+                                <span className="t-small" style={{ color: 'var(--text-primary)' }}>{o.order_number}</span>
+                                <span className="t-caption muted">{o.customer?.full_name ?? ''}</span>
+                              </button>
+                            ))}
+                          </SearchGroup>
+                        ) : null}
+                      </div>
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </div>
 
           <div className="topbar__actions">
-            <div className="relative" ref={notifRef}>
-              <button
-                type="button"
-                className="icon-btn"
-                aria-label="Bildirishnomalar"
-                aria-expanded={notifOpen}
-                onClick={() => setNotifOpen((v) => !v)}
-              >
-                <Bell size={18} />
-                {lowStockTotal > 0 ? <span className="badge-dot" /> : null}
-              </button>
-
-              {notifOpen ? (
-                <div
-                  className="absolute right-0 top-full z-50 mt-2 w-[320px] max-h-[400px] overflow-y-auto"
-                  style={{
-                    background: 'var(--bg-surface)', border: '1px solid var(--border)',
-                    borderRadius: 'var(--r-lg)', boxShadow: 'var(--sh-lg)',
-                  }}
+            {canSeeLowStock ? (
+              <div className="relative" ref={notifRef}>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label="Bildirishnomalar"
+                  aria-expanded={notifOpen}
+                  onClick={() => setNotifOpen((v) => !v)}
                 >
-                  <div className="p-3" style={{ borderBottom: '1px solid var(--border)' }}>
-                    <span className="t-small" style={{ fontWeight: 600 }}>Bildirishnomalar</span>
-                  </div>
-                  {lowStockItems.length === 0 ? (
-                    <p className="t-caption muted p-4">Hozircha bildirishnoma yo'q.</p>
-                  ) : (
-                    <div className="flex flex-col">
-                      {lowStockItems.map((p) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          className="flex w-full flex-col gap-0.5 rounded-md px-3 py-2 text-left transition-colors hover:bg-[var(--neutral-50)] cursor-pointer"
-                          onClick={() => { setNotifOpen(false); navigate(`/products/${p.id}`); }}
-                        >
-                          <span className="t-small" style={{ color: 'var(--text-primary)' }}>
-                            {p.name} — qoldiq kam
-                          </span>
-                          {p.stock_level ? (
-                            <Badge className={STOCK_LEVEL_BADGE[p.stock_level]}>
-                              {STOCK_LEVEL_LABEL[p.stock_level]}
-                            </Badge>
-                          ) : null}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    className="t-small flex w-full items-center justify-center rounded-md px-3 py-2 text-center transition-colors hover:bg-[var(--neutral-50)] cursor-pointer"
-                    style={{ borderTop: '1px solid var(--border)', fontWeight: 600 }}
-                    onClick={() => { setNotifOpen(false); navigate('/products'); }}
+                  <Bell size={18} />
+                  {lowStockTotal > 0 ? <span className="badge-dot" /> : null}
+                </button>
+
+                {notifOpen ? (
+                  <div
+                    className="absolute right-0 top-full z-50 mt-2 w-[320px] max-h-[400px] overflow-y-auto"
+                    style={{
+                      background: 'var(--bg-surface)', border: '1px solid var(--border)',
+                      borderRadius: 'var(--r-lg)', boxShadow: 'var(--sh-lg)',
+                    }}
                   >
-                    Barcha mahsulotlarni ko'rish ({lowStockTotal})
-                  </button>
-                </div>
-              ) : null}
-            </div>
+                    <div className="p-3" style={{ borderBottom: '1px solid var(--border)' }}>
+                      <span className="t-small" style={{ fontWeight: 600 }}>Bildirishnomalar</span>
+                    </div>
+                    {lowStockItems.length === 0 ? (
+                      <p className="t-caption muted p-4">Hozircha bildirishnoma yo'q.</p>
+                    ) : (
+                      <div className="flex flex-col">
+                        {lowStockItems.map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            className="flex w-full flex-col gap-0.5 rounded-md px-3 py-2 text-left transition-colors hover:bg-[var(--neutral-50)] cursor-pointer"
+                            onClick={() => { setNotifOpen(false); navigate(`/products/${p.id}`); }}
+                          >
+                            <span className="t-small" style={{ color: 'var(--text-primary)' }}>
+                              {p.name} — qoldiq kam
+                            </span>
+                            {p.stock_level ? (
+                              <Badge className={STOCK_LEVEL_BADGE[p.stock_level]}>
+                                {STOCK_LEVEL_LABEL[p.stock_level]}
+                              </Badge>
+                            ) : null}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      className="t-small flex w-full items-center justify-center rounded-md px-3 py-2 text-center transition-colors hover:bg-[var(--neutral-50)] cursor-pointer"
+                      style={{ borderTop: '1px solid var(--border)', fontWeight: 600 }}
+                      onClick={() => { setNotifOpen(false); navigate('/products'); }}
+                    >
+                      Barcha mahsulotlarni ko'rish ({lowStockTotal})
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
 
             <button type="button" className="icon-btn" aria-label="Yordam" onClick={() => setHelpOpen(true)}>
               <CircleHelp size={18} />

@@ -12,6 +12,7 @@ import { qk } from '@/shared/lib/queryKeys';
 import { formatMoney, formatNumber } from '@/shared/lib/format';
 import type { MovementType, Product, StockMovement, Warehouse } from '@/shared/types/domain';
 import type { StockRow } from './warehouse.types';
+import { can, useAuth } from '@/features/auth/auth.store';
 
 /**
  * Zod sxemasi — maydonlar POST `/stock-movements` tanasiga mos keladi
@@ -45,6 +46,8 @@ export function NewMovementForm({
   onTypeChange: (type: MovementType) => void;
 }) {
   const queryClient = useQueryClient();
+  const user = useAuth((s) => s.user);
+  const canViewStock = can(user, 'stock.read');
 
   // RET-07 — faqat `type==='KORREKSIYA'` da ko'rsatiladi/yuboriladi.
   const [isIncrease, setIsIncrease] = useState(false);
@@ -67,10 +70,12 @@ export function NewMovementForm({
   const warehousesQuery = useQuery({
     queryKey: qk.warehouses.list({ limit: 100 }),
     queryFn: () => getList<Warehouse>('/warehouses', { limit: 100 }),
+    enabled: can(user, 'warehouses.read'),
   });
   const productsQuery = useQuery({
     queryKey: qk.products.list({ limit: 200 }),
     queryFn: () => getList<Product>('/products', { limit: 200 }),
+    enabled: can(user, 'products.read'),
   });
 
   const selectedProduct = productsQuery.data?.data.find((p) => p.id === productId);
@@ -79,7 +84,7 @@ export function NewMovementForm({
   const stockLookup = useQuery({
     queryKey: [...qk.stock.all(), 'lookup', selectedProduct?.sku],
     queryFn: () => getList<StockRow>('/stock', { search: selectedProduct?.sku, limit: 1 }),
-    enabled: Boolean(selectedProduct),
+    enabled: canViewStock && Boolean(selectedProduct),
   });
 
   // RET-07 — KORREKSIYA uchun yo'nalish `isIncrease` orqali aniqlanadi;
@@ -89,7 +94,8 @@ export function NewMovementForm({
   const currentQty = stockLookup.data?.data[0]?.per_warehouse
     .find((p) => p.warehouse_id === warehouseId)?.quantity ?? 0;
   const nextQty = isAdding ? currentQty + (quantity || 0) : currentQty - (quantity || 0);
-  const showStockHint = Boolean(selectedProduct) && Boolean(warehouseId);
+  // Without the stock balance there is nothing to compare with: the server checks it.
+  const showStockHint = canViewStock && Boolean(selectedProduct) && Boolean(warehouseId);
   const insufficient = showStockHint && !isAdding && nextQty < 0;
 
   const mutation = useMutation({

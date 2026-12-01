@@ -13,7 +13,7 @@ import { formatDateTime, formatMoney } from '@/shared/lib/format';
 import { qk } from '@/shared/lib/queryKeys';
 import { CASH_SHIFT_STATUS_LABEL } from '@/shared/types/domain';
 import type { Warehouse } from '@/shared/types/domain';
-import { isAdmin, isManager, useAuth } from '@/features/auth/auth.store';
+import { can, useAuth } from '@/features/auth/auth.store';
 import {
   Badge, Breadcrumb, Button, Card, CardBody, CardHeader, EmptyState, Field, Input, LoadingBlock,
   Num, PageHeader, Select, Table, TableWrap,
@@ -24,8 +24,11 @@ import {
 
 export default function CashShiftPage() {
   const user = useAuth((s) => s.user);
-  const canSeeHistory = isManager(user);
-  const canForceClose = isAdmin(user);
+  const canViewCurrent = can(user, 'cash_shifts.current.read');
+  const canOpen = can(user, 'cash_shifts.open');
+  const canClose = can(user, 'cash_shifts.close');
+  const canForceClose = can(user, 'cash_shifts.force_close');
+  const canSeeHistory = can(user, 'cash_shifts.read');
 
   const [warehouseId, setWarehouseId] = useState<number | ''>('');
   const [startingCash, setStartingCash] = useState(0);
@@ -34,16 +37,17 @@ export default function CashShiftPage() {
   const warehousesQuery = useQuery({
     queryKey: qk.warehouses.list({ limit: 200 }),
     queryFn: () => getList<Warehouse>('/warehouses', { limit: 200 }),
+    enabled: can(user, 'warehouses.read'),
   });
   const warehouses = warehousesQuery.data?.data ?? [];
   const effectiveWarehouseId = warehouseId !== '' ? warehouseId : warehouses[0]?.id ?? '';
 
-  const currentQuery = useCurrentCashShift(effectiveWarehouseId);
+  const currentQuery = useCurrentCashShift(canViewCurrent ? effectiveWarehouseId : '');
   const openShift = useOpenCashShift();
   const closeShift = useCloseCashShift();
   const forceClose = useForceCloseCashShift();
-  // UX-2-FIX (🔵 5-band) — SOTUVCHI uchun bu so'rov umuman yuborilmaydi
-  // (backend ADMIN/MENEJER-only, `canSeeHistory` bilan BIR XIL rol to'plami).
+  // UX-2-FIX (🔵 5-band) — `cash_shifts.read` bo'lmasa bu so'rov umuman
+  // yuborilmaydi.
   const historyQuery = useCashShifts({ limit: 20 }, canSeeHistory);
 
   const notFound = axios.isAxiosError(currentQuery.error) && currentQuery.error.response?.status === 404;
@@ -68,89 +72,99 @@ export default function CashShiftPage() {
       <PageHeader title="Kassa smenasi" subtitle="Smena ochish/yopish — X/Z hisobot" />
 
       <div className="grid grid-cols-1 xl:grid-cols-[1fr_372px] gap-5">
-        <Card>
-          <CardHeader title="Joriy smena" />
-          <CardBody className="col gap-4">
-            <Field label="Ombor">
-              <Select value={effectiveWarehouseId} onChange={(e) => setWarehouseId(Number(e.target.value))}>
-                {warehouses.map((w) => (
-                  <option key={w.id} value={w.id}>{w.name}</option>
-                ))}
-              </Select>
-            </Field>
+        {canViewCurrent ? (
+          <Card>
+            <CardHeader title="Joriy smena" />
+            <CardBody className="col gap-4">
+              <Field label="Ombor">
+                <Select value={effectiveWarehouseId} onChange={(e) => setWarehouseId(Number(e.target.value))}>
+                  {warehouses.map((w) => (
+                    <option key={w.id} value={w.id}>{w.name}</option>
+                  ))}
+                </Select>
+              </Field>
 
-            {warehousesQuery.isLoading || (effectiveWarehouseId !== '' && currentQuery.isLoading) ? (
-              <LoadingBlock label="Yuklanmoqda..." />
-            ) : notFound || !current ? (
-              <div className="col gap-3">
-                <EmptyState
-                  title="Ochiq smena yo'q"
-                  description="Ishni boshlash uchun smenani ochib, boshlang'ich naqd summasini kiriting."
-                />
-                <Field label="Boshlang'ich naqd summa">
-                  <Input
-                    type="number"
-                    min={0}
-                    value={startingCash}
-                    onChange={(e) => setStartingCash(Math.max(0, Number(e.target.value) || 0))}
-                    suffix="so'm"
+              {warehousesQuery.isLoading || (effectiveWarehouseId !== '' && currentQuery.isLoading) ? (
+                <LoadingBlock label="Yuklanmoqda..." />
+              ) : notFound || !current ? (
+                <div className="col gap-3">
+                  <EmptyState
+                    title="Ochiq smena yo'q"
+                    description="Ishni boshlash uchun smenani ochib, boshlang'ich naqd summasini kiriting."
                   />
-                </Field>
-                <Button variant="primary" loading={openShift.isPending} onClick={handleOpen}>
-                  Smenani ochish
-                </Button>
-              </div>
-            ) : (
-              <div className="col gap-3">
-                <div className="row items-center justify-between">
-                  <span className="t-small muted">Holat</span>
-                  <Badge className={current.status === 'OCHIQ' ? 'badge--yangi' : 'badge--tolangan'}>
-                    {CASH_SHIFT_STATUS_LABEL[current.status]}
-                  </Badge>
+                  {canOpen ? (
+                    <>
+                      <Field label="Boshlang'ich naqd summa">
+                        <Input
+                          type="number"
+                          min={0}
+                          value={startingCash}
+                          onChange={(e) => setStartingCash(Math.max(0, Number(e.target.value) || 0))}
+                          suffix="so'm"
+                        />
+                      </Field>
+                      <Button variant="primary" loading={openShift.isPending} onClick={handleOpen}>
+                        Smenani ochish
+                      </Button>
+                    </>
+                  ) : null}
                 </div>
-                <div className="row items-center justify-between">
-                  <span className="t-small muted">Ochilgan</span>
-                  <span className="t-small strong">{formatDateTime(current.opened_at)}</span>
-                </div>
-                <div className="row items-center justify-between">
-                  <span className="t-small muted">Boshlang'ich summa</span>
-                  <Num>{formatMoney(current.starting_cash)}</Num>
-                </div>
-                <div className="row items-center justify-between">
-                  <span className="t-small muted">Kutilgan naqd (X-hisobot)</span>
-                  <span className="t-h3">{formatMoney(current.expected_cash ?? current.starting_cash)}</span>
-                </div>
+              ) : (
+                <div className="col gap-3">
+                  <div className="row items-center justify-between">
+                    <span className="t-small muted">Holat</span>
+                    <Badge className={current.status === 'OCHIQ' ? 'badge--yangi' : 'badge--tolangan'}>
+                      {CASH_SHIFT_STATUS_LABEL[current.status]}
+                    </Badge>
+                  </div>
+                  <div className="row items-center justify-between">
+                    <span className="t-small muted">Ochilgan</span>
+                    <span className="t-small strong">{formatDateTime(current.opened_at)}</span>
+                  </div>
+                  <div className="row items-center justify-between">
+                    <span className="t-small muted">Boshlang'ich summa</span>
+                    <Num>{formatMoney(current.starting_cash)}</Num>
+                  </div>
+                  <div className="row items-center justify-between">
+                    <span className="t-small muted">Kutilgan naqd (X-hisobot)</span>
+                    <span className="t-h3">{formatMoney(current.expected_cash ?? current.starting_cash)}</span>
+                  </div>
 
-                <Field label="Haqiqiy naqd summa (sanab chiqilgan)">
-                  <Input
-                    type="number"
-                    min={0}
-                    value={actualCash}
-                    onChange={(e) => setActualCash(Math.max(0, Number(e.target.value) || 0))}
-                    suffix="so'm"
-                  />
-                </Field>
-                <Button variant="danger" loading={closeShift.isPending} onClick={handleClose}>
-                  Smenani yopish (Z-hisobot)
-                </Button>
+                  {canClose ? (
+                    <>
+                      <Field label="Haqiqiy naqd summa (sanab chiqilgan)">
+                        <Input
+                          type="number"
+                          min={0}
+                          value={actualCash}
+                          onChange={(e) => setActualCash(Math.max(0, Number(e.target.value) || 0))}
+                          suffix="so'm"
+                        />
+                      </Field>
+                      <Button variant="danger" loading={closeShift.isPending} onClick={handleClose}>
+                        Smenani yopish (Z-hisobot)
+                      </Button>
+                    </>
+                  ) : null}
 
-                {canForceClose ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    loading={forceClose.isPending}
-                    onClick={() => {
-                      if (!current) return;
-                      forceClose.mutate(current.id);
-                    }}
-                  >
-                    Majburan yopish (boshqa kassirning smenasi)
-                  </Button>
-                ) : null}
-              </div>
-            )}
-          </CardBody>
-        </Card>
+                  {canForceClose ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      loading={forceClose.isPending}
+                      onClick={() => {
+                        if (!current) return;
+                        forceClose.mutate(current.id);
+                      }}
+                    >
+                      Majburan yopish (boshqa kassirning smenasi)
+                    </Button>
+                  ) : null}
+                </div>
+              )}
+            </CardBody>
+          </Card>
+        ) : null}
 
         {canSeeHistory ? (
           <Card>

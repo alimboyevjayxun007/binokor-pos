@@ -12,6 +12,8 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { rolePermissions } from '@/mocks/permissions';
+import type { UserRole } from '@/shared/types/domain';
 
 const navigateMock = vi.fn();
 
@@ -23,11 +25,16 @@ const navigateMock = vi.fn();
  */
 const { authState } = vi.hoisted(() => ({
   authState: {
-    user: { id: 1, full_name: 'Test Admin', role: 'ADMIN', email: 'admin@binokor.uz' } as {
-      id: number; full_name: string; role: string; email: string;
-    },
+    user: null as {
+      id: number; full_name: string; role: string; email: string; permissions: string[];
+    } | null,
   },
 }));
+
+/** Mirrors `GET /auth/me`: the user carries the default permissions of the role. */
+function makeUser(id: number, full_name: string, role: UserRole, email: string) {
+  return { id, full_name, role, email, permissions: rolePermissions(role) };
+}
 
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom');
@@ -93,6 +100,7 @@ async function renderLayout() {
 }
 
 beforeEach(() => {
+  authState.user = makeUser(1, 'Test Admin', 'ADMIN', 'admin@binokor.uz');
   getListMock.mockClear();
   navigateMock.mockClear();
 });
@@ -101,7 +109,7 @@ afterEach(() => {
   vi.doUnmock('react-router-dom');
   // SEC-05 — har bir testdan keyin ADMIN'ga qaytaramiz, boshqa testlarga
   // ta'sir qilmasligi uchun.
-  authState.user = { id: 1, full_name: 'Test Admin', role: 'ADMIN', email: 'admin@binokor.uz' };
+  authState.user = makeUser(1, 'Test Admin', 'ADMIN', 'admin@binokor.uz');
 });
 
 describe('AppLayout — Bildirishnomalar (haqiqiy /products/low-stock)', () => {
@@ -171,7 +179,7 @@ describe('AppLayout — Yordam', () => {
  */
 describe('AppLayout — sidebar havolalari (rol matritsasi)', () => {
   it('ADMIN — barcha boshqaruv havolalari ko\'rinadi', async () => {
-    authState.user = { id: 1, full_name: 'Admin', role: 'ADMIN', email: 'admin@binokor.uz' };
+    authState.user = makeUser(1, 'Admin', 'ADMIN', 'admin@binokor.uz');
     await renderLayout();
 
     expect(screen.getByText('Yetkazib beruvchilar')).toBeInTheDocument();
@@ -181,7 +189,7 @@ describe('AppLayout — sidebar havolalari (rol matritsasi)', () => {
   });
 
   it('MENEJER — "Foydalanuvchilar"dan boshqa boshqaruv havolalari ko\'rinadi', async () => {
-    authState.user = { id: 2, full_name: 'Menejer', role: 'MENEJER', email: 'menejer@binokor.uz' };
+    authState.user = makeUser(2, 'Menejer', 'MENEJER', 'menejer@binokor.uz');
     await renderLayout();
 
     expect(screen.getByText('Yetkazib beruvchilar')).toBeInTheDocument();
@@ -191,7 +199,7 @@ describe('AppLayout — sidebar havolalari (rol matritsasi)', () => {
   });
 
   it("OMBORCHI — boshqaruv havolalarining HECH BIRI ko'rinmaydi", async () => {
-    authState.user = { id: 3, full_name: 'Omborchi', role: 'OMBORCHI', email: 'omborchi@binokor.uz' };
+    authState.user = makeUser(3, 'Omborchi', 'OMBORCHI', 'omborchi@binokor.uz');
     await renderLayout();
 
     expect(screen.queryByText('Yetkazib beruvchilar')).not.toBeInTheDocument();
@@ -203,7 +211,7 @@ describe('AppLayout — sidebar havolalari (rol matritsasi)', () => {
   });
 
   it("SOTUVCHI — boshqaruv havolalarining HECH BIRI ko'rinmaydi", async () => {
-    authState.user = { id: 4, full_name: 'Sotuvchi', role: 'SOTUVCHI', email: 'sotuvchi@binokor.uz' };
+    authState.user = makeUser(4, 'Sotuvchi', 'SOTUVCHI', 'sotuvchi@binokor.uz');
     await renderLayout();
 
     expect(screen.queryByText('Yetkazib beruvchilar')).not.toBeInTheDocument();
