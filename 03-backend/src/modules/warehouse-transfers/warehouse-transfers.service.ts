@@ -4,7 +4,7 @@ import {
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
 import type { AuthUser } from '../../common/index.js';
-import { paginated, type ListMeta } from '../../common/index.js';
+import { addStableOrder, paginated, type ListMeta } from '../../common/index.js';
 import {
   MovementReference, MovementType, Product, Stock, StockMovement, TransferStatus, Unit, User,
   Warehouse, WarehouseTransfer, WarehouseTransferItem,
@@ -152,6 +152,7 @@ export class WarehouseTransfersService {
     if (query.status) qb.andWhere('t.status = :status', { status: query.status });
 
     qb.orderBy('t.sent_at', 'DESC').skip(query.skip).take(query.limit ?? 20);
+    addStableOrder(qb, 't.id', 'DESC');
 
     const [rows, total] = await qb.getManyAndCount();
     const counts = await this.itemCountsFor(rows.map((row) => row.id));

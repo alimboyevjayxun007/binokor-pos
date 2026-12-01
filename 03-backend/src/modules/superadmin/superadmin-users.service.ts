@@ -9,7 +9,7 @@ import {
   UserRole, UserStore, WarehouseTransfer,
 } from '../../database/entities/index.js';
 import type { AuthUser } from '../../common/index.js';
-import { paginated, type ListMeta } from '../../common/index.js';
+import { addStableOrder, paginated, type ListMeta } from '../../common/index.js';
 import { runWithTenantContext } from '../../common/tenancy/tenant-context.js';
 import type { CreateSuperadminUserDto } from './dto/create-superadmin-user.dto.js';
 import type { UpdateSuperadminUserDto } from './dto/update-superadmin-user.dto.js';
@@ -107,7 +107,8 @@ export class SuperadminUsersService {
     }
 
     const sortColumn = dto.sortBy && SORTABLE_COLUMNS.has(dto.sortBy) ? dto.sortBy : 'created_at';
-    qb.orderBy(`u.${sortColumn}`, dto.sortOrder ?? 'DESC')
+    const sortOrder = dto.sortOrder ?? 'DESC';
+    addStableOrder(qb.orderBy(`u.${sortColumn}`, sortOrder), 'u.id', sortOrder)
       .skip(dto.skip)
       .take(dto.limit ?? 20);
 

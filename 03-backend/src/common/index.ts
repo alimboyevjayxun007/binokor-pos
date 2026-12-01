@@ -5,6 +5,7 @@ export * from './financial-kpi.util.js';
 export * from './price-tier.util.js';
 export * from './vat.util.js';
 export * from './dto/pagination.dto.js';
+export * from './pagination-order.util.js';
 export * from './decorators/roles.decorator.js';
 export * from './decorators/public.decorator.js';
 export * from './decorators/current-user.decorator.js';

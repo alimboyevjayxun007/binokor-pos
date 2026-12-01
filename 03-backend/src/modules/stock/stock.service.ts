@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { Product, Stock, Warehouse } from '../../database/entities/index.js';
-import { canSeePurchasePrice, paginated, type AuthUser, type ListMeta } from '../../common/index.js';
+import { addStableOrder, canSeePurchasePrice, paginated, type AuthUser, type ListMeta } from '../../common/index.js';
 import type { StockLevel } from '../../common/index.js';
 import type { StockQueryDto, StockSummaryQueryDto } from './dto/stock-query.dto.js';
 
@@ -108,6 +108,7 @@ export class StockService {
     const sortColumn = isSortable ? query.sortBy! : 'name';
     const sortOrder = isSortable ? (query.sortOrder ?? 'ASC') : 'ASC';
     qb.orderBy(`p.${sortColumn}`, sortOrder);
+    addStableOrder(qb, 'p.id', sortOrder);
 
     // `getCount()` limit/offset ni hisobga olmaydi — umumiy son to'g'ri chiqadi
     const total = await qb.getCount();

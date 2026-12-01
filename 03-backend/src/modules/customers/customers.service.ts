@@ -4,7 +4,7 @@ import { DataSource, EntityManager, Repository, SelectQueryBuilder } from 'typeo
 import {
   Customer, CustomerType, Order, OrderStatus, Payment, PaymentType, UserRole,
 } from '../../database/entities/index.js';
-import { paginated, type AuthUser, type ListMeta } from '../../common/index.js';
+import { addStableOrder, paginated, type AuthUser, type ListMeta } from '../../common/index.js';
 import type {
   CreateCustomerDto, CustomerPaymentDto, CustomerQueryDto, UpdateCustomerDto,
 } from './dto/customer.dto.js';
@@ -94,9 +94,11 @@ export class CustomersService {
     this.applyFilters(qb, query);
 
     const sortColumn = SORTABLE_COLUMNS[query.sortBy ?? ''] ?? 'c.created_at';
-    qb.orderBy(sortColumn, query.sortOrder ?? 'DESC')
+    const sortOrder = query.sortOrder ?? 'DESC';
+    qb.orderBy(sortColumn, sortOrder)
       .offset(query.skip)
       .limit(query.limit);
+    addStableOrder(qb, 'c.id', sortOrder);
 
     const { entities, raw } = await qb.getRawAndEntities<OrderStatsRaw>();
     const rows: CustomerWithStats[] = entities.map((customer, index) =>

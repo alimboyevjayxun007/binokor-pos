@@ -9,7 +9,7 @@ import {
   UnitConversion, User, UserRole, UserStore, Warehouse,
 } from '../../database/entities/index.js';
 import {
-  canSeeCustomerContact, canSeeCustomerContactForDelivery, computeLineVat, paginated,
+  addStableOrder, canSeeCustomerContact, canSeeCustomerContactForDelivery, computeLineVat, paginated,
   resolvePriceIncludesVat, resolveTierPrice, type AuthUser, type ListMeta,
 } from '../../common/index.js';
 import { FiscalService } from '../fiscal/fiscal.service.js';
@@ -272,6 +272,7 @@ export class OrdersService {
     const total = await qb.getCount();
 
     qb.orderBy('o.created_at', 'DESC').offset(query.skip).limit(query.limit);
+    addStableOrder(qb, 'o.id', 'DESC');
     const rows = await qb.getMany();
 
     const itemCounts = await this.itemCountsFor(rows.map((row) => row.id));

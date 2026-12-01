@@ -2,7 +2,7 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import type { AuthUser } from '../../common/index.js';
-import { paginated, type ListMeta } from '../../common/index.js';
+import { addStableOrder, paginated, type ListMeta } from '../../common/index.js';
 import {
   Product, Stock, StockMovement, Unit, User, Warehouse,
 } from '../../database/entities/index.js';
@@ -114,6 +114,7 @@ export class StockMovementsService {
     }
 
     qb.orderBy('movement.created_at', 'DESC');
+    addStableOrder(qb, 'movement.id', 'DESC');
     qb.skip(query.skip).take(query.limit ?? 20);
 
     const [rows, total] = await qb.getManyAndCount();

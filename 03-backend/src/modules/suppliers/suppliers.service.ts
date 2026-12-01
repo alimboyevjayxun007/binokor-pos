@@ -5,7 +5,7 @@ import {
   Product, Supplier, SupplierPayment, Supply, SupplyStatus,
 } from '../../database/entities/index.js';
 import type { AuthUser } from '../../common/index.js';
-import { paginated } from '../../common/index.js';
+import { addStableOrder, paginated } from '../../common/index.js';
 import type { CreateSupplierDto } from './dto/create-supplier.dto.js';
 import type { UpdateSupplierDto } from './dto/update-supplier.dto.js';
 import type { QuerySupplierDto } from './dto/query-supplier.dto.js';
@@ -107,9 +107,11 @@ export class SuppliersService {
     }
 
     const sortColumn = dto.sortBy && SORTABLE_COLUMNS.has(dto.sortBy) ? dto.sortBy : 'created_at';
-    qb.orderBy(`s.${sortColumn}`, dto.sortOrder ?? 'DESC')
+    const sortOrder = dto.sortOrder ?? 'DESC';
+    qb.orderBy(`s.${sortColumn}`, sortOrder)
       .skip(dto.skip)
       .take(dto.limit ?? 20);
+    addStableOrder(qb, 's.id', sortOrder);
 
     const [rows, total] = await qb.getManyAndCount();
     const ids = rows.map((row) => row.id);

@@ -7,7 +7,7 @@ import { DataSource, EntityManager, Repository } from 'typeorm';
 import {
   CashShift, Payment, PaymentMethod, PaymentType, User, UserRole,
 } from '../../database/entities/index.js';
-import { paginated, type AuthUser, type ListMeta, type PaginationDto } from '../../common/index.js';
+import { addStableOrder, paginated, type AuthUser, type ListMeta, type PaginationDto } from '../../common/index.js';
 import type { CloseCashShiftDto, OpenCashShiftDto } from './dto/cash-shift.dto.js';
 
 /* ===== Javobda ko'rsatiladigan qisqartirilgan bog'lanishlar ===== */
@@ -217,6 +217,7 @@ export class CashShiftsService {
 
     const total = await qb.getCount();
     qb.orderBy('cs.opened_at', 'DESC').offset(dto.skip).limit(dto.limit ?? 20);
+    addStableOrder(qb, 'cs.id', 'DESC');
     const rows = await qb.getMany();
 
     return paginated(rows.map((row) => this.toDetail(row)), total, dto);

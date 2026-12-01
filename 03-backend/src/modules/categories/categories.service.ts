@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Category, Product } from '../../database/entities/index.js';
-import { paginated, type AuthUser } from '../../common/index.js';
+import { addStableOrder, paginated, type AuthUser } from '../../common/index.js';
 import type { CreateCategoryDto } from './dto/create-category.dto.js';
 import type { UpdateCategoryDto } from './dto/update-category.dto.js';
 import type { QueryCategoryDto } from './dto/query-category.dto.js';
@@ -42,9 +42,11 @@ export class CategoriesService {
     if (dto.search) qb.andWhere('c.name ILIKE :search', { search: `%${dto.search}%` });
 
     const sortColumn = dto.sortBy && SORTABLE_COLUMNS.has(dto.sortBy) ? dto.sortBy : 'created_at';
-    qb.orderBy(`c.${sortColumn}`, dto.sortOrder ?? 'DESC')
+    const sortOrder = dto.sortOrder ?? 'DESC';
+    qb.orderBy(`c.${sortColumn}`, sortOrder)
       .skip(dto.skip)
       .take(dto.limit ?? 20);
+    addStableOrder(qb, 'c.id', sortOrder);
 
     const [rows, total] = await qb.getManyAndCount();
     const counts = await this.countProducts(rows.map((row) => row.id));

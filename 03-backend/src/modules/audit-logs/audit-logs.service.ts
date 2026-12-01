@@ -3,7 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AuditLog } from '../../database/entities/index.js';
 import { UserRole } from '../../database/entities/enums.js';
-import { paginated, type AuthUser } from '../../common/index.js';
+import { addStableOrder, paginated, type AuthUser } from '../../common/index.js';
 import type { QueryAuditLogDto } from './dto/query-audit-log.dto.js';
 
 /** Yangi audit yozuvi yaratish uchun kerakli maydonlar. */
@@ -147,9 +147,11 @@ export class AuditLogsService {
     if (dto.to) qb.andWhere('a.created_at <= :to', { to: dto.to });
 
     const sortColumn = dto.sortBy === 'id' ? 'a.id' : 'a.created_at';
-    qb.orderBy(sortColumn, dto.sortOrder ?? 'DESC')
+    const sortOrder = dto.sortOrder ?? 'DESC';
+    qb.orderBy(sortColumn, sortOrder)
       .skip(dto.skip)
       .take(dto.limit ?? 20);
+    addStableOrder(qb, 'a.id', sortOrder);
 
     const [rows, total] = await qb.getManyAndCount();
     return paginated(rows, total, dto);

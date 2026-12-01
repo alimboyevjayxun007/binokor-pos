@@ -4,7 +4,7 @@ import { Repository } from 'typeorm';
 import {
   Order, Store, User, UserStore, Warehouse,
 } from '../../database/entities/index.js';
-import { paginated, type ListMeta } from '../../common/index.js';
+import { addStableOrder, paginated, type ListMeta } from '../../common/index.js';
 import { runWithTenantContext } from '../../common/tenancy/tenant-context.js';
 import type { CreateStoreDto } from './dto/create-store.dto.js';
 import type { QueryStoreDto } from './dto/query-store.dto.js';
@@ -91,7 +91,8 @@ export class SuperadminStoresService {
     if (dto.isActive !== undefined) qb.andWhere('s.is_active = :isActive', { isActive: dto.isActive });
 
     const sortColumn = dto.sortBy && SORTABLE_COLUMNS.has(dto.sortBy) ? dto.sortBy : 'created_at';
-    qb.orderBy(`s.${sortColumn}`, dto.sortOrder ?? 'DESC')
+    const sortOrder = dto.sortOrder ?? 'DESC';
+    addStableOrder(qb.orderBy(`s.${sortColumn}`, sortOrder), 's.id', sortOrder)
       .skip(dto.skip)
       .take(dto.limit ?? 20);
 

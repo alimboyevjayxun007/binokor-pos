@@ -275,6 +275,7 @@ export class ReportsService {
       .addSelect('unit.short_name', 'unit')
       // Eng kritiklari (qoldiq/chegara nisbati eng kichik) birinchi.
       .orderBy('s.quantity / p.min_stock', 'ASC')
+      .addOrderBy('s.id', 'ASC')
       .limit(limit)
       .getRawMany<{
         product_id: number; product_name: string; warehouse_name: string;
@@ -428,6 +429,7 @@ export class ReportsService {
         .addGroupBy('p.name')
         .addGroupBy('unit.short_name')
         .orderBy('revenue', 'DESC')
+        .addOrderBy('p.id', 'DESC')
         .limit(6)
         .getRawMany<{ product_id: string; name: string; unit: string; quantity: string; revenue: string }>(),
       base()
@@ -439,6 +441,7 @@ export class ReportsService {
         .groupBy('customer.id')
         .addGroupBy('customer.full_name')
         .orderBy('total', 'DESC')
+        .addOrderBy('customer.id', 'DESC')
         .limit(6)
         .getRawMany<{ customer_id: string; full_name: string; order_count: string; total: string }>(),
     ]);
@@ -529,6 +532,7 @@ export class ReportsService {
       .addGroupBy('p.name')
       .addGroupBy('unit.short_name')
       .orderBy('revenue', 'DESC')
+      .addOrderBy('p.id', 'DESC')
       .limit(dto.limit ?? 10)
       .getRawMany<{ product_id: string; name: string; unit: string; quantity: string; revenue: string }>();
 

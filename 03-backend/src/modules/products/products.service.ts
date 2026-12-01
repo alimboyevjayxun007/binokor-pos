@@ -6,7 +6,7 @@ import {
   Category, OrderItem, PriceType, Product, ProductPrice, Stock, StockMovement, Supplier, Unit,
   UnitConversion, UserRole, Warehouse,
 } from '../../database/entities/index.js';
-import { canSeePurchasePrice, paginated, type AuthUser, type PaginationDto } from '../../common/index.js';
+import { addStableOrder, canSeePurchasePrice, paginated, type AuthUser, type PaginationDto } from '../../common/index.js';
 import type { CreateProductDto } from './dto/create-product.dto.js';
 import type { UpdateProductDto } from './dto/update-product.dto.js';
 import type { QueryProductDto } from './dto/query-product.dto.js';
@@ -165,6 +165,7 @@ export class ProductsService {
       .andWhere(`${levelExpr} = 'KRITIK'`)
       // Kamomad (minimal − mavjud) qancha katta bo'lsa, shuncha yuqorida
       .orderBy(`p.min_stock - ${TOTAL_SQL}`, 'DESC');
+    addStableOrder(qb, 'p.id', 'DESC');
 
     const total = await qb.getCount();
     qb.offset(dto.skip).limit(dto.limit ?? 20);
@@ -527,7 +528,9 @@ export class ProductsService {
     // mavjud `SORTABLE_COLUMNS` tekshiruvi bilan BIR XIL uslub).
     const sortByAllowed = dto.sortBy === 'purchase_price' ? canSeePurchasePrice(role) : true;
     const sortColumn = dto.sortBy && sortByAllowed && SORTABLE_COLUMNS.has(dto.sortBy) ? dto.sortBy : 'created_at';
-    qb.orderBy(`p.${sortColumn}`, dto.sortOrder ?? 'DESC');
+    const sortOrder = dto.sortOrder ?? 'DESC';
+    qb.orderBy(`p.${sortColumn}`, sortOrder);
+    addStableOrder(qb, 'p.id', sortOrder);
 
     return qb;
   }

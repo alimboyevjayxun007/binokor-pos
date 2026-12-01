@@ -398,6 +398,64 @@ migratsiyalar **25 ta**; `binokor_db` indekssiz FK **0**; `binokor_db`
 
 ---
 
+## 8. Sahifalash barqarorligi (PAG-01, 2026-11-23)
+
+### 8.1 Unikal bo'lmagan `ORDER BY` — sahifalar orasida qator takrorlanishi/yo'qolishi
+
+- **Qayerda:** `GET /products` sahifalashini jonli serverda tekshirish
+  (2026-11-23). Frontend tomonidagi to'rtta sahifalash nuqsoni
+  (`fix(mahsulotlar): sahifalashdagi to'rtta nuqson`) tuzatilgandan keyin
+  backend so'rovining O'ZI qayta o'qildi.
+- **Qanday topildi:** `ProductsService.buildBaseQuery`
+  oxiridagi YAKKA ustunli saralash: `qb.orderBy('p.' + sortColumn, ...)`
+  (standart `created_at`), sahifa esa alohida `qb.offset(dto.skip)
+  .limit(dto.limit ?? 20)`. Saralash ustuni unikal emas, ya'ni har bir
+  sahifa ALOHIDA `ORDER BY ... LIMIT ... OFFSET` so'rovi bo'lib, teng
+  kalitli qatorlarni boshqa-boshqa tartibda ko'rishi mumkin.
+- **O'lchangan dalil (jonli `binokor_db`):**
+  ```sql
+  SELECT count(*), count(DISTINCT created_at) FROM products;  -- 48, 37
+  ```
+  ya'ni 11 qator boshqa qator bilan bir xil `created_at`ga ega (bitta
+  tamg'ada 3 tagacha qator). 5 sahifa qo'lda aylanib chiqilganda 48 ta
+  unikal `id` chiqdi — reja tasodifan barqaror bo'lgani uchun nuqson
+  HOZIRCHA ko'rinmaydi, ya'ni **latent**.
+  `binokor_test`da nuqson ATAYLAB qayta tiklandi (40 mahsulot, faqat 8 ta
+  aniq `created_at`, sahifa o'lchami 7, sahifalar ORASIDA `UPDATE` — MVCC
+  qatorning yangi versiyasini jadval oxiriga yozadi, `Sort` boshqa kirish
+  tartibini ko'radi):
+  ```
+  TIEBREAKER YO'Q:  jami=40 unikal=38 takroriy=2   (3/3 urinish)
+  TIEBREAKER BOR:   jami=40 unikal=40 takroriy=0   (3/3 urinish)
+  ```
+  Ya'ni 2 mahsulot IKKI sahifada, 2 tasi esa HECH QAYSI sahifada emas.
+- **Qanday tuzatildi:** yagona qoida `common/pagination-order.util.ts` →
+  `addStableOrder(qb, '<alias>.id', order)` — birlamchi saralash ustuni va
+  YO'NALISHI o'zgarmaydi, `id` FAQAT tenglikni ajratadi. 14 ta xizmat
+  faylidagi BARCHA sahifalanadigan so'rovga qo'llandi (`products`,
+  `stock`, `stock-movements`, `orders`, `customers`, `categories`,
+  `suppliers`, `supplies`, `users`, `warehouses`, `warehouse-transfers`,
+  `cash-shifts`, `audit-logs`) va `reports` dagi "top-N" (`LIMIT`)
+  so'rovlariga.
+- **Yo'l-yo'lakay topilgan ikkinchi nuqson (tuzatishning O'ZIDA):** TypeORM
+  `addOrderBy(sort, order)` ichida `orderBys[sort] = order` — mavjud ustun
+  uchun QO'SHMAYDI, USTIDAN YOZADI. `products`/`stock`/`users`/
+  `suppliers`/`categories`da `sortBy=id` ruxsat etilgani uchun himoyasiz
+  `addOrderBy('p.id', 'ASC')` `?sortBy=id&sortOrder=DESC` so'rovini jim
+  `ASC` ga aylantirib qo'yardi. Shuning uchun tuzatish to'g'ridan-to'g'ri
+  `addOrderBy` emas, himoyalangan `addStableOrder` orqali.
+- **Tasdiq:** `products/pagination-stability.spec.ts` — teng `created_at`li
+  fixture bo'ylab barcha sahifalar aylanib chiqiladi va birlashma har bir
+  `id`ni ANIQ BIR MARTA o'z ichiga olishi tekshiriladi. Tuzatish vaqtincha
+  olib tashlanganda 3 ta test yiqildi (`unikal=37/40`, `39/40`, `39/40`).
+  `common/pagination-order.util.spec.ts` — yordamchining o'zi
+  (yo'nalishni ustidan yozmasligi) + MT-08 uslubidagi **statik darvoza**:
+  `.orderBy(` va sahifalash bir faylda uchrasa, barqaror ikkinchi kalit
+  ham bo'lishi SHART (darvoza tuzatishdan oldingi 14 faylning
+  HAMMASINI topadi).
+
+---
+
 ## Xulosa — nima bu ro'yxat ko'rsatadi
 
 25 ta rejalashtirilgan vazifadan tashqari, **ko'p-bosqichli ko'rik jarayonining o'zi**

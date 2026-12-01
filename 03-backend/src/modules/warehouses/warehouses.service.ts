@@ -4,7 +4,7 @@ import { DataSource, MoreThan, Repository } from 'typeorm';
 import {
   Order, Product, Stock, StockMovement, User, UserStore, Warehouse,
 } from '../../database/entities/index.js';
-import { paginated, type AuthUser, type ListMeta } from '../../common/index.js';
+import { addStableOrder, paginated, type AuthUser, type ListMeta } from '../../common/index.js';
 import type { CreateWarehouseDto, UpdateWarehouseDto, WarehouseQueryDto } from './dto/warehouse.dto.js';
 
 /** API javobida ko'rinadigan ombor shakli — `manager` faqat id + full_name. */
@@ -49,8 +49,10 @@ export class WarehousesService {
     // ro'yxat boshida turib, formalarda standart tanlov bo'lib qolardi.
     if (query.sortBy === 'name') {
       qb.orderBy('warehouse.name', query.sortOrder ?? 'ASC');
+      addStableOrder(qb, 'warehouse.id', query.sortOrder ?? 'ASC');
     } else if (query.sortBy === 'created_at') {
       qb.orderBy('warehouse.created_at', query.sortOrder ?? 'DESC');
+      addStableOrder(qb, 'warehouse.id', query.sortOrder ?? 'DESC');
     } else {
       qb.orderBy('warehouse.id', 'ASC');
     }

@@ -3,7 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import bcrypt from 'bcrypt';
 import { Order, Payment, StockMovement, User, UserStore } from '../../database/entities/index.js';
-import { paginated, type AuthUser, type ListMeta } from '../../common/index.js';
+import { addStableOrder, paginated, type AuthUser, type ListMeta } from '../../common/index.js';
 import type { CreateUserDto } from './dto/create-user.dto.js';
 import type { UpdateUserDto } from './dto/update-user.dto.js';
 import type { QueryUserDto } from './dto/query-user.dto.js';
@@ -49,7 +49,9 @@ export class UsersService {
     if (dto.isActive !== undefined) qb.andWhere('u.is_active = :isActive', { isActive: dto.isActive });
 
     const sortBy = dto.sortBy && SORTABLE_COLUMNS.has(dto.sortBy) ? dto.sortBy : 'created_at';
-    qb.orderBy(`u.${sortBy}`, dto.sortOrder ?? 'DESC');
+    const sortOrder = dto.sortOrder ?? 'DESC';
+    qb.orderBy(`u.${sortBy}`, sortOrder);
+    addStableOrder(qb, 'u.id', sortOrder);
     qb.skip(dto.skip).take(dto.limit ?? 20);
 
     const [rows, total] = await qb.getManyAndCount();
