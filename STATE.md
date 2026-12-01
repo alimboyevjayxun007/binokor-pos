@@ -1,8 +1,9 @@
 ## Joriy holat
-- Branch: fix/test-db-reset (chore/claude-rules ustida) | main: b5af70d (push qilingan)
-- Faol vazifa: tasdiqlangan A→E tuzatish rejasi (A tugadi)
+- Branch zanjiri: chore/claude-rules -> fix/test-db-reset -> fix/seed-guard-secrets -> fix/tenant-context-pool -> C | main: b5af70d (push qilingan, KRITIK nuqson hali unda)
+- Faol vazifa: tasdiqlangan A→E tuzatish rejasi (A, B tugadi; C boshlanmoqda)
 
 ## Oxirgi o'zgarishlar
+- 2026-12-01 | arxitektor | KRITIK tuzatish: RLS konteksti pool navbatida boshqa so'rovga o'tardi (cross-tenant o'qish/yozish xavfi); integratsiyadagi eskirgan sxema sonlari yangilandi | fayllar: pg-rls.patch.ts(+spec), integratsiya-test.py | testlar: ✅ unit 267, e2e 453, frontend 253, integratsiya 174/174
 - 2026-12-01 | arxitektor | B: seed production himoyasi va egasi roli bilan ulanish (seed ishlamayotgan edi), repodan DB parollari olib tashlandi, o'rnatish hujjati tuzatildi | testlar: unit 264, e2e 453, frontend 253 ✅; integratsiya ❌ 170/174 (B dan tashqari sabab, pastga qarang)
 - 2026-11-30 | arxitektor | A: darvoza `binokor_test` ni har yurishda qayta yaratadi; tezlik testi sababi (planner statistikasi yo'q) tuzatildi, 60s timeout yamog'i olib tashlandi | fayllar: reset-test-db.sh, tekshiruvlar.sh, stock.service.spec.ts, README.md | testlar: ✅ unit 258, e2e 453, frontend 253
 - 2026-11-30 | arxitektor | global CLAUDE.md, .claude/settings.json, loyiha CLAUDE.md, STATE.md qo'shildi; audit o'tkazildi (kod o'zgarmadi) | testlar: tsc ✅, lint ⚠️ (backend 24, frontend 3 ogohlantirish)
@@ -10,7 +11,7 @@
 
 ## Keyingi qadamlar (tasdiq kutilmoqda)
 - [x] A: test bazasi va timeout yamog'i
-- [ ] KRITIK: RLS tenant konteksti pool navbatida adashadi (parallel so'rovda 404/401)
+- [x] KRITIK: RLS tenant konteksti (fix/tenant-context-pool) — [ ] main ga qo'shish va push (tasdiq kerak)
 - [x] B: seed himoyasi va parollar (foydalanuvchi `binokor_app` parolini almashtirishi kerak — git tarixida qolgan)
 - [ ] 27 ta lint ogohlantirishi
 - [ ] Worktree'lardagi merge qilinmagan ikki tuzatish

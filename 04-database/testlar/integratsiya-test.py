@@ -110,10 +110,12 @@ print("\n=== 2. MA'LUMOTLAR BAZASI ===")
 # + `user_stores.user_id`/`user_stores.store_id` — 2 ta) — 41->57 FK.
 # `binokor_db` va `binokor_test` ikkisida ham AYNAN BIR XIL (25 jadval/57 FK) —
 # sxema drift YO'Q, faqat bu yerdagi eskirgan kutilgan qiymatlar yangilandi.
-check("25 ta jadval", sql("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'") == "25",
-      "25", sql("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"))
-check("57 ta tashqi kalit", sql("SELECT count(*) FROM information_schema.table_constraints WHERE constraint_type='FOREIGN KEY' AND table_schema='public'") == "57",
-      "57", sql("SELECT count(*) FROM information_schema.table_constraints WHERE constraint_type='FOREIGN KEY' AND table_schema='public'"))
+# Permission tables (`permissions`, `role_permissions`, `user_permissions`):
+# 25 -> 28 tables, 57 -> 62 foreign keys.
+check("28 ta jadval", sql("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'") == "28",
+      "28", sql("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"))
+check("62 ta tashqi kalit", sql("SELECT count(*) FROM information_schema.table_constraints WHERE constraint_type='FOREIGN KEY' AND table_schema='public'") == "62",
+      "62", sql("SELECT count(*) FROM information_schema.table_constraints WHERE constraint_type='FOREIGN KEY' AND table_schema='public'"))
 fk_siz = sql("""SELECT count(*) FROM pg_constraint c
   JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=ANY(c.conkey)
   WHERE c.contype='f' AND c.connamespace='public'::regnamespace
