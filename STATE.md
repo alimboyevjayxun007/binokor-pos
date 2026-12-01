@@ -1,6 +1,6 @@
 ## Joriy holat
-- Branch: claude | Oxirgi to'liq yashil kod commit: 1260d24 (undan keyin faqat izoh va hujjat)
-- Faol vazifa: README va evolyutsiya hisoboti yangilandi — main ga merge va push tasdiq kutmoqda
+- Branch: main | Oxirgi to'liq yashil kod commit: 1260d24 (undan keyin faqat izoh va hujjat)
+- Faol vazifa: ichki README larni (02, 03, 04) kod bilan solishtirish. README va evolyutsiya hisoboti main da
 
 ## Oxirgi o'zgarishlar
 - 2026-12-01 | arxitektor | ildiz README qayta yozildi, evolyutsiya hisobotiga 6–8-bosqichlar qo'shildi; birinchi superadmin qadamlari vaqtinchalik e2e bilan test bazasida sinaldi | fayllar: README.md, docs/EVOLYUTSIYA-HISOBOTI.md | testlar: kod o'zgarmadi
