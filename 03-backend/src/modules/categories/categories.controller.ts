@@ -6,8 +6,7 @@ import { CategoriesService } from './categories.service.js';
 import { CreateCategoryDto } from './dto/create-category.dto.js';
 import { UpdateCategoryDto } from './dto/update-category.dto.js';
 import { QueryCategoryDto } from './dto/query-category.dto.js';
-import { CurrentUser, Roles, type AuthUser } from '../../common/index.js';
-import { UserRole } from '../../database/entities/enums.js';
+import { CurrentUser, RequirePermission, type AuthUser } from '../../common/index.js';
 
 @ApiTags('Kategoriyalar')
 @ApiBearerAuth()
@@ -16,13 +15,14 @@ export class CategoriesController {
   constructor(private readonly categories: CategoriesService) {}
 
   @Get()
+  @RequirePermission('categories.read')
   @ApiOperation({ summary: "Kategoriyalar ro'yxati" })
   findAll(@Query() dto: QueryCategoryDto, @CurrentUser() user: AuthUser) {
     return this.categories.findAll(dto, user);
   }
 
   @Post()
-  @Roles(UserRole.ADMIN, UserRole.MENEJER)
+  @RequirePermission('categories.manage')
   @ApiOperation({ summary: 'Yangi kategoriya yaratish' })
   @ApiResponse({ status: 404, description: 'Ota kategoriya topilmadi' })
   create(@Body() dto: CreateCategoryDto, @CurrentUser() user: AuthUser) {
@@ -30,7 +30,7 @@ export class CategoriesController {
   }
 
   @Patch(':id')
-  @Roles(UserRole.ADMIN, UserRole.MENEJER)
+  @RequirePermission('categories.manage')
   @ApiOperation({ summary: 'Kategoriyani tahrirlash' })
   @ApiResponse({
     status: 400,
@@ -41,7 +41,7 @@ export class CategoriesController {
   }
 
   @Delete(':id')
-  @Roles(UserRole.ADMIN, UserRole.MENEJER)
+  @RequirePermission('categories.manage')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Kategoriyani o'chirish" })
   @ApiResponse({ status: 409, description: 'Kategoriyada mahsulotlar bor' })

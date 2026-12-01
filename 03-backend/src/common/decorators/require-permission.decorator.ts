@@ -3,19 +3,18 @@ import { SetMetadata } from '@nestjs/common';
 export const REQUIRE_PERMISSION_KEY = 'require_permission';
 
 /**
- * PRM-03 (ACCEPTANCE-2.md, A.5) — YANGI, granular ruxsat tekshiruvi.
- * `@Roles(...)`/`RolesGuard` BILAN PARALLEL yashaydi, uni ALMASHTIRMAYDI —
- * mavjud 17 controllerning BIRORTASI bu dekoratorni OLMAYDI (PRM-08
- * backlog). Faqat YANGI SA/MT (platforma darajasidagi) endpointlar uchun.
+ * PRM-01/02/03 (ACCEPTANCE-2.md, A.5) — the permission check of every store
+ * endpoint and of the superadmin controllers.
  *
- * `PermissionsGuard` (`permissions.guard.ts`) bu metadatani
- * `AuthUser.permissions` (JwtStrategy.validate() da A.5 formulasi bo'yicha
- * HAR so'rovda qayta hisoblangan effektiv ruxsatlar ro'yxati) bilan
- * solishtiradi. Bitta endpointda IKKALASI (`@Roles` + `@RequirePermission`)
- * bo'lsa — AND mantiqi (ikkisi ham qondirilishi SHART) — bu guard
- * zanjirining TABIIY natijasi (RolesGuard avval, PermissionsGuard keyin,
- * ikkisidan BIRI rad etsa so'rov to'xtaydi), alohida kod YOZILMAYDI.
+ * `PermissionsGuard` compares the codes with `AuthUser.permissions`, the
+ * effective list (role defaults plus per-user overrides) recomputed on every
+ * request, so a grant or revoke applies to tokens already issued.
  *
- * Misol: `@RequirePermission('platform.permissions.manage')`
+ * Do not combine it with `@Roles` on a store endpoint: both guards must pass,
+ * so `RolesGuard` would still reject a granted user. Superadmin controllers use
+ * both on purpose. The code for each handler is listed in
+ * `common/permissions/route-permission-map.ts`.
+ *
+ * Example: `@RequirePermission('reports.sales')`
  */
 export const RequirePermission = (...codes: string[]) => SetMetadata(REQUIRE_PERMISSION_KEY, codes);

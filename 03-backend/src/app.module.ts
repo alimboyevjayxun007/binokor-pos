@@ -117,11 +117,8 @@ import { SuperadminModule } from './modules/superadmin/superadmin.module.js';
     { provide: APP_GUARD, useClass: AuditedThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
-    // PRM-03 (ACCEPTANCE-2.md, A.5) — `RolesGuard`dan KEYIN, bir xil
-    // zanjirda: faqat `@RequirePermission(...)` bilan belgilangan YANGI
-    // endpointlarga ta'sir qiladi (mavjud 78 endpointda bu dekorator yo'q
-    // — ularga HECH NARSA o'zgarmaydi). Ikkalasi bo'lsa — AND (zanjirning
-    // tabiiy natijasi).
+    // PRM-01/02/03 — runs after `RolesGuard` and checks `@RequirePermission(...)`
+    // against the effective (role + per-user override) permissions.
     { provide: APP_GUARD, useClass: PermissionsGuard },
     // MT-06 — BIRINCHI interceptor: RLS kontekstini (`app.current_store_id`)
     // ResponseInterceptor/AuditInterceptor VA butun controller/servis

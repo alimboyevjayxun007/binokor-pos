@@ -1,8 +1,7 @@
 import { Controller, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { FiscalService } from './fiscal.service.js';
-import { CurrentUser, Roles, type AuthUser } from '../../common/index.js';
-import { UserRole } from '../../database/entities/enums.js';
+import { CurrentUser, RequirePermission, type AuthUser } from '../../common/index.js';
 
 /**
  * POS-05 (ACCEPTANCE.md, E-bo'lim) — fiskal holat/qayta urinish.
@@ -12,9 +11,8 @@ import { UserRole } from '../../database/entities/enums.js';
  * tayinlash), shuning uchun yangi endpointlar uning kontrollerini
  * band qilmaydi (`docs/ishlar/HOLAT.md` ish bo'linishi).
  *
- * Rollar — kassa amali bilan BIR XIL ro'yxat (`OrdersController.create`
- * uchun ishlatilgan `@Roles(ADMIN, MENEJER, SOTUVCHI)`): fiskal holat va
- * qayta urinish OMBORCHI uchun yopiq (u kassa/sotuv bilan ishlamaydi).
+ * By default `fiscal.status.read` and `fiscal.retry` belong to the same roles as
+ * a sale (`orders.create`): OMBORCHI does not work with the cash desk.
  */
 @ApiTags('Fiskal')
 @ApiBearerAuth()
@@ -27,7 +25,7 @@ export class FiscalController {
   // vs `orders`), shuning uchun to'qnashish YO'Q (`orders.controller.ts`dagi
   // `delivery-candidates` kabi tartib muhim bo'lgan hollardan farqli).
   @Get('offline-warnings')
-  @Roles(UserRole.ADMIN, UserRole.MENEJER)
+  @RequirePermission('fiscal.offline_warnings.read')
   @ApiOperation({
     summary: "943-son Qaror — belgilangan muddatdan ko'p fiskallanmagan sotuvlar ro'yxati (ADMIN/MENEJER)",
   })
@@ -36,7 +34,7 @@ export class FiscalController {
   }
 
   @Get('orders/:id')
-  @Roles(UserRole.ADMIN, UserRole.MENEJER, UserRole.SOTUVCHI)
+  @RequirePermission('fiscal.status.read')
   @ApiOperation({ summary: 'Sotuvning fiskal holati va urinishlar tarixi' })
   @ApiResponse({ status: 404, description: 'Sotuv topilmadi' })
   getStatus(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
@@ -44,8 +42,8 @@ export class FiscalController {
   }
 
   @Post('orders/:id/retry')
+  @RequirePermission('fiscal.retry')
   @HttpCode(HttpStatus.OK)
-  @Roles(UserRole.ADMIN, UserRole.MENEJER, UserRole.SOTUVCHI)
   @ApiOperation({ summary: 'Fiskal operatorga qayta urinish' })
   @ApiResponse({ status: 404, description: 'Sotuv topilmadi' })
   retry(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {

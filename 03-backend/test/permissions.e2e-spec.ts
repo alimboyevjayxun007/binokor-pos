@@ -2,19 +2,10 @@
  * PRM-02/04/05/06/07 (ACCEPTANCE-2.md, A.4/A.5) — ruxsatlar (permission)
  * modeli uchidan-uchiga testi.
  *
- * MUHIM, HALOL OCHIQ ESLATMA (deviation PRM-02ning ACCEPTANCE-2.md'dagi
- * ILLUSTRATIV misolidan): hujjat "SOTUVCHIga `reports.financial` GRANT
- * qilinadi → `GET /reports/sales`ga kira oladi (avval 403)" deb yozgan,
- * LEKIN bu `PRM-03`/`docs/ishlar/PRM-RUXSATLAR.md` C.1'dagi ANIQ qarorga
- * ZID: mavjud 78 endpoint (shu jumladan `/reports/sales`) FAQAT `@Roles()`
- * bilan himoyalangan qoladi, `PermissionsGuard`/`user_permissions`
- * UMUMAN tegmaydi (parallel tizim, PRM-08 backlog). Shuning uchun bu test
- * effektiv ruxsat FORMULASINING O'ZINI (A.5, `JwtStrategy.validate()` →
- * `GET /auth/me` javobidagi `permissions` ro'yxati) va YANGI SA
- * endpointlarini (`@RequirePermission`) tekshiradi — mavjud `/reports/sales`
- * yoki `POST /users`ga EMAS (ular ATAYLAB tegilmagan, regressiya xavfi).
- * Haqiqiy ruxsat kodi ham `reports.financial` (hujjatda ILLUSTRATIV, 49/50
- * kodlik haqiqiy katalogda YO'Q) o'rniga `reports.sales` (haqiqiy B.1 kodi).
+ * This file covers the effective-permission formula itself (`GET /auth/me`) and
+ * the superadmin endpoints. Enforcement of overrides on store endpoints is in
+ * `permission-enforcement.e2e-spec.ts`. The real catalogue code `reports.sales`
+ * stands in for the illustrative `reports.financial` of ACCEPTANCE-2.md.
  */
 import { Test, type TestingModule } from '@nestjs/testing';
 import { ClassSerializerInterceptor, ValidationPipe, type INestApplication } from '@nestjs/common';

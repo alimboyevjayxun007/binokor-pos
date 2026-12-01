@@ -5,7 +5,7 @@ import { Column, CreateDateColumn, Entity, PrimaryColumn } from 'typeorm';
  * ruxsat kodlari ("nima qilish mumkin" ro'yxati). `docs/ishlar/
  * PRM-RUXSATLAR.md` B.1 jadvalidan 50 kod bilan seedlanadi
  * (`04-database/sql/28-permissions-model.sql`, `01-schema.sql`) — 46 tasi
- * mavjud `@Roles()` matritsasidan AYNAN ko'chirilgan, 4 tasi SUPERADMIN-only
+ * do'kon endpointlarining standart matritsasidan olingan, 4 tasi SUPERADMIN-only
  * platforma kodi (nachalnik ko'rigi 2026-11-25: hujjatdagi "49"/"45" oddiy
  * hisob xatosi edi, haqiqiy son — kod va seed — 50/46).
  *

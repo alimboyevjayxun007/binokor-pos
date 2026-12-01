@@ -2,8 +2,7 @@ import {
   Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Patch, Post, Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { CurrentUser, Roles, type AuthUser } from '../../common/index.js';
-import { UserRole } from '../../database/entities/index.js';
+import { CurrentUser, RequirePermission, type AuthUser } from '../../common/index.js';
 import { WarehousesService } from './warehouses.service.js';
 import { CreateWarehouseDto, UpdateWarehouseDto, WarehouseQueryDto } from './dto/warehouse.dto.js';
 
@@ -14,35 +13,37 @@ export class WarehousesController {
   constructor(private readonly warehouses: WarehousesService) {}
 
   @Get()
+  @RequirePermission('warehouses.read')
   @ApiOperation({ summary: "Omborlar ro'yxati" })
   findAll(@Query() query: WarehouseQueryDto, @CurrentUser() user: AuthUser) {
     return this.warehouses.findAll(query, user);
   }
 
   @Get(':id')
+  @RequirePermission('warehouses.read')
   @ApiOperation({ summary: 'Bitta ombor' })
   @ApiResponse({ status: 404, description: 'Ombor topilmadi' })
   findOne(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
     return this.warehouses.findOne(id, user);
   }
 
-  @Roles(UserRole.ADMIN)
   @Post()
+  @RequirePermission('warehouses.manage')
   @ApiOperation({ summary: 'Yangi ombor yaratish (barcha mahsulotlar uchun 0 qoldiq ochiladi)' })
   create(@Body() dto: CreateWarehouseDto, @CurrentUser() user: AuthUser) {
     return this.warehouses.create(dto, user);
   }
 
-  @Roles(UserRole.ADMIN)
   @Patch(':id')
+  @RequirePermission('warehouses.manage')
   @ApiOperation({ summary: 'Omborni tahrirlash' })
   @ApiResponse({ status: 404, description: 'Ombor topilmadi' })
   update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateWarehouseDto, @CurrentUser() user: AuthUser) {
     return this.warehouses.update(id, dto, user);
   }
 
-  @Roles(UserRole.ADMIN)
   @Delete(':id')
+  @RequirePermission('warehouses.manage')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: "Omborni o'chirish" })
   @ApiResponse({ status: 409, description: "Omborda qoldiq yoki sotuvlar bor" })

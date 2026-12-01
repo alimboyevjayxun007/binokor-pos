@@ -4,8 +4,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { CustomersService } from './customers.service.js';
 import { CreateCustomerDto, CustomerPaymentDto, CustomerQueryDto, UpdateCustomerDto } from './dto/customer.dto.js';
-import { CurrentUser, Roles, type AuthUser } from '../../common/index.js';
-import { UserRole } from '../../database/entities/enums.js';
+import { CurrentUser, RequirePermission, type AuthUser } from '../../common/index.js';
 
 @ApiTags('Mijozlar')
 @ApiBearerAuth()
@@ -17,30 +16,31 @@ export class CustomersController {
   // phone/email/address/inn javobdan olib tashlanadi — 403 emas, maydon
   // darajasida (`CustomersService.withStats`).
   @Get()
+  @RequirePermission('customers.read')
   @ApiOperation({ summary: "Mijozlar ro'yxati" })
   findAll(@Query() query: CustomerQueryDto, @CurrentUser() user: AuthUser) {
     return this.customers.findAll(query, user);
   }
 
   @Get(':id')
+  @RequirePermission('customers.read')
   @ApiOperation({ summary: 'Mijoz tafsiloti' })
   @ApiResponse({ status: 404, description: 'Mijoz topilmadi' })
   findOne(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
     return this.customers.findOne(id, user);
   }
 
-  // Ruxsat matritsasi (ACCEPTANCE.md B-bo'lim): POST/PATCH /customers →
-  // ADMIN/MENEJER/SOTUVCHI ✅, OMBORCHI ❌ (mijoz yaratish/tahrirlash uning
-  // vazifasi emas — PII maydonlarini o'zgartirishga yo'l ochmaslik uchun).
+  // Default matrix (ACCEPTANCE.md B): POST/PATCH /customers → ADMIN/MENEJER/
+  // SOTUVCHI, not OMBORCHI (editing customer PII is not a warehouse task).
   @Post()
-  @Roles(UserRole.ADMIN, UserRole.MENEJER, UserRole.SOTUVCHI)
+  @RequirePermission('customers.create')
   @ApiOperation({ summary: 'Yangi mijoz yaratish' })
   create(@Body() dto: CreateCustomerDto, @CurrentUser() user: AuthUser) {
     return this.customers.create(dto, user);
   }
 
   @Patch(':id')
-  @Roles(UserRole.ADMIN, UserRole.MENEJER, UserRole.SOTUVCHI)
+  @RequirePermission('customers.update')
   @ApiOperation({ summary: "Mijoz ma'lumotlarini tahrirlash" })
   @ApiResponse({ status: 404, description: 'Mijoz topilmadi' })
   update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateCustomerDto, @CurrentUser() user: AuthUser) {
@@ -48,7 +48,7 @@ export class CustomersController {
   }
 
   @Delete(':id')
-  @Roles(UserRole.ADMIN, UserRole.MENEJER)
+  @RequirePermission('customers.delete')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: "Mijozni o'chirish" })
   @ApiResponse({ status: 404, description: 'Mijoz topilmadi' })
@@ -60,7 +60,7 @@ export class CustomersController {
   // O'RQ-547 (ACCEPTANCE.md): sotuv tarixi bor mijozni jismonan o'chirib
   // bo'lmaydi (409) — buning o'rniga PII anonimlashtiriladi, tarix saqlanadi.
   @Patch(':id/anonymize')
-  @Roles(UserRole.ADMIN, UserRole.MENEJER)
+  @RequirePermission('customers.anonymize')
   @ApiOperation({ summary: "Mijozni anonimlashtirish (O'RQ-547)" })
   @ApiResponse({ status: 404, description: 'Mijoz topilmadi' })
   @ApiResponse({ status: 409, description: 'Mijoz allaqachon anonimlashtirilgan' })
@@ -70,9 +70,9 @@ export class CustomersController {
 
   // RET-04 (ACCEPTANCE.md, D-bo'lim): umumiy to'lov — FIFO tartibida eng
   // eski to'lanmagan buyurtmalarni ketma-ket yopadi. Kassa amali — SEC-04
-  // bilan bir xil rol ro'yxati (`/orders/:id/payments`ga qarang).
+  // bilan bir xil standart rollar (`/orders/:id/payments`ga qarang).
   @Post(':id/payments')
-  @Roles(UserRole.ADMIN, UserRole.MENEJER, UserRole.SOTUVCHI)
+  @RequirePermission('customers.payments.create')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: "Mijozning umumiy qarzini yopish (FIFO)" })
   @ApiResponse({ status: 404, description: 'Mijoz topilmadi' })

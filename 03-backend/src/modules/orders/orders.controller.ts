@@ -7,8 +7,7 @@ import { OrdersService } from './orders.service.js';
 import {
   AddPaymentDto, AssignDeliveryDto, CreateOrderDto, OrderQueryDto, UpdateOrderStatusDto,
 } from './dto/order.dto.js';
-import { CurrentUser, Roles, type AuthUser } from '../../common/index.js';
-import { UserRole } from '../../database/entities/enums.js';
+import { CurrentUser, RequirePermission, type AuthUser } from '../../common/index.js';
 
 @ApiTags('Sotuvlar')
 @ApiBearerAuth()
@@ -21,19 +20,21 @@ export class OrdersController {
   // `:id` parametriga tushib, `ParseIntPipe` uni 400 bilan rad etardi
   // (Nest/Express yo'llarni e'lon qilingan tartibda sinaydi).
   @Get('delivery-candidates')
-  @Roles(UserRole.ADMIN, UserRole.MENEJER)
+  @RequirePermission('orders.delivery_candidates.read')
   @ApiOperation({ summary: "Yetkazishga tayinlash uchun xodimlar ro'yxati (OMBORCHI/ADMIN/MENEJER)" })
   deliveryCandidates(@CurrentUser() user: AuthUser) {
     return this.orders.deliveryCandidates(user);
   }
 
   @Get()
+  @RequirePermission('orders.read')
   @ApiOperation({ summary: "Sotuvlar ro'yxati" })
   findAll(@Query() query: OrderQueryDto, @CurrentUser() user: AuthUser) {
     return this.orders.findAll(query, user);
   }
 
   @Get(':id')
+  @RequirePermission('orders.read')
   @ApiOperation({ summary: "Sotuv tafsiloti (items va payments bilan)" })
   @ApiResponse({ status: 404, description: 'Sotuv topilmadi' })
   findOne(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
@@ -43,10 +44,10 @@ export class OrdersController {
   // SYS-01 (ACCEPTANCE.md): kassa tezligini to'xtatmaydigan, lekin cheksiz
   // skript bilan sotuv "to'ldirishning" oldini oluvchi yumshoq limit.
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
-  // SEC-04 (ACCEPTANCE.md): OMBORCHI kassa/sotuv qila olmasligi kerak —
-  // u faqat ombor harakatlari (`/stock-movements`) bilan shug'ullanadi.
-  @Roles(UserRole.ADMIN, UserRole.MENEJER, UserRole.SOTUVCHI)
+  // SEC-04 (ACCEPTANCE.md): by default OMBORCHI cannot sell — the role only
+  // works with stock movements (`/stock-movements`).
   @Post()
+  @RequirePermission('orders.create')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Yangi sotuv yaratish' })
   @ApiResponse({ status: 400, description: "Savat bo'sh yoki mijoz/ombor tanlanmagan" })
@@ -56,7 +57,7 @@ export class OrdersController {
   }
 
   @Patch(':id/status')
-  @Roles(UserRole.ADMIN, UserRole.MENEJER)
+  @RequirePermission('orders.update_status')
   @ApiOperation({ summary: "Sotuv holatini o'zgartirish" })
   @ApiResponse({ status: 404, description: 'Sotuv topilmadi' })
   @ApiResponse({ status: 409, description: "Bekor qilingan sotuvning holatini o'zgartirib bo'lmaydi" })
@@ -68,10 +69,10 @@ export class OrdersController {
     return this.orders.updateStatus(id, dto, user);
   }
 
-  // SEC-04 (ACCEPTANCE.md): to'lov qabul qilish ham kassa amali — OMBORCHI
-  // kiritmaydi.
-  @Roles(UserRole.ADMIN, UserRole.MENEJER, UserRole.SOTUVCHI)
+  // SEC-04 (ACCEPTANCE.md): taking a payment is a cash desk action too — not
+  // granted to OMBORCHI by default.
   @Post(':id/payments')
+  @RequirePermission('orders.payments.create')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: "Sotuvga to'lov qo'shish" })
   @ApiResponse({ status: 404, description: 'Sotuv topilmadi' })
@@ -84,10 +85,10 @@ export class OrdersController {
     return this.orders.addPayment(id, dto, user);
   }
 
-  // D3 — ACCEPTANCE.md (D-bo'lim izohi): yetkazishga tayinlash faqat
-  // ADMIN/MENEJER qo'lida.
+  // D3 — ACCEPTANCE.md (D): assigning a delivery belongs to ADMIN/MENEJER by
+  // default.
   @Patch(':id/delivery')
-  @Roles(UserRole.ADMIN, UserRole.MENEJER)
+  @RequirePermission('orders.delivery.assign')
   @ApiOperation({ summary: 'Buyurtmani yetkazishga tayinlash' })
   @ApiResponse({ status: 404, description: "Sotuv yoki yetkazuvchi topilmadi" })
   @ApiResponse({ status: 400, description: "Yetkazuvchi roli mos emas" })
@@ -100,10 +101,10 @@ export class OrdersController {
     return this.orders.assignDelivery(id, dto, user);
   }
 
-  // D3 — tayinlangan OMBORCHI o'zi yakunlaydi; ADMIN/MENEJER istisno
-  // sifatida boshqa yetkazuvchi nomidan ham yakunlashi mumkin.
+  // D3 — the assignee completes their own delivery; only ADMIN/MENEJER may
+  // complete somebody else's (enforced in the service).
   @Patch(':id/delivery/complete')
-  @Roles(UserRole.ADMIN, UserRole.MENEJER, UserRole.OMBORCHI)
+  @RequirePermission('orders.delivery.complete')
   @ApiOperation({ summary: "Yetkazishni yakunlash (\"Yetkazildi\")" })
   @ApiResponse({ status: 403, description: "Bu sotuv sizga tayinlanmagan" })
   @ApiResponse({ status: 409, description: "Hali tayinlanmagan yoki allaqachon yetkazilgan" })

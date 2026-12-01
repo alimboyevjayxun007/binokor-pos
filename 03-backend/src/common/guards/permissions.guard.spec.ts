@@ -1,10 +1,7 @@
 /**
  * PRM-03 (ACCEPTANCE-2.md) — `PermissionsGuard` uchun to'g'ri/noto'g'ri
  * ruxsat stsenariylari. `Reflector`/`ExecutionContext` qo'lda (DB'siz,
- * HTTP'siz) soxtalashtiriladi — bu yengil, tezkor unit test, mavjud 78
- * endpointga HECH QANDAY ta'siri yo'q (ular bu guard metadatasini
- * umuman olmaydi, pastdagi "dekoratorsiz — hamma o'tadi" testi buni
- * tasdiqlaydi).
+ * HTTP'siz) soxtalashtiriladi.
  */
 import type { ExecutionContext } from '@nestjs/common';
 import { ForbiddenException } from '@nestjs/common';
@@ -36,7 +33,7 @@ function activate(required: string[] | undefined, user: AuthUser | undefined): b
 }
 
 describe('PermissionsGuard (PRM-03)', () => {
-  it("@RequirePermission YO'Q bo'lsa — hamma o'tadi (mavjud 78 endpoint shu holatda)", () => {
+  it("@RequirePermission YO'Q bo'lsa — hamma o'tadi", () => {
     expect(activate(undefined, undefined)).toBe(true);
   });
 

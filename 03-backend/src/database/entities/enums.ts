@@ -6,15 +6,10 @@
  */
 
 /**
- * A.4 (ACCEPTANCE-2.md) — `SUPERADMIN` 5-qiymat sifatida MAVJUD enumga
- * qo'shiladi, ALOHIDA jadval/login-realm EMAS. Sabab: `RolesGuard`
- * (`roles.guard.ts`) oddiy `required.includes(user.role)` tekshiruvi —
- * SUPERADMIN shu enumning bir qiymati bo'lgani uchun, `@Roles(ADMIN,
- * MENEJER)` bilan belgilangan 30+ MAVJUD endpoint uni HECH QANDAY qo'shimcha
- * kod o'zgarishisiz AVTOMATIK rad etadi (ro'yxatda yo'q) — aynan talab
- * qilingan "ustun, lekin do'kon ichiga aralashmaydi" xususiyati.
- * `user_stores`da SUPERADMIN uchun NOLTA qator yaratiladi (PRM/A.4) — shu
- * bilan "do'konlardan tashqarida" tabiiy ta'minlanadi.
+ * A.4 (ACCEPTANCE-2.md) — `SUPERADMIN` is the fifth value of the existing enum,
+ * not a separate table or login realm. By default it holds only `platform.*` and
+ * `audit_logs.read`, so every other store endpoint rejects it, and it has zero
+ * rows in `user_stores` (PRM/A.4): it lives outside the stores.
  */
 export enum UserRole {
   ADMIN = 'ADMIN',

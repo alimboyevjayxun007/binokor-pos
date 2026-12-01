@@ -22,12 +22,10 @@ export interface ReceiptConfigResponse {
  * `GET /config/receipt` — `ReceiptPrint.tsx` (POS-02) chaqiradigan yengil
  * konfiguratsiya endpointi.
  *
- * `@Roles` YO'Q — faqat autentifikatsiya talab qilinadi (global
- * `JwtAuthGuard`): `RolesGuard` dekorator qo'yilmagan endpointni barcha
- * autentifikatsiyadan o'tgan rolga ochadi (`roles.guard.ts`). Bu to'g'ri,
- * chunki chek chop etish — kassaning HAR BIR roli (ADMIN/MENEJER/SOTUVCHI)
- * bajaradigan amal, do'kon rekvizitlari esa maxfiy emas (ichki ma'lumot,
- * PII emas) — qo'shimcha rol cheklovi keraksiz murakkablik qo'shardi.
+ * No `@Roles` and no `@RequirePermission` on purpose: authentication is enough
+ * (global `JwtAuthGuard`). Every role prints receipts, SUPERADMIN may read it
+ * too, and the shop details are not secret. `shop_config.read` therefore cannot
+ * be overridden per user.
  *
  * Qiymatlar `.env` dan keladi (`config/configuration.ts` -> `shop.*`),
  * qattiq kodlanmagan. Bo'sh bo'lsa `null` qaytariladi — frontend

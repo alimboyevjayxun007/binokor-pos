@@ -26,27 +26,18 @@ export interface RoutePermissionEntry {
 }
 
 /**
- * PRM-01 (ACCEPTANCE-2.md, A.5) — har bir controller metodini (klass +
- * handler nomi) `docs/ishlar/PRM-RUXSATLAR.md` B.1 jadvalidagi ruxsat
- * koduga bog'laydi. `role-permissions-consistency.spec.ts` BU xaritadan
- * foydalanib, har bir qator uchun:
- *   1) `@Roles(...)` metadatasidan (Nest `Reflector.getAllAndOverride` —
- *      `RolesGuard` bilan AYNAN BIR XIL ustunlik qoidasi) "kutilgan rollar"ni
- *      hisoblaydi,
- *   2) DB'dagi `role_permissions WHERE permission_code = :code` natijasi
- *      bilan **to'plam sifatida** solishtiradi.
- * Ikkisi farqlansa (biri tuzatilib, ikkinchisi "unutilsa") — test QIZARADI
- * (E.1 xavfi, ACCEPTANCE-2.md/PRM-RUXSATLAR.md E bo'limi).
+ * PRM-01/02 (ACCEPTANCE-2.md, A.5) — binds each controller handler (class and
+ * method name) to its permission code from the B.1 table
+ * (`docs/ishlar/PRM-RUXSATLAR.md`). The handler must carry exactly
+ * `@RequirePermission(<code>)`; `role-permissions-consistency.spec.ts` enforces
+ * that, together with the default role matrix (`default-role-matrix.ts`).
  *
- * `auth.*` (8 endpoint) ATAYLAB bu xaritada YO'Q — o'z-o'ziga xizmat
- * (self-service), rol tekshiruvi yo'q, ruxsat kodi TAYINLANMAYDI
- * (PRM-RUXSATLAR.md A.1 izohi).
- *
- * Jami: **70** qator (78 endpoint − 8 auth) — `docs/ishlar/
- * PRM-RUXSATLAR.md` A bo'limi bilan bir-ma'nolik moslikda.
+ * Two entries stay undecorated and open to every role: `units.read` and
+ * `shop_config.read` (SUPERADMIN needs them too). The self-service `auth.*`
+ * routes are not listed: they act on the caller and have no permission code.
  */
 export const ROUTE_PERMISSION_MAP: RoutePermissionEntry[] = [
-  // users — klass darajasida @Roles(ADMIN), barcha 5 metod
+  // users
   { controller: UsersController, handler: 'findAll', code: 'users.manage' },
   { controller: UsersController, handler: 'findOne', code: 'users.manage' },
   { controller: UsersController, handler: 'create', code: 'users.manage' },
@@ -59,7 +50,7 @@ export const ROUTE_PERMISSION_MAP: RoutePermissionEntry[] = [
   { controller: CategoriesController, handler: 'update', code: 'categories.manage' },
   { controller: CategoriesController, handler: 'remove', code: 'categories.manage' },
 
-  // units
+  // units — undecorated, open to every role
   { controller: UnitsController, handler: 'findAll', code: 'units.read' },
 
   // warehouses
@@ -78,7 +69,7 @@ export const ROUTE_PERMISSION_MAP: RoutePermissionEntry[] = [
   { controller: SuppliersController, handler: 'recordPayment', code: 'suppliers.payments.create' },
   { controller: SuppliersController, handler: 'statement', code: 'suppliers.statement.read' },
 
-  // supplies — klass darajasida @Roles(ADMIN, MENEJER), barcha 3 metod
+  // supplies
   { controller: SuppliesController, handler: 'findAll', code: 'supplies.manage' },
   { controller: SuppliesController, handler: 'findOne', code: 'supplies.manage' },
   { controller: SuppliesController, handler: 'create', code: 'supplies.manage' },
@@ -100,7 +91,7 @@ export const ROUTE_PERMISSION_MAP: RoutePermissionEntry[] = [
   { controller: StockMovementsController, handler: 'findAll', code: 'stock_movements.read' },
   { controller: StockMovementsController, handler: 'create', code: 'stock_movements.create' },
 
-  // warehouse-transfers — klass darajasida @Roles(ADMIN, MENEJER, OMBORCHI), barcha 5 metod
+  // warehouse-transfers
   { controller: WarehouseTransfersController, handler: 'findAll', code: 'warehouse_transfers.manage' },
   { controller: WarehouseTransfersController, handler: 'findOne', code: 'warehouse_transfers.manage' },
   { controller: WarehouseTransfersController, handler: 'create', code: 'warehouse_transfers.manage' },
@@ -132,9 +123,7 @@ export const ROUTE_PERMISSION_MAP: RoutePermissionEntry[] = [
   { controller: ReportsController, handler: 'stock', code: 'reports.stock' },
   { controller: ReportsController, handler: 'topProducts', code: 'reports.top_products' },
 
-  // audit-logs — klass darajasida @Roles(ADMIN, SUPERADMIN) (AUD-02,
-  // ACCEPTANCE-2.md A.7). Ikkisi HAM bir xil `audit_logs.read` kodiga
-  // yoziladi (`role_permissions`, `29-audit-superadmin-permission.sql`).
+  // audit-logs — the same code for the store ADMIN and SUPERADMIN (AUD-02)
   { controller: AuditLogsController, handler: 'findAll', code: 'audit_logs.read' },
 
   // cash-shifts
@@ -149,6 +138,6 @@ export const ROUTE_PERMISSION_MAP: RoutePermissionEntry[] = [
   { controller: FiscalController, handler: 'getStatus', code: 'fiscal.status.read' },
   { controller: FiscalController, handler: 'retry', code: 'fiscal.retry' },
 
-  // shop-config — @Roles YO'Q (barcha autentifikatsiyadan o'tgan rolga ochiq)
+  // shop-config — undecorated, open to every role
   { controller: ShopConfigController, handler: 'getReceiptConfig', code: 'shop_config.read' },
 ];

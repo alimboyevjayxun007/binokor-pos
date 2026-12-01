@@ -4,15 +4,15 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { CashShiftsService } from './cash-shifts.service.js';
 import { CashShiftQueryDto, CloseCashShiftDto, OpenCashShiftDto } from './dto/cash-shift.dto.js';
-import { CurrentUser, Roles, type AuthUser } from '../../common/index.js';
-import { UserRole } from '../../database/entities/enums.js';
+import { CurrentUser, RequirePermission, type AuthUser } from '../../common/index.js';
 
 /**
  * POS-03 (ACCEPTANCE.md, E-bo'lim) — kassa smenasi (X/Z hisobot).
  *
- * Rollar: kassir o'z smenasini ochadi/yopadi/X-hisobotini ko'radi
- * (`SOTUVCHI` + `ADMIN`/`MENEJER`); to'liq TARIX (`GET /cash-shifts`) va
- * majburan yopish (`force-close`) faqat `ADMIN`/`MENEJER`/`ADMIN`.
+ * Default access: a cashier opens, closes and reads the X report of their own
+ * shift (SOTUVCHI, ADMIN, MENEJER); the full history belongs to ADMIN/MENEJER
+ * and force-close to ADMIN. Permissions can be granted per user, but only
+ * ADMIN/MENEJER may close a shift opened by somebody else (see the service).
  */
 @ApiTags('Kassa smenasi')
 @ApiBearerAuth()
@@ -21,14 +21,14 @@ export class CashShiftsController {
   constructor(private readonly cashShifts: CashShiftsService) {}
 
   @Get()
-  @Roles(UserRole.ADMIN, UserRole.MENEJER)
+  @RequirePermission('cash_shifts.read')
   @ApiOperation({ summary: "Kassa smenalari tarixi (ADMIN/MENEJER)" })
   findAll(@Query() dto: CashShiftQueryDto, @CurrentUser() user: AuthUser) {
     return this.cashShifts.findAll(dto, user, dto.warehouseId, dto.status);
   }
 
   @Get('current')
-  @Roles(UserRole.ADMIN, UserRole.MENEJER, UserRole.SOTUVCHI)
+  @RequirePermission('cash_shifts.current.read')
   @ApiQuery({ name: 'warehouseId', required: true, type: Number })
   @ApiOperation({ summary: "Joriy ochiq smena — X-hisobot (yopmaydi)" })
   @ApiResponse({ status: 404, description: 'Bu omborda ochiq kassa smenasi topilmadi' })
@@ -37,7 +37,7 @@ export class CashShiftsController {
   }
 
   @Post()
-  @Roles(UserRole.ADMIN, UserRole.MENEJER, UserRole.SOTUVCHI)
+  @RequirePermission('cash_shifts.open')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Kassa smenasini ochish' })
   @ApiResponse({ status: 409, description: 'Bu ombor uchun allaqachon ochiq kassa smenasi mavjud' })
@@ -46,7 +46,7 @@ export class CashShiftsController {
   }
 
   @Patch(':id/close')
-  @Roles(UserRole.ADMIN, UserRole.MENEJER, UserRole.SOTUVCHI)
+  @RequirePermission('cash_shifts.close')
   @ApiOperation({ summary: 'Kassa smenasini yopish — Z-hisobot' })
   @ApiResponse({ status: 403, description: "Faqat o'zingiz ochgan smenani yopa olasiz" })
   @ApiResponse({ status: 409, description: 'Bu kassa smenasi allaqachon yopilgan' })
@@ -60,7 +60,7 @@ export class CashShiftsController {
 
   // ACCEPTANCE.md POS-03 "chekka holatlar" — ADMIN ochiq qolgan smenani majburan yopadi.
   @Post(':id/force-close')
-  @Roles(UserRole.ADMIN)
+  @RequirePermission('cash_shifts.force_close')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Ochiq qolgan smenani majburan yopish (ADMIN, natija 'tasdiqlanmagan')" })
   @ApiResponse({ status: 409, description: 'Bu kassa smenasi allaqachon yopilgan' })

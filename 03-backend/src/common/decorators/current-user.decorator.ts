@@ -19,9 +19,9 @@ import type { UserRole } from '../../database/entities/enums.js';
  * `permissions` — PRM-02/05 (A.5) — effektiv ruxsat kodlari ro'yxati,
  * `JwtStrategy.validate()` da HAR so'rovda (keshlanmagan) A.5 formulasi
  * bo'yicha qayta hisoblanadi: `role_permissions[role] ∪ user_permissions[
- * grant=true] \ user_permissions[grant=false]`. Faqat YANGI
- * `PermissionsGuard`/`@RequirePermission` shu maydondan foydalanadi —
- * mavjud `RolesGuard` unga UMUMAN tegmaydi (ikki tizim parallel, A.5).
+ * grant=true] \ user_permissions[grant=false]`. `PermissionsGuard` checks
+ * every `@RequirePermission` route against it; `RolesGuard` (superadmin
+ * controllers) does not read it.
  * IXTIYORIY (`?`) — real HTTP oqimida `JwtStrategy` HAR DOIM to'ldiradi,
  * lekin ko'plab mavjud `*.service.spec.ts` testlari `AuthUser` obyektini
  * qo'lda (HTTP'siz) yasaydi va bu maydonga MUTLAQO ahamiyatsiz (PRM

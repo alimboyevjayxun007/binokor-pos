@@ -8,8 +8,7 @@ import { UpdateSupplierDto } from './dto/update-supplier.dto.js';
 import { QuerySupplierDto } from './dto/query-supplier.dto.js';
 import { CreateSupplierPaymentDto } from './dto/supplier-payment.dto.js';
 import { SupplierStatementQueryDto } from './dto/supplier-statement.dto.js';
-import { CurrentUser, Roles, type AuthUser } from '../../common/index.js';
-import { UserRole } from '../../database/entities/enums.js';
+import { CurrentUser, RequirePermission, type AuthUser } from '../../common/index.js';
 
 @ApiTags('Yetkazib beruvchilar')
 @ApiBearerAuth()
@@ -17,17 +16,17 @@ import { UserRole } from '../../database/entities/enums.js';
 export class SuppliersController {
   constructor(private readonly suppliers: SuppliersService) {}
 
-  // SEC-03 (ACCEPTANCE.md): ta'minotchining telefon/INN/manzili shaxsiy
-  // ma'lumot — faqat boshqaruv darajasi (ADMIN/MENEJER) ko'radi.
+  // SEC-03 (ACCEPTANCE.md): supplier phone/INN/address are personal data —
+  // `suppliers.read` belongs to ADMIN/MENEJER by default.
   @Get()
-  @Roles(UserRole.ADMIN, UserRole.MENEJER)
+  @RequirePermission('suppliers.read')
   @ApiOperation({ summary: "Yetkazib beruvchilar ro'yxati" })
   findAll(@Query() dto: QuerySupplierDto, @CurrentUser() user: AuthUser) {
     return this.suppliers.findAll(dto, user);
   }
 
   @Get(':id')
-  @Roles(UserRole.ADMIN, UserRole.MENEJER)
+  @RequirePermission('suppliers.read')
   @ApiOperation({ summary: 'Bitta yetkazib beruvchi' })
   @ApiResponse({ status: 404, description: 'Yetkazib beruvchi topilmadi' })
   findOne(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
@@ -35,21 +34,21 @@ export class SuppliersController {
   }
 
   @Post()
-  @Roles(UserRole.ADMIN, UserRole.MENEJER)
+  @RequirePermission('suppliers.manage')
   @ApiOperation({ summary: "Yangi yetkazib beruvchi qo'shish" })
   create(@Body() dto: CreateSupplierDto, @CurrentUser() user: AuthUser) {
     return this.suppliers.create(dto, user);
   }
 
   @Patch(':id')
-  @Roles(UserRole.ADMIN, UserRole.MENEJER)
+  @RequirePermission('suppliers.manage')
   @ApiOperation({ summary: 'Yetkazib beruvchini tahrirlash' })
   update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateSupplierDto, @CurrentUser() user: AuthUser) {
     return this.suppliers.update(id, dto, user);
   }
 
   @Delete(':id')
-  @Roles(UserRole.ADMIN, UserRole.MENEJER)
+  @RequirePermission('suppliers.manage')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Yetkazib beruvchini o'chirish" })
   @ApiResponse({ status: 409, description: 'Bu yetkazib beruvchining mahsulotlari bor' })
@@ -58,9 +57,9 @@ export class SuppliersController {
   }
 
   // RET-05 — qarz daftari: to'lov yozish, eng eski OCHIQ fakturalarni FIFO
-  // tartibida yopadi. SEC-03 bilan bir xil — faqat ADMIN/MENEJER.
+  // tartibida yopadi. By default ADMIN/MENEJER, as in SEC-03.
   @Post(':id/payments')
-  @Roles(UserRole.ADMIN, UserRole.MENEJER)
+  @RequirePermission('suppliers.payments.create')
   @ApiOperation({ summary: "Ta'minotchiga to'lov qilish (FIFO fakturalarni yopadi)" })
   @ApiResponse({ status: 404, description: 'Yetkazib beruvchi topilmadi' })
   recordPayment(
@@ -72,7 +71,7 @@ export class SuppliersController {
   }
 
   @Get(':id/statement')
-  @Roles(UserRole.ADMIN, UserRole.MENEJER)
+  @RequirePermission('suppliers.statement.read')
   @ApiOperation({ summary: "Akt sverka — davr bo'yicha faktura/to'lov tarixi va qoldiq" })
   @ApiResponse({ status: 404, description: 'Yetkazib beruvchi topilmadi' })
   statement(@Param('id', ParseIntPipe) id: number, @Query() query: SupplierStatementQueryDto, @CurrentUser() user: AuthUser) {

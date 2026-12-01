@@ -57,8 +57,9 @@ src/
 │   ├── dto/                    PaginationDto, paginated()
 │   ├── interceptors/           javobni {data, meta} ga o'rash
 │   ├── filters/                xatolarni yagona shaklga keltirish
-│   ├── guards/                 rolga asoslangan ruxsat
-│   └── decorators/             @Roles, @Public, @CurrentUser
+│   ├── guards/                 ruxsat (permission) va rol tekshiruvi
+│   ├── permissions/            marshrut -> ruxsat kodi xaritasi, standart matritsa
+│   └── decorators/             @RequirePermission, @Roles, @Public, @CurrentUser
 └── modules/
     ├── auth/                autentifikatsiya (JWT + bcrypt)
     ├── users/               foydalanuvchilar (ADMIN)
@@ -148,6 +149,19 @@ curl -s http://localhost:3000/api/v1/products \
 | `MENEJER` | Mahsulot, kategoriya, mijoz, yetkazib beruvchi, hisobotlar |
 | `OMBORCHI` | Ombor kirim/chiqim, qoldiqlar |
 | `SOTUVCHI` | Sotuv yaratish, mijozlarni ko'rish |
+
+Jadval — rollarning **standart** ruxsatlari (`role_permissions`). Do'kon
+endpointlari `@RequirePermission('<kod>')` bilan himoyalangan; SUPERADMIN bitta
+foydalanuvchiga ruxsat qo'shishi yoki olib qo'yishi mumkin
+(`/superadmin/users/:id/permissions`), o'zgarish keyingi so'rovdanoq kuchga
+kiradi. Cheklovlar:
+
+- `platform.*`, `units.read`, `shop_config.read` foydalanuvchi darajasida o'zgartirilmaydi.
+- Boshqa xodimga tayinlangan yetkazishni va boshqa xodim ochgan kassa smenasini
+  faqat ADMIN/MENEJER yakunlaydi/yopadi.
+- `users.manage` berilgan, lekin ADMIN bo'lmagan xodim ADMIN hisobini yarata,
+  o'zgartira yoki o'chira olmaydi va o'z rolini o'zgartira olmaydi.
+- Narx, mijoz kontakti va moliyaviy ko'rsatkichlarni niqoblash rolga bog'liq.
 
 ---
 

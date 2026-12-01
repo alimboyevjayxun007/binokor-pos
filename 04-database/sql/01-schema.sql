@@ -1276,9 +1276,8 @@ SELECT role::users_role_enum, code FROM (VALUES
     ('ADMIN','reports.stock'),('MENEJER','reports.stock'),
     ('ADMIN','reports.top_products'),('MENEJER','reports.top_products'),
     -- audit_logs — AUD-02 (ACCEPTANCE-2.md, A.7, 29-audit-superadmin-permission.sql):
-    -- SUPERADMIN HAM shu BIR XIL kodga yoziladi (ALOHIDA `platform.audit.read`
-    -- EMAS — `PermissionsGuard` AND mantig'i, `AuditLogsController` esa
-    -- `@RequirePermission` ishlatmaydi, faqat `@Roles(ADMIN, SUPERADMIN)`).
+    -- SUPERADMIN shares this code with the store ADMIN (not `platform.audit.read`),
+    -- because `AuditLogsController` requires `audit_logs.read` from both.
     ('ADMIN','audit_logs.read'),('SUPERADMIN','audit_logs.read'),
     -- cash_shifts
     ('ADMIN','cash_shifts.read'),('MENEJER','cash_shifts.read'),
