@@ -1095,10 +1095,18 @@ END $$;
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'binokor_app') THEN
-        CREATE ROLE binokor_app LOGIN PASSWORD 'binokor_app_dev_parol'
+        CREATE ROLE binokor_app LOGIN
             NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
     END IF;
 END $$;
+
+-- No password is committed. Set it while applying this file
+-- (`psql -v app_password=... -f <file>`) or later with
+-- `ALTER ROLE binokor_app PASSWORD '...'`. An existing role keeps its password.
+\if :{?app_password}
+ALTER ROLE binokor_app PASSWORD :'app_password';
+\endif
+
 COMMENT ON ROLE binokor_app IS
     'MT-06 (ACCEPTANCE-2.md) — ilovaning HTTP so''rovlari uchun DB-roli. '
     'ATAYLAB superuser/BYPASSRLS EMAS.';

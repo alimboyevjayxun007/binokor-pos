@@ -156,11 +156,13 @@ Shuning uchun quyidagi cron namunalari endi serverga o'rnatilishi mumkin:
 
 ## 8. Migratsiyalarni qo'llash tartibi va zaxira
 
-- [ ] Yangi serverda (yoki mavjud serverni yangilashda) SQL fayllar **aynan shu
-  tartibda** qo'llanadi: `01-schema.sql` → `02-indexes.sql` → `03-views.sql` →
-  `04-...sql` dan `25-missing-fk-indexes.sql` gacha ketma-ket (fayl nomidagi
-  raqam tartibi — xronologik, o'tkazib yuborilmasin; 25-fayl yangi jadval
-  qo'shmaydi, faqat 7 ta tashqi kalit ustunidagi yo'qolgan indekslarni to'ldiradi).
+- [ ] **Yangi server:** faqat `01-schema.sql` → `02-indexes.sql` → `03-views.sql`.
+  `01-schema.sql` ga `-v app_password=...` bilan `binokor_app` roli paroli beriladi
+  (repoda parol saqlanmaydi; shu qiymat `DB_APP_PASSWORD` ga yoziladi).
+- [ ] **Mavjud serverni yangilash:** hali qo'llanmagan `04..29` fayllar raqam
+  tartibida. Ular toza bazaga qayta qo'llanmaydi (mazmuni `01-03` da).
+- [ ] Parol repoda ilgari yozilgan edi va git tarixida qolgan — mavjud
+  o'rnatishlarda uni almashtiring: `ALTER ROLE binokor_app PASSWORD '...'`.
 - [ ] `01-schema.sql` 2026-11-15da tuzatilgan (`SET search_path = public;`) —
   undan **oldingi** nusxa bilan noldan o'rnatish urinilmasin (215 xato bilan
   butunlay ishlamaydi, SXEMA bo'limida tasdiqlangan).

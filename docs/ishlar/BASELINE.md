@@ -93,7 +93,7 @@ sinab ko'rilgan va tasdiqlangan. Tuzatish variantlari (BU VAZIFADA QILINMADI): y
 ## 4. `04-database/testlar/integratsiya-test.py`
 
 **Qanday ishlatiladi**: skript HARDCODE qilingan holda `binokor_db` ga (`PG = [...'-d', 'binokor_db'...]`,
-parol `PGPASSWORD=1234` koddagi literal) va `http://localhost:3000/api/v1` ga ulanadi. Demak u real
+parolni muhitdagi `PGPASSWORD` dan oladi) va `http://localhost:3000/api/v1` ga ulanadi. Demak u real
 backend serverni ishga tushirilgan va `binokor_db` seed qilingan (48 mahsulot, admin/menejer/omborchi/
 sotuvchi foydalanuvchilari, parol `Parol123!`) holatda talab qiladi. Ishga tushirish:
 

@@ -29,6 +29,7 @@ import {
   ALL_ENTITIES, Store, UserStore,
 } from "./entities/index.js";
 import { withSuperadminContext } from "./with-superadmin-context.js";
+import { seedCredentials, seedRefusalReason } from "./seed-guard.js";
 
 /**
  * MT-01/MT-08/MT-10 (ACCEPTANCE-2.md) — Bosqich-1'da BITTA do'kon
@@ -52,20 +53,9 @@ async function resolveOrCreateMainStoreId(manager: EntityManager): Promise<numbe
 /* 0. `--force` tasdig'i — bazani tozalashdan oldin MAJBURIY              */
 /* ===================================================================== */
 
-const FORCE_FLAG = process.argv.includes("--force");
-if (!FORCE_FLAG) {
-  console.warn(
-    [
-      "",
-      "OGOHLANTIRISH: bu skript `binokor_db` bazasidagi BARCHA jadvallarni",
-      "TRUNCATE ... RESTART IDENTITY CASCADE bilan butunlay tozalaydi, so'ngra",
-      "demo ma'lumotlarni qaytadan yozadi. Bu QAYTARIB BO'LMAYDIGAN amal.",
-      "",
-      "Davom etish uchun --force bayrog'i bilan ishga tushiring:",
-      "  node --env-file=.env dist/database/seed.js --force",
-      "",
-    ].join("\n"),
-  );
+const refusal = seedRefusalReason(process.env, process.argv);
+if (refusal !== null) {
+  console.warn(refusal);
   process.exit(1);
 }
 
@@ -829,11 +819,7 @@ async function main(): Promise<void> {
     type: "postgres",
     host: process.env.DB_HOST ?? "127.0.0.1",
     port: Number(process.env.DB_PORT ?? 5432),
-    // MT-06 — `DB_APP_USER` (cheklangan rol, `configuration.ts`dagi BIR
-    // XIL naqsh) bilan ulanadi, `withSuperadminContext()` orqali bypass
-    // qilinadi (A.3 — "ANIQ chaqiriladigan util", `with-superadmin-context.ts`).
-    username: process.env.DB_APP_USER ?? process.env.DB_USER ?? "postgres",
-    password: process.env.DB_APP_PASSWORD ?? process.env.DB_PASSWORD ?? "",
+    ...seedCredentials(process.env),
     database: process.env.DB_NAME ?? "binokor_db",
     // 2026-11-15 (yakuniy jonli sinov, 2-band — drift tuzatish): avval shu
     // yerda qo'lda yozilgan qisman ro'yxat bor edi, `Supply`/`WarehouseTransfer`

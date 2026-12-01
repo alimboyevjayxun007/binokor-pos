@@ -547,6 +547,13 @@ if [[ $INTEGRATSIYA -eq 1 ]]; then
       tail -n 20 /tmp/tekshiruvlar-integ-build.$$.log | sed 's/^/      /'
       natija_qoshish "integratsiya skripti" "FAIL" "backend build muvaffaqiyatsiz" "$((SECONDS - INTEG_BOSHLANDI))"
     else
+      # The script expects demo data, and the test database is recreated empty.
+      # `DB_NAME` set here takes precedence over the env file.
+      if ! ( cd "$BACKEND" && DB_NAME="$DB_NAME_TEST" node --env-file=.env dist/database/seed.js --force ) \
+          >/tmp/tekshiruvlar-integ-seed.$$.log 2>&1; then
+        echo "  ${FAIL_BELGI} ${DB_NAME_TEST} ni demo ma'lumot bilan to'ldirib bo'lmadi"
+        tail -n 15 /tmp/tekshiruvlar-integ-seed.$$.log | sed 's/^/      /'
+      fi
       SERVER_LOG="$(mktemp)"
       SERVER_PID=""
       tozala_server() {
@@ -582,7 +589,7 @@ if [[ $INTEGRATSIYA -eq 1 ]]; then
         INTEG_TAFSILOT=()
         for ((i = 1; i <= INTEGRATSIYA_N; i++)); do
           INTEG_OUT="$(mktemp)"
-          if PG_DB="$DB_NAME_TEST" python3 "$DATABASE/testlar/integratsiya-test.py" >"$INTEG_OUT" 2>&1; then
+          if PGPASSWORD="$DB_PASSWORD" PG_DB="$DB_NAME_TEST" python3 "$DATABASE/testlar/integratsiya-test.py" >"$INTEG_OUT" 2>&1; then
             RC_I=0
           else
             RC_I=$?
@@ -593,7 +600,11 @@ if [[ $INTEGRATSIYA -eq 1 ]]; then
           else
             INTEG_OK=0
             echo "  ${FAIL_BELGI} integratsiya — ${i}-progon: ${NATIJA_QATORI:-natija topilmadi} (chiqish kodi ${RC_I})"
-            tail -n 20 "$INTEG_OUT" | sed 's/^/      /'
+            # Keep the full output: the failed checks are printed far above the tail.
+            mkdir -p "$LOG_PAPKA"
+            cp "$INTEG_OUT" "${LOG_PAPKA}/integratsiya-${i}-progon.log"
+            grep -A 2 '✗' "$INTEG_OUT" | head -n 30 | sed 's/^/      /'
+            echo "      to'liq log: ${LOG_PAPKA}/integratsiya-${i}-progon.log"
           fi
           INTEG_TAFSILOT+=("${i}-progon: ${NATIJA_QATORI:-?}")
           rm -f "$INTEG_OUT"

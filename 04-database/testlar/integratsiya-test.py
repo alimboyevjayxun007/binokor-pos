@@ -20,9 +20,10 @@ TOKEN = None
 results = []
 
 
+# psql takes the password from `PGPASSWORD` or `~/.pgpass`; none is stored here.
 def sql(query: str) -> str:
     out = subprocess.run(PG + [query], capture_output=True, text=True,
-                         env={"PGPASSWORD": "1234", "PATH": "/usr/bin:/bin"})
+                         env=dict(os.environ))
     return out.stdout.strip()
 
 

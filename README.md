@@ -99,16 +99,15 @@ qoldiq yetmasa sotuv umuman yaratilmaydi.
 # 1) Baza yaratish
 createdb -h 127.0.0.1 -U postgres binokor_db
 
-# 2) Sxema, indeks, ko'rinish — asosiy skelet
-psql -h 127.0.0.1 -U postgres -d binokor_db -f 04-database/sql/01-schema.sql
+# 2) Sxema, indeks, ko'rinish — toza o'rnatish uchun shu uch fayl YETARLI.
+#    `app_password` — ilova ulanadigan cheklangan `binokor_app` roli paroli
+#    (repoda saqlanmaydi; xuddi shu qiymat .env dagi DB_APP_PASSWORD ga yoziladi).
+psql -h 127.0.0.1 -U postgres -d binokor_db -v app_password="$APP_PASSWORD" -f 04-database/sql/01-schema.sql
 psql -h 127.0.0.1 -U postgres -d binokor_db -f 04-database/sql/02-indexes.sql
 psql -h 127.0.0.1 -U postgres -d binokor_db -f 04-database/sql/03-views.sql
 
-# 3) 25-vazifa evolyutsiyasi davomida qo'shilgan 22 ta migratsiya — RAQAM
-#    TARTIBIDA, birortasi o'tkazib yuborilmasin (04 dan 25 gacha)
-for f in 04-database/sql/0[4-9]-*.sql 04-database/sql/1[0-9]-*.sql 04-database/sql/2[0-5]-*.sql; do
-  psql -h 127.0.0.1 -U postgres -d binokor_db -f "$f"
-done
+# 3) 04..29 raqamli fayllar FAQAT mavjud (eski) o'rnatishni yangilash uchun;
+#    ularning mazmuni 01-03 ga jamlangan, toza bazaga qayta qo'llanmaydi.
 
 # 4) Backend
 cd 03-backend
@@ -124,8 +123,7 @@ npm install
 npm run dev
 ```
 
-Tekshirish: `npm run build && npm run test:e2e` (backend, `binokor_test` bazasida)
-— 21 fayl / 278 test yashil bo'lishi kerak. Production uchun qo'shimcha qadamlar
+Tekshirish: repo ildizida `./tekshiruvlar.sh` (testlar `binokor_test` da yuritiladi). Production uchun qo'shimcha qadamlar
 `docs/ISHGA-TUSHIRISH.md`da.
 
 ---
