@@ -2,10 +2,13 @@ import {
   BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Not, Repository } from 'typeorm';
 import bcrypt from 'bcrypt';
-import { Order, Payment, StockMovement, User, UserRole, UserStore } from '../../database/entities/index.js';
+import {
+  Order, Payment, StockMovement, User, UserPermission, UserRole, UserStore,
+} from '../../database/entities/index.js';
 import { addStableOrder, paginated, type AuthUser, type ListMeta } from '../../common/index.js';
+import { runWithTenantContext } from '../../common/tenancy/tenant-context.js';
 import type { CreateUserDto } from './dto/create-user.dto.js';
 import type { UpdateUserDto } from './dto/update-user.dto.js';
 import type { QueryUserDto } from './dto/query-user.dto.js';
@@ -39,6 +42,7 @@ export class UsersService {
     @InjectRepository(StockMovement) private readonly movements: Repository<StockMovement>,
     @InjectRepository(Payment) private readonly payments: Repository<Payment>,
     @InjectRepository(UserStore) private readonly userStores: Repository<UserStore>,
+    @InjectRepository(UserPermission) private readonly userPermissions: Repository<UserPermission>,
   ) {}
 
   async findAll(dto: QueryUserDto, currentUser: AuthUser): Promise<{ data: User[]; meta: ListMeta }> {
@@ -86,9 +90,32 @@ export class UsersService {
     throw new ForbiddenException('Bu rolni faqat ADMIN bera oladi — siz omborchi yoki sotuvchi rolini bera olasiz');
   }
 
-  private assertMayManage(target: User, currentUser: AuthUser): void {
-    if (currentUser.role === UserRole.ADMIN || STAFF_ROLES.includes(target.role)) return;
-    throw new ForbiddenException("Bu hisobni faqat ADMIN o'zgartira yoki o'chira oladi");
+  private async assertMayManage(target: User, currentUser: AuthUser): Promise<void> {
+    if (currentUser.role === UserRole.ADMIN) return;
+    const mayManage = STAFF_ROLES.includes(target.role)
+      && (target.id === currentUser.id || !(await this.hasWiderAccess(target.id, currentUser)));
+    if (!mayManage) {
+      throw new ForbiddenException("Bu hisobni faqat ADMIN o'zgartira yoki o'chira oladi");
+    }
+  }
+
+  /**
+   * Would control of this account (its password or email) give the actor access
+   * they do not have now: another store, or a permission granted to the target
+   * that the actor lacks?
+   */
+  private async hasWiderAccess(userId: number, currentUser: AuthUser): Promise<boolean> {
+    const storeId = currentUser.storeId ?? -1;
+    // `user_stores` is under RLS: other stores are visible only with the explicit
+    // bypass. Only a yes/no answer about this one user leaves the query.
+    const attachedElsewhere = await runWithTenantContext({ storeId: null, bypass: true }, () =>
+      this.userStores.existsBy({ user_id: userId, store_id: Not(storeId) }),
+    );
+    if (attachedElsewhere) return true;
+
+    const grants = await this.userPermissions.findBy({ user_id: userId, store_id: storeId, granted: true });
+    const own = new Set(currentUser.permissions ?? []);
+    return grants.some((grant) => !own.has(grant.permission_code));
   }
 
   async create(dto: CreateUserDto, currentUser: AuthUser): Promise<User> {
@@ -126,7 +153,7 @@ export class UsersService {
   async update(id: number, dto: UpdateUserDto, currentUser: AuthUser): Promise<User> {
     await this.assertBelongsToStore(id, currentUser.storeId);
     const user = await this.findOne(id, currentUser);
-    this.assertMayManage(user, currentUser);
+    await this.assertMayManage(user, currentUser);
     if (dto.role !== undefined && dto.role !== user.role) {
       if (currentUser.role !== UserRole.ADMIN && id === currentUser.id) {
         throw new ForbiddenException("O'z rolingizni o'zgartira olmaysiz");
@@ -153,7 +180,7 @@ export class UsersService {
       throw new BadRequestException("O'z hisobingizni o'chira olmaysiz");
     }
     const user = await this.findOne(id, currentUser);
-    this.assertMayManage(user, currentUser);
+    await this.assertMayManage(user, currentUser);
 
     const hasOrders = await this.orders.existsBy({ user_id: id });
     if (hasOrders) {

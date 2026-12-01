@@ -161,6 +161,8 @@ kiradi. Cheklovlar:
   faqat ADMIN/MENEJER yakunlaydi/yopadi.
 - `users.manage` berilgan, lekin ADMIN bo'lmagan xodim faqat omborchi va sotuvchi
   hisoblarini yaratadi, o'zgartiradi va o'chiradi; o'z rolini o'zgartira olmaydi.
+  Boshqa do'konga ham biriktirilgan yoki unda yo'q ruxsat berilgan hamkasbni
+  o'zgartira ham, o'chira ham olmaydi.
 - Kontaktni ko'ra olmaydigan rol mijozni faqat ism bo'yicha qidiradi.
 - Narx, mijoz kontakti va moliyaviy ko'rsatkichlarni niqoblash rolga bog'liq.
 

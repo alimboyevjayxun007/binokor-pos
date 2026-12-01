@@ -10,7 +10,7 @@ import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   CashShift, Category, Customer, FiscalReceipt, Order, OrderItem, Payment, Product, Stock, StockMovement,
-  Unit, User, UserPermission, UserRole, Warehouse,
+  Store, Unit, User, UserPermission, UserRole, Warehouse,
 } from '../src/database/entities/index.js';
 import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
 import { createTestApp } from './helpers/app.js';
@@ -22,6 +22,7 @@ import {
   addStock, createCategory, createCustomer, createOrder, createProduct, createUnit, createWarehouse,
   resolveMainStoreId,
 } from './helpers/fixtures.js';
+import { createStore } from './fixtures/two-store.fixture.js';
 
 const SUFFIX = `prmhole-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -322,6 +323,44 @@ describe('PRM — limits that survive a permission grant (e2e)', () => {
       await as(actor).delete(`/users/${staffId}`).expect(200);
       // The ADMIN account is untouched: its token still works.
       await as(sessions[UserRole.ADMIN]).get('/users').expect(200);
+    });
+
+    it('cannot take over a colleague who reaches another store or holds more permissions', async () => {
+      const actor = sessions[UserRole.SOTUVCHI];
+      const roaming = await createRoleSession(app, dataSource, UserRole.SOTUVCHI, `${SUFFIX}-roaming`);
+      const trusted = await createRoleSession(app, dataSource, UserRole.SOTUVCHI, `${SUFFIX}-trusted`);
+      extraUserIds.push(roaming.id, trusted.id);
+      const otherStoreId = await createStore(dataSource, `PRM ikkinchi do'kon ${SUFFIX}`);
+      const passwordHash = async (id: number): Promise<string> =>
+        (await dataSource.getRepository(User).findOneOrFail({
+          where: { id }, select: { id: true, password_hash: true },
+        })).password_hash;
+      try {
+        await as(superadmin).post(`/superadmin/users/${roaming.id}/stores`, { store_id: otherStoreId }).expect(201);
+        await patchOverride(trusted.id, 'audit_logs.read', true).expect(200);
+        await grant(actor, 'users.manage');
+
+        for (const target of [roaming, trusted]) {
+          const before = await passwordHash(target.id);
+          await as(actor).patch(`/users/${target.id}`, { password: 'Egallash123!' }).expect(403);
+          await as(actor).patch(`/users/${target.id}`, { is_active: false }).expect(403);
+          await as(actor).delete(`/users/${target.id}`).expect(403);
+          expect(await passwordHash(target.id)).toBe(before);
+        }
+
+        // Without the extra grant the colleague is ordinary staff again.
+        await as(superadmin)
+          .delete(`/superadmin/users/${trusted.id}/permissions/audit_logs.read?store_id=${mainStoreId}`)
+          .expect(200);
+        await as(actor).patch(`/users/${trusted.id}`, { full_name: 'Oddiy xodim' }).expect(200);
+        await as(sessions[UserRole.ADMIN]).patch(`/users/${roaming.id}`, { full_name: "Ikki do'konli" }).expect(200);
+      } finally {
+        await as(superadmin).delete(`/superadmin/users/${roaming.id}/stores/${otherStoreId}`);
+        await runWithTenantContext({ storeId: null, bypass: true }, async () => {
+          await dataSource.query('DELETE FROM audit_logs WHERE store_id = $1', [otherStoreId]);
+          await dataSource.getRepository(Store).delete(otherStoreId);
+        });
+      }
     });
   });
 });

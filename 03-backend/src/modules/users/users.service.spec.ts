@@ -5,17 +5,27 @@
  */
 import { ForbiddenException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
-import type { Repository } from 'typeorm';
+import { FindOperator, type Repository } from 'typeorm';
 import {
-  Order, Payment, StockMovement, User, UserRole, UserStore,
+  Order, Payment, StockMovement, User, UserPermission, UserRole, UserStore,
 } from '../../database/entities/index.js';
+import { getTenantContext, type TenantContext } from '../../common/tenancy/tenant-context.js';
 import type { AuthUser } from '../../common/index.js';
 import { UsersService } from './users.service.js';
 
 const ACTOR_ID = 1;
 const TARGET_ID = 2;
 
-function makeService(targetRole: UserRole, targetId: number = TARGET_ID) {
+interface TargetFacts {
+  /** The target is also attached to another store. */
+  otherStore?: boolean;
+  /** Codes granted to the target in this store on top of the role. */
+  grants?: string[];
+}
+
+function makeService(targetRole: UserRole, targetId: number = TARGET_ID, facts: TargetFacts = {}) {
+  /** Tenant context of each "another store" lookup. */
+  const otherStoreLookups: (TenantContext | undefined)[] = [];
   const target = { id: targetId, email: 'target@binokor.uz', role: targetRole, full_name: 'Target' } as User;
   const save = vi.fn(async (data: Partial<User>) => ({ id: targetId, ...data }));
   const remove = vi.fn(async () => undefined);
@@ -29,10 +39,19 @@ function makeService(targetRole: UserRole, targetId: number = TARGET_ID) {
   } as unknown as Repository<User>;
   const noHistory = { existsBy: vi.fn(async () => false) };
   const userStores = {
-    existsBy: vi.fn(async () => true),
+    // A plain `store_id` asks "is the target in my store"; an operator asks about other stores.
+    existsBy: vi.fn(async ({ store_id }: { store_id: unknown }) => {
+      if (!(store_id instanceof FindOperator)) return true;
+      otherStoreLookups.push(getTenantContext());
+      return facts.otherStore ?? false;
+    }),
     create: vi.fn((data: Partial<UserStore>) => data),
     save: vi.fn(async (data: Partial<UserStore>) => data),
   } as unknown as Repository<UserStore>;
+
+  const userPermissions = {
+    findBy: vi.fn(async () => (facts.grants ?? []).map((permission_code) => ({ permission_code }))),
+  } as unknown as Repository<UserPermission>;
 
   const service = new UsersService(
     users,
@@ -40,8 +59,9 @@ function makeService(targetRole: UserRole, targetId: number = TARGET_ID) {
     noHistory as unknown as Repository<StockMovement>,
     noHistory as unknown as Repository<Payment>,
     userStores,
+    userPermissions,
   );
-  return { service, save, remove };
+  return { service, save, remove, otherStoreLookups };
 }
 
 function actor(role: UserRole): AuthUser {
@@ -118,6 +138,30 @@ describe('UsersService — non-ADMIN holder of users.manage', () => {
       expect(remove).not.toHaveBeenCalled();
     });
 
+    it('cannot update or delete an account that is also attached to another store', async () => {
+      const { service, save, remove, otherStoreLookups } = makeService(UserRole.SOTUVCHI, TARGET_ID, { otherStore: true });
+      await expect(service.update(TARGET_ID, { password: 'Yangi123!' }, actor(role))).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(service.remove(TARGET_ID, actor(role))).rejects.toBeInstanceOf(ForbiddenException);
+      expect(save).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
+      // `user_stores` is under RLS: without the bypass the other store is invisible.
+      expect(otherStoreLookups).toEqual([{ storeId: null, bypass: true }, { storeId: null, bypass: true }]);
+    });
+
+    it('cannot update or delete an account holding a grant the actor lacks', async () => {
+      const { service, save, remove } = makeService(UserRole.SOTUVCHI, TARGET_ID, { grants: ['audit_logs.read'] });
+      await expect(service.update(TARGET_ID, { password: 'Yangi123!' }, actor(role))).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(service.remove(TARGET_ID, actor(role))).rejects.toBeInstanceOf(ForbiddenException);
+      expect(save).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
+    });
+
+    it('may manage an account whose grants the actor also holds', async () => {
+      const { service, save } = makeService(UserRole.SOTUVCHI, TARGET_ID, { grants: ['users.manage'] });
+      await service.update(TARGET_ID, { password: 'Yangi123!' }, actor(role));
+      expect(save).toHaveBeenCalledOnce();
+    });
+
     it('may create, update and delete warehouse and sales accounts', async () => {
       const { service, save, remove } = makeService(UserRole.SOTUVCHI);
       await service.create(createDto(UserRole.OMBORCHI), actor(role));
@@ -130,7 +174,7 @@ describe('UsersService — non-ADMIN holder of users.manage', () => {
 
   describe.each(STAFF)('own account of a %s holder', (role) => {
     it('may be edited when the role stays the same', async () => {
-      const { service, save } = makeService(role, ACTOR_ID);
+      const { service, save } = makeService(role, ACTOR_ID, { otherStore: true, grants: ['audit_logs.read'] });
       await service.update(ACTOR_ID, { full_name: 'Yangi ism', role }, actor(role));
       expect(save).toHaveBeenCalledOnce();
     });
@@ -149,6 +193,16 @@ describe('UsersService — non-ADMIN holder of users.manage', () => {
     it('may update and delete another ADMIN account', async () => {
       const { service, save, remove } = makeService(UserRole.ADMIN);
       await service.update(TARGET_ID, { password: 'Yangi123!', is_active: false }, admin);
+      await service.remove(TARGET_ID, admin);
+      expect(save).toHaveBeenCalledOnce();
+      expect(remove).toHaveBeenCalledOnce();
+    });
+
+    it('may manage a multi-store account with extra grants', async () => {
+      const { service, save, remove } = makeService(UserRole.SOTUVCHI, TARGET_ID, {
+        otherStore: true, grants: ['audit_logs.read'],
+      });
+      await service.update(TARGET_ID, { password: 'Yangi123!' }, admin);
       await service.remove(TARGET_ID, admin);
       expect(save).toHaveBeenCalledOnce();
       expect(remove).toHaveBeenCalledOnce();
