@@ -4,17 +4,20 @@ BINOKOR — 4-bosqich integratsiya testi.
 Frontend -> REST API -> PostgreSQL zanjirini uchidan-uchiga tekshiradi.
 Har bir tekshiruv natijasi hisobot uchun yoziladi.
 """
-import json, os, subprocess, sys, time, urllib.request, urllib.error
+import json, os, re, subprocess, sys, time, urllib.request, urllib.error
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 API = "http://localhost:3000/api/v1"
-# Tester (2026-11-13): baza nomi `PG_DB` muhit o'zgaruvchisi orqali
-# almashtiriladi — jonli sinovlar HAR DOIM `binokor_test`da o'tkaziladi
-# (`binokor_db`ga tegilmaydi, BRIEF.md 5-band). Standart hamon `binokor_db`
-# — bu skript kelajakda to'g'ridan-to'g'ri qabul (acceptance) tekshiruvi
-# sifatida ishlatilishi mumkin, shu holatda xulq-atvor o'zgarmaydi.
-DB_NAME = os.environ.get("PG_DB", "binokor_db")
+# The script writes data, so it accepts only a test database. A plain name is
+# required because `psql -d` also takes connection strings, which could contain
+# "test" and still point at another database.
+# This covers the queries below only: the writes go through the API into
+# whatever database the server on port 3000 uses, which is not verified here.
+DB_NAME = os.environ.get("PG_DB", "binokor_test")
+if not re.fullmatch(r"[A-Za-z0-9_-]+", DB_NAME) or "test" not in DB_NAME.lower():
+    sys.exit(f"Refusing to run: PG_DB='{DB_NAME}' is not a test database name. "
+             "It must be a plain name containing 'test' (default: binokor_test).")
 PG = ["psql", "-h", "127.0.0.1", "-U", "postgres", "-d", DB_NAME, "-tAc"]
 TOKEN = None
 results = []
