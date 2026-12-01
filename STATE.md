@@ -1,6 +1,6 @@
 ## Joriy holat
-- Branch zanjiri: chore/claude-rules -> fix/test-db-reset -> fix/seed-guard-secrets -> fix/tenant-context-pool -> fix/pagination-stability -> chore/lint-warnings -> docs/architecture | main: b5af70d (push qilingan, KRITIK nuqson hali unda)
-- Faol vazifa: tasdiqlangan A→E tuzatish rejasi (A–E tugadi, reviewer: merge qilsa bo'ladi; merge/push uchun tasdiq kutilmoqda)
+- Branch: main | Oxirgi to'liq yashil kod commit: e751e2c (undan keyin faqat hujjatlar)
+- Faol vazifa: yo'q. A–E rejasi va kritik RLS tuzatishi main ga qo'shildi (2026-12-01, foydalanuvchi tasdig'i bilan)
 
 ## Oxirgi o'zgarishlar
 - 2026-12-01 | arxitektor | E: docs/ARCHITECTURE.md, docs/DECISIONS.md, skills/, .claude/agents/; loyiha CLAUDE.md to'g'rilandi | testlar: kod o'zgarmadi
@@ -12,9 +12,12 @@
 - 2026-11-30 | arxitektor | global CLAUDE.md, .claude/settings.json, loyiha CLAUDE.md, STATE.md qo'shildi; audit o'tkazildi (kod o'zgarmadi) | testlar: tsc ✅, lint ⚠️ (backend 24, frontend 3 ogohlantirish)
 - 2026-11-27 | arxitektor | 2-bosqich 33/33 yopildi (b5af70d) | testlar: ✅ unit 258, e2e 453, frontend 253
 
-## Keyingi qadamlar (tasdiq kutilmoqda)
+## Keyingi qadamlar
+- [ ] Uchta o'rta topilma (pastda), alohida fix/ branchda, avval reja va tasdiq
+- [ ] Foydalanuvchi: `binokor_app` parolini almashtirish
+- [ ] `.claude/worktrees/` dagi ikki eski worktree'ni o'chirish (ixtiyoriy)
 - [x] A: test bazasi va timeout yamog'i
-- [x] KRITIK: RLS tenant konteksti (fix/tenant-context-pool) — [ ] main ga qo'shish va push (tasdiq kerak)
+- [x] KRITIK: RLS tenant konteksti — main da
 - [x] B: seed himoyasi va parollar (foydalanuvchi `binokor_app` parolini almashtirishi kerak — git tarixida qolgan)
 - [x] D: lint toza
 - [x] C: worktree'lardagi ikki tuzatish ko'chirildi (worktree'larni o'chirish foydalanuvchi ixtiyorida)
