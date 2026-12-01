@@ -1,6 +1,6 @@
 ## Joriy holat
-- Branch: claude | Oxirgi to'liq yashil kod commit: 1260d24 (undan keyin faqat izoh va hujjat)
-- Faol vazifa: ichki README lar yangilandi — main ga merge va push tasdiq kutmoqda
+- Branch: main | Oxirgi to'liq yashil kod commit: 1260d24 (undan keyin faqat izoh va hujjat)
+- Faol vazifa: integratsiya skripti haqiqiy bazaga tegmasligi uchun himoya (claude branchida)
 
 ## Oxirgi o'zgarishlar
 - 2026-12-01 | arxitektor | 02, 03, 04 README lari kod bilan moslandi | fayllar: */README.md | testlar: kod o'zgarmadi
