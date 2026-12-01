@@ -22,11 +22,16 @@
 
 ## Ishga tushirish
 
+Avval baza yaratiladi (repo ildizidagi `README.md`, "Noldan o'rnatish"). So'ng:
+
 ```bash
 cd 03-backend && npm install && cp .env.example .env
 ```
 
-`.env` dagi `DB_PASSWORD` va `JWT_SECRET` qiymatlarini to'ldiring, so'ng:
+`.env` da kamida `DB_USER`, `DB_PASSWORD`, `DB_APP_USER=binokor_app`, `DB_APP_PASSWORD`,
+`JWT_SECRET` va `JWT_REFRESH_SECRET` ni to'ldiring.
+
+> ⚠️ `DB_APP_USER` bo'sh qolsa ilova baza egasi bilan ulanadi va RLS jimgina chetlab o'tiladi.
 
 ```bash
 npm run start:dev
@@ -35,15 +40,19 @@ npm run start:dev
 | Manzil | Tavsif |
 |---|---|
 | <http://localhost:3000/api/v1> | REST API |
-| <http://localhost:3000/api/docs> | Swagger hujjatlari |
+| <http://localhost:3000/api/docs> | Swagger hujjatlari (production'da standart o'chiq) |
 
 | Buyruq | Vazifa |
 |---|---|
 | `npm run start:dev` | Ishlab chiqish serveri (kuzatuv rejimida) |
 | `npm run build` | TypeScript tekshiruvi + yig'ish |
-| `npm test` | Unit testlar |
-| `npm run test:e2e` | Uchidan-uchiga testlar |
+| `npm test` | Unit testlar (`binokor_test` kerak bo'ladi) |
+| `npm run test:e2e` | Uchidan-uchiga testlar (faqat nomida `test` bo'lgan bazada) |
 | `npm run lint` | Kod tekshiruvi |
+| `npm run seed -- --force` | Demo ma'lumotlar (`build` dan keyin) |
+| `npm run prod:check` | Production sozlamalarini tekshirish |
+| `npm run audit:prune` | Eskirgan audit yozuvlarini tozalash |
+| `npm run fiscal:retry` | Yuborilmagan fiskal cheklarni qayta yuborish |
 
 ---
 
@@ -51,24 +60,33 @@ npm run start:dev
 
 ```
 src/
-├── config/                  Muhit o'zgaruvchilari + Joi validatsiyasi
-├── database/entities/       12 ta TypeORM entity + ENUM tiplari
+├── config/                  Muhit o'zgaruvchilari, Joi validatsiyasi, prod:check
+├── database/                entity'lar, seed va fon skriptlari
 ├── common/                  Butun ilova bo'ylab umumiy qatlam
 │   ├── dto/                    PaginationDto, paginated()
-│   ├── interceptors/           javobni {data, meta} ga o'rash
+│   ├── interceptors/           tenant konteksti, javobni {data, meta} ga o'rash
 │   ├── filters/                xatolarni yagona shaklga keltirish
 │   ├── guards/                 ruxsat (permission) va rol tekshiruvi
 │   ├── permissions/            marshrut -> ruxsat kodi xaritasi, standart matritsa
+│   ├── tenancy/                RLS konteksti
 │   └── decorators/             @RequirePermission, @Roles, @Public, @CurrentUser
-└── modules/
-    ├── auth/                autentifikatsiya (JWT + bcrypt)
-    ├── users/               foydalanuvchilar (ADMIN)
-    ├── categories/  units/  suppliers/        ma'lumotnomalar
-    ├── products/            mahsulotlar
-    ├── warehouses/  stock/  omborlar, qoldiqlar, harakatlar
-    ├── customers/  orders/  mijozlar, sotuvlar, to'lovlar
-    └── reports/             hisobotlar
+└── modules/                 18 modul
+    ├── auth/  users/  superadmin/               kirish, xodimlar, platforma boshqaruvi
+    ├── categories/  units/  products/           ma'lumotnoma va mahsulotlar
+    ├── suppliers/  supplies/                    ta'minotchilar, fakturalar
+    ├── warehouses/  stock/  warehouse-transfers/   ombor
+    ├── customers/  orders/  cash-shifts/        savdo va kassa
+    ├── fiscal/  shop-config/                    fiskal chek, do'kon rekvizitlari
+    └── reports/  audit-logs/                    hisobot va audit
 ```
+
+---
+
+## Ko'p do'konlilik
+
+Ikki qatlam: servisdagi `store_id` filtri va PostgreSQL Row-Level Security. `storeId` faqat
+tokendagi foydalanuvchidan aniqlanadi, so'rov tanasidan olinmaydi. HTTP'siz kod (skript,
+test) kontekstni aniq berishi shart. Batafsil: `docs/ARCHITECTURE.md`.
 
 ---
 
@@ -147,8 +165,9 @@ curl -s http://localhost:3000/api/v1/products \
 |---|---|
 | `ADMIN` | Hamma narsa + foydalanuvchilar va omborlarni boshqarish |
 | `MENEJER` | Mahsulot, kategoriya, mijoz, yetkazib beruvchi, hisobotlar |
-| `OMBORCHI` | Ombor kirim/chiqim, qoldiqlar |
-| `SOTUVCHI` | Sotuv yaratish, mijozlarni ko'rish |
+| `OMBORCHI` | Ombor kirim/chiqim, qoldiqlar, filiallararo ko'chirish, yetkazib berish |
+| `SOTUVCHI` | Sotuv, to'lov, kassa smenasi, mijoz qo'shish va tahrirlash |
+| `SUPERADMIN` | Do'konlardan tashqarida: do'kon, xodim, ruxsat, audit |
 
 Jadval — rollarning **standart** ruxsatlari (`role_permissions`). Do'kon
 endpointlari `@RequirePermission('<kod>')` bilan himoyalangan; SUPERADMIN bitta
@@ -170,6 +189,5 @@ kiradi. Cheklovlar:
 
 ## Frontend bilan bog'lanish
 
-API shartnomasi (`docs/LOYIHA-BRIEF.md`, 6-bo'lim) 2-bosqichdagi mock API bilan
-**aynan bir xil**. Shu sababli 4-bosqichda frontendda `VITE_USE_MOCK=false`
-qilish kifoya — React kodiga bitta qator ham o'zgarish kiritilmaydi.
+Javob shakli (`docs/LOYIHA-BRIEF.md`, 6-bo'lim) frontend va mock API bilan bir xil.
+Frontend ishlab chiqish rejimida so'rovlarni Vite proxy orqali shu serverga yuboradi.

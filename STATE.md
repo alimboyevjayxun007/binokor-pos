@@ -1,8 +1,9 @@
 ## Joriy holat
-- Branch: main | Oxirgi to'liq yashil kod commit: 1260d24 (undan keyin faqat izoh va hujjat)
-- Faol vazifa: ichki README larni (02, 03, 04) kod bilan solishtirish. README va evolyutsiya hisoboti main da
+- Branch: claude | Oxirgi to'liq yashil kod commit: 1260d24 (undan keyin faqat izoh va hujjat)
+- Faol vazifa: ichki README lar yangilandi — main ga merge va push tasdiq kutmoqda
 
 ## Oxirgi o'zgarishlar
+- 2026-12-01 | arxitektor | 02, 03, 04 README lari kod bilan moslandi | fayllar: */README.md | testlar: kod o'zgarmadi
 - 2026-12-01 | arxitektor | ildiz README qayta yozildi, evolyutsiya hisobotiga 6–8-bosqichlar qo'shildi; birinchi superadmin qadamlari vaqtinchalik e2e bilan test bazasida sinaldi | fayllar: README.md, docs/EVOLYUTSIYA-HISOBOTI.md | testlar: kod o'zgarmadi
 - 2026-12-01 | arxitektor | ADR-9, ADR-10 (qabul qilingan xavf), ADR-3 bekor; ARCHITECTURE, skills, ACCEPTANCE-2, PRM-RUXSATLAR moslandi | testlar: kod mantig'i o'zgarmadi
 - 2026-12-01 | arxitektor | KRITIK: users.manage egasi boshqa do'konga biriktirilgan yoki qo'shimcha ruxsatli hamkasbni egallay olmaydi (`1260d24`) | testlar: ✅ unit 363, e2e 520, frontend 527, integratsiya 174/174
@@ -21,6 +22,7 @@
 - [ ] `.claude/worktrees/` dagi ikki eski worktree (ixtiyoriy)
 
 ## Ma'lum muammolar / bloklar
+- XAVF: `integratsiya-test.py` ning standart `PG_DB` qiymati `binokor_db`; to'g'ridan-to'g'ri yuritilsa 3000-portdagi server bazasiga yozadi. README da ogohlantirildi, kod tuzatilmagan.
 - Qabul qilingan xavf: `users.manage` rollar orasidagi chegarani kafolatlamaydi (ADR-10).
 - Ruxsatlar, qaror kerak:
   - o'rta: ruxsati olib qo'yilgan ADMIN yangi ADMIN yaratib cheklovni aylanib o'tadi
@@ -35,7 +37,7 @@
   - Foydalanuvchilar sahifasida himoyalangan STAFF qatorida tugma ko'rinadi, 403 qaytadi
 - Reviewer (oldingi), past: port tekshiruvi faqat 127.0.0.1; seed himoyasi faqat users/products/orders ni sanaydi va chaqiruvi testsiz; `04-database/README.md` `--wipe` ni aytmaydi; seed yiqilsa integratsiya davom etadi; kontekst o'rnatilayotganda `error` listener yo'q; `prod:check` `DB_APP_USER` ni tekshirmaydi; `--integratsiya` `--bazani-saqla` bilan ham bazani tozalaydi
 - E2E specs o'zidan keyin to'liq tozalamaydi; darvoza bazani qayta yaratadi.
-- Eskirgan hujjatlar: `ACCEPTANCE-2.md` holat belgilari (PRM-08 dan tashqari), `PROBLEM_FIX_27_10_2026.md` dagi NestJS 11; ichki README lar (02, 03, 04) to'liq ko'rib chiqilmagan.
+- Eskirgan hujjatlar: `ACCEPTANCE-2.md` holat belgilari (PRM-08 dan tashqari), `PROBLEM_FIX_27_10_2026.md` dagi NestJS 11; `04-database/erd/` faqat dastlabki 12 jadval; `04-database/hisobotlar/` 4-bosqich natijasi.
 - Birinchi superadmin uchun skript yo'q, faqat qo'lda SQL (README, 4-qadam).
 - Darvozaning `binokor_db` qator soni muallif bazasiga mos; boshqa o'rnatishda `--db-kutilgan` kerak.
 - Bir marta kuzatilgan 12 talik e2e yiqilishi — sababi noma'lum.

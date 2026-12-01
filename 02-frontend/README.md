@@ -18,7 +18,7 @@
 | Formalar | **React Hook Form** + **Zod** | Validatsiya sxemasi va TS tiplari bitta manbadan |
 | Grafiklar | **Recharts** | Dashboard va hisobotlar uchun |
 | Uslub | **1-bosqichdagi CSS** + **TailwindCSS 4** | Quyida tushuntirilgan |
-| Mock API | **MSW 2** | Backend 3-bosqichda yoziladi |
+| Mock API | **MSW 2** | Backendsiz ishlash uchun (faqat dev rejimida) |
 
 ---
 
@@ -32,7 +32,8 @@ Brauzerda: <http://localhost:5173> · Demo hisob: `admin@binokor.uz` / `Parol123
 
 | Buyruq | Vazifa |
 |---|---|
-| `npm run dev` | Ishlab chiqish serveri (mock API bilan) |
+| `npm run dev` | Ishlab chiqish serveri (standart: real backend, Vite proxy orqali) |
+| `VITE_USE_MOCK=true npm run dev` | Mock API bilan, backendsiz |
 | `npm run build` | TypeScript tekshiruvi + ishlab chiqarish uchun yig'ish |
 | `npm run preview` | Yig'ilgan versiyani ko'rish |
 | `npm run lint` | Kod tekshiruvi (oxlint) |
@@ -78,49 +79,56 @@ o'lchamda edi; ishlaydigan ilovada esa:
 ```
 src/
 ├── app/                  Ilova karkasi
-│   ├── router.tsx           17 marshrut, lazy yuklash
-│   ├── guards.tsx           RequireAuth / RequireGuest / RequireRole
+│   ├── router.tsx           marshrutlar, lazy yuklash
+│   ├── guards.tsx           RequireAuth / RequireGuest / RequirePermission / RequireRole / HomeRoute
 │   ├── providers.tsx        QueryClient + sessiyani tiklash
-│   └── layouts/             AppLayout (sidebar+topbar), AuthLayout (split-screen)
+│   └── layouts/             AppLayout, AuthLayout, SuperadminLayout
 ├── shared/               Butun ilova bo'ylab ishlatiladigan qism
-│   ├── types/domain.ts      12 jadval tiplari + o'zbekcha yorliqlar va badge xaritasi
-│   ├── lib/                 api · format · queryKeys · cn
-│   └── ui/                  30+ komponent (Button, Form, Table, Modal, KpiCard...)
+│   ├── types/               domen tiplari, ruxsat kodlari
+│   ├── hooks/               useDebouncedValue, useNow, usePageClamp
+│   ├── lib/                 api, format, csv, queryKeys
+│   └── ui/                  umumiy komponentlar (Button, Form, Table, Modal ...)
 ├── features/             Har bir bo'lim o'z papkasida
-│   ├── auth/  dashboard/  products/  warehouse/
-│   ├── orders/  customers/  suppliers/  categories/
-│   └── users/  reports/  profile/
-├── mocks/                MSW mock API (2-bosqich uchun)
-│   ├── db.ts                seed ma'lumotlar
-│   ├── handlers.ts          brief 6-bo'limidagi API shartnomasi
-│   └── browser.ts
+│   ├── auth/  dashboard/  products/  warehouse/  orders/  cash-shifts/  fiscal/
+│   ├── customers/  suppliers/  categories/  users/  reports/  audit-logs/
+│   └── profile/  legal/  superadmin/
+├── mocks/                MSW mock API
 └── styles/               tokens.css · shell.css · auth.css
 ```
 
 ---
 
-## Marshrutlar (17 ta)
+## Marshrutlar (26 sahifa)
 
-| Marshrut | Sahifa | Ruxsat |
+Sahifa va menyu foydalanuvchining **effektiv ruxsatlariga** qarab ochiladi
+(`GET /auth/me`, qoidalar: `src/features/auth/access.ts`).
+
+| Marshrut | Sahifa | Kerakli ruxsat |
 |---|---|---|
 | `/login` · `/register` | Kirish · Ro'yxatdan o'tish | faqat mehmon |
-| `/` | Boshqaruv paneli | hamma |
-| `/products` · `/products/:id` | Mahsulotlar · Tafsilot | hamma |
-| `/warehouse` · `/warehouse/movements` | Qoldiqlar · Kirim/Chiqim | hamma |
-| `/orders` · `/orders/new` · `/orders/:id` | Sotuvlar · Yangi sotuv · Tafsilot | hamma |
-| `/customers` | Mijozlar | hamma |
-| `/categories` · `/suppliers` · `/reports` | Kategoriyalar · Yetkazib beruvchilar · Hisobotlar | ADMIN, MENEJER |
-| `/users` | Foydalanuvchilar | ADMIN |
+| `/privacy` | Maxfiylik siyosati | hamma |
+| `/` | Boshqaruv paneli | `reports.dashboard` (bo'lmasa birinchi ochiq bo'limga o'tadi) |
+| `/products` · `/products/:id` | Mahsulotlar · Tafsilot | `products.read` |
+| `/warehouse` · `/warehouse/movements` | Qoldiqlar · Kirim/Chiqim | `stock.read` · `stock_movements.read` |
+| `/warehouse/transfers` | Filiallararo ko'chirish | `warehouse_transfers.manage` |
+| `/orders` · `/orders/:id` · `/orders/new` | Sotuvlar · Tafsilot · Yangi sotuv | `orders.read` · `orders.create` |
+| `/cash-shifts` | Kassa smenasi | `cash_shifts.current.read` yoki `cash_shifts.read` |
+| `/customers` | Mijozlar | `customers.read` |
+| `/categories` | Kategoriyalar | `categories.read` + `categories.manage` |
+| `/suppliers` · `/suppliers/:id` | Yetkazib beruvchilar · Tafsilot | `suppliers.read` |
+| `/reports` | Hisobotlar | `reports.sales` |
+| `/users` · `/audit-logs` | Foydalanuvchilar · Audit | `users.manage` · `audit_logs.read` |
 | `/profile` | Profil va sozlamalar | hamma |
-| `/404` | Topilmadi | hamma |
+| `/superadmin/...` (5 sahifa) | Do'konlar, xodimlar, ruxsatlar, audit | faqat `SUPERADMIN` roli |
 
-Minimal talab 5 ta ishlaydigan sahifa edi — **17 ta marshrut** tayyorlandi.
+Tugmalar ham shu ruxsatlarga ergashadi (`can(user, 'kod')`). Narx, mijoz kontakti va
+moliyaviy ko'rsatkichlarni yashirish rolga bog'liq.
 
 ---
 
 ## Mock API — nega va qanday
 
-Backend 3-bosqichda yoziladi, lekin frontend hozir ishlashi kerak. Shuning uchun
+2-bosqichda backend hali yo'q edi, frontend esa ishlashi kerak edi. Shuning uchun
 **MSW (Mock Service Worker)** ishlatildi: u brauzerda Service Worker sifatida
 ishlab, `fetch`/`axios` so'rovlarini **tarmoq darajasida** ushlaydi.
 
@@ -137,15 +145,16 @@ Mock API biznes-qoidalarni ham bajaradi (brief 5-bo'lim):
 - to'lov qo'shilganda `payment_status` avtomatik hisoblanadi
 - mijoz qarzi sotuvlardan qayta hisoblanadi
 
-**4-bosqichda** mockni o'chirish uchun bitta o'zgaruvchi yetarli:
+Mock faqat dev rejimida va `VITE_USE_MOCK=true` bo'lganda yoqiladi; production buildga
+tushmaydi:
 
 ```bash
-VITE_USE_MOCK=false npm run dev
+VITE_USE_MOCK=true npm run dev
 ```
 
-Shunda o'sha so'rovlar Vite proxy orqali `http://127.0.0.1:3000` dagi NestJS serveriga
-ketadi. Frontend kodiga **bitta qator ham o'zgarish kiritilmaydi** — API shartnomasi
-ikkala tomonda bir xil bo'lgani uchun.
+Boshqa holatda so'rovlar Vite proxy orqali `http://127.0.0.1:3000` dagi NestJS serveriga
+ketadi. Mock **hamma imkoniyatni qamramaydi**: superadmin paneli faqat real backend bilan
+ishlaydi.
 
 ---
 

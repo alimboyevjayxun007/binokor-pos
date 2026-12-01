@@ -11,33 +11,54 @@
 
 | Ko'rsatkich | Qiymat |
 |---|---|
-| DBMS | PostgreSQL 18.6 |
-| Baza nomi | `binokor_db` |
-| Jadvallar | **12 ta** (minimal talab — 4 ta) |
-| Tashqi kalitlar | 17 ta |
+| DBMS | PostgreSQL 18 |
+| Baza nomi | `binokor_db` (testlar: `binokor_test`) |
+| Jadvallar | **28 ta** (minimal talab — 4 ta) |
+| Tashqi kalitlar | 62 ta, hammasi indekslangan |
 | ENUM tiplari | 7 ta |
-| Indekslar | 53 ta |
 | Ko'rinishlar (VIEW) | 7 ta |
+| RLS yoqilgan jadvallar | 15 ta |
 | Kodlash | UTF-8 |
 
 ### Jadvallar va ularning vazifasi
 
-| Jadval | Vazifasi | Asosiy bog'lanishlari |
+| Guruh | Jadval | Vazifasi |
 |---|---|---|
-| `users` | Tizim foydalanuvchilari va rollari | → orders, payments, stock_movements, warehouses |
-| `categories` | Mahsulot kategoriyalari (ierarxik) | → o'ziga (parent_id), products |
-| `units` | O'lchov birliklari | → products |
-| `suppliers` | Yetkazib beruvchilar | → products |
-| `warehouses` | Omborlar va filiallar | → stock, stock_movements, orders |
-| `products` | Qurilish materiallari | ← categories, units, suppliers |
-| `stock` | Ombor qoldiqlari | products ↔ warehouses ko'prigi |
-| `stock_movements` | Kirim/chiqim jurnali | ← products, warehouses, users |
-| `customers` | Mijozlar va ularning qarzi | → orders |
-| `orders` | Sotuvlar | ← customers, warehouses, users |
-| `order_items` | Sotuv tarkibi | ← orders, products |
-| `payments` | To'lovlar | ← orders, users |
+| Foydalanuvchi va do'kon | `users` | Foydalanuvchilar va rollari |
+| | `stores` | Do'konlar |
+| | `user_stores` | Xodimning do'konga biriktirilishi |
+| Ruxsatlar | `permissions` | Ruxsat kodlari katalogi |
+| | `role_permissions` | Rolning standart ruxsatlari |
+| | `user_permissions` | Xodimga qo'shilgan yoki olib qo'yilgan ruxsat |
+| Ma'lumotnoma | `categories` | Kategoriyalar (ierarxik) |
+| | `units` | O'lchov birliklari |
+| | `unit_conversions` | Birliklar orasidagi koeffitsient |
+| | `products` | Qurilish materiallari |
+| | `product_prices` | Narx darajalari |
+| Ta'minot | `suppliers` | Yetkazib beruvchilar |
+| | `supplies` · `supply_items` | Kirim fakturalari va tarkibi |
+| | `supplier_payments` | Yetkazib beruvchiga to'lovlar |
+| Ombor | `warehouses` | Omborlar va filiallar |
+| | `stock` | Qoldiqlar |
+| | `stock_movements` | Kirim/chiqim jurnali |
+| | `warehouse_transfers` · `warehouse_transfer_items` | Filiallararo ko'chirish |
+| Savdo | `customers` | Mijozlar va qarzi |
+| | `orders` · `order_items` | Sotuvlar va tarkibi |
+| | `order_number_counters` | Sotuv raqami hisoblagichi |
+| | `payments` | To'lov va pul qaytarish |
+| | `cash_shifts` | Kassa smenalari |
+| | `fiscal_receipts` | Fiskal chek urinishlari |
+| Nazorat | `audit_logs` | Audit jurnali |
+
+### Do'konlarni ajratish (RLS)
+
+`store_isolation` siyosati faqat cheklangan `binokor_app` roli uchun ta'sir qiladi: baza
+egasi yoki superuser RLS ni chetlab o'tadi, shuning uchun ilova `DB_APP_USER=binokor_app`
+bilan ulanishi shart. `audit_logs` da `store_id` bor, lekin RLS ataylab yoqilmagan.
 
 ### ER diagramma
+
+> Diagramma 4-bosqichdagi **dastlabki 12 jadvalni** ko'rsatadi, keyin qo'shilganlar unda yo'q.
 
 ![ER diagramma](erd/erd.png)
 
@@ -52,11 +73,16 @@ Manba fayllar: [`erd/erd.mmd`](erd/erd.mmd) (Mermaid) · [`erd/erd.html`](erd/er
 | [`sql/01-schema.sql`](sql/01-schema.sql) | To'liq sxema: jadvallar, ENUM tiplari, cheklovlar, tashqi kalitlar |
 | [`sql/02-indexes.sql`](sql/02-indexes.sql) | Unumdorlik indekslari |
 | [`sql/03-views.sql`](sql/03-views.sql) | Hisobot va nazorat ko'rinishlari |
+| `sql/04-…` — `sql/29-…` | Eski o'rnatishni yangilash migratsiyalari (mazmuni `01–03` da ham bor) |
+| [`reset-test-db.sh`](reset-test-db.sh) | `binokor_test` ni o'chirib qayta yaratadi (nom qattiq yozilgan) |
+
+**Yangilash:** avval `pg_dump` bilan zaxira oling, so'ng faqat hali qo'llanmagan fayllarni
+raqam tartibida qo'llang. Toza bazaga `04–29` qo'llanmaydi.
 
 ### Nega alohida indeks fayli kerak bo'ldi
 
 PostgreSQL birlamchi kalit va `UNIQUE` cheklovlarni avtomatik indekslaydi, lekin
-**tashqi kalit ustunlarini indekslamaydi**. Loyihada **16 ta indekssiz tashqi
+**tashqi kalit ustunlarini indekslamaydi**. 4-bosqichda **16 ta indekssiz tashqi
 kalit** aniqlandi. Bu ikki muammoga olib keladi:
 
 1. **JOIN sekinlashadi** — masalan bitta mijozning sotuvlarini topish uchun butun
@@ -93,17 +119,20 @@ SELECT * FROM v_stock_consistency;   -- bo'sh bo'lishi kerak
 # 1. Bazani yaratish
 createdb -h 127.0.0.1 -U postgres binokor_db
 
-# 2. Sxema, indekslar va ko'rinishlar
-psql -h 127.0.0.1 -U postgres -d binokor_db -f 04-database/sql/01-schema.sql
+# 2. Sxema, indekslar va ko'rinishlar. APP_PASSWORD — `binokor_app` roli paroli
+psql -h 127.0.0.1 -U postgres -d binokor_db -v app_password="${APP_PASSWORD:?APP_PASSWORD ni o'rnating}" -f 04-database/sql/01-schema.sql
 psql -h 127.0.0.1 -U postgres -d binokor_db -f 04-database/sql/02-indexes.sql
 psql -h 127.0.0.1 -U postgres -d binokor_db -f 04-database/sql/03-views.sql
 
-# 3. Demo ma'lumotlar
-cd 03-backend && npm run seed -- --force
+# 3. Demo ma'lumotlar (avval 03-backend/.env to'ldiriladi)
+cd 03-backend && npm install && npm run build && npm run seed -- --force
 ```
 
-> Sxemani TypeORM ham avtomatik yarata oladi (`DB_SYNCHRONIZE=true`). SQL fayllar
-> hujjat sifatida va boshqa muhitda tiklash uchun saqlanadi.
+> Bazada ma'lumot bo'lsa `seed` rad etadi; ataylab o'chirib qayta yozish:
+> `--force --wipe=<baza nomi>`.
+>
+> `DB_SYNCHRONIZE=true` ni ishlatmang: TypeORM entity'da e'lon qilinmagan indekslarni
+> o'chirib yuboradi. Sxema faqat SQL fayllar bilan yaratiladi.
 
 ---
 
@@ -126,7 +155,7 @@ uchun bitta o'zgaruvchi yetarli:
 VITE_USE_MOCK=false
 ```
 
-Frontend kodiga **bitta qator ham o'zgarish kiritilmadi**.
+4-bosqichda bu o'tish frontend kodiga **bitta qator ham o'zgarishsiz** amalga oshdi.
 
 ### Ishga tushirish tartibi
 
@@ -157,4 +186,16 @@ cd 02-frontend && npm run dev
 
 ## Testlash
 
-Test natijalari: [`hisobotlar/`](hisobotlar/)
+Integratsiya skripti darvoza orqali yuritiladi, u `binokor_test` ni tayyorlaydi va serverni
+shu bazaga ulaydi (3000-port bo'sh bo'lishi kerak):
+
+```bash
+./tekshiruvlar.sh --integratsiya 1
+```
+
+> ⚠️ `testlar/integratsiya-test.py` ni **to'g'ridan-to'g'ri yuritmang**: `PG_DB` berilmasa u
+> haqiqiy `binokor_db` ni tekshiradi, ma'lumotni esa 3000-portdagi server qaysi bazaga
+> ulangan bo'lsa, o'shanga yozadi.
+
+[`hisobotlar/`](hisobotlar/) dagi fayllar 4-bosqich (2026-10-14, 37/37) natijasi. Hozir
+skriptda 174 ta tekshiruv bor.
