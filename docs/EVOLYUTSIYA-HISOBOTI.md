@@ -4,6 +4,9 @@
 > **Fan:** Dasturiy ta'minot qurilmasi va evolyutsiyasi
 > **Maqsad:** loyihaning dastlabki prototipdan yakuniy ishlaydigan versiyagacha bo'lgan yo'lini,
 > qabul qilingan qarorlarni va ular o'zgarishiga sabab bo'lgan omillarni qayd etish.
+>
+> **Qamrov:** 2026-10-09 → 2026-12-01, sakkiz bosqich. 1–5 bo'limlar o'z davri yakunidagi
+> holatni ko'rsatadi (raqamlar keyinroq o'sgan); hozirgi raqamlar «Umumiy xulosa»da.
 
 ---
 
@@ -448,19 +451,116 @@ kodni o'qish emas — bu nuqsonlarni ochgan asosiy omil bo'ldi.
 
 ---
 
+## 6-bosqich — Ko'p do'konlilik, ruxsatlar, superadmin va audit
+
+**Davr:** 2026-11-15 → 2026-11-27 · **Hujjat:** `docs/ishlar/ACCEPTANCE-2.md` (33 vazifa)
+
+### Talab va asosiy qaror
+
+Yangi talab: bir tizimda bir nechta do'kon, ularni boshqaradigan superadmin, xodimlarga
+alohida ruxsat va to'liq audit. Bu loyihadagi eng xavfli o'zgarish edi: bitta unutilgan
+filtr boshqa do'konning ma'lumotini jimgina oshkor qiladi. Shu sabab izolyatsiya qatlamli
+qilindi:
+
+- `storeId` faqat tokendan aniqlanadi, mijoz so'rovidan olinmaydi;
+- PostgreSQL **Row-Level Security** ikkinchi himoya chizig'i;
+- servis darajasidagi filtr saqlanadi;
+- ORM subscriber varianti rad etildi (`createQueryBuilder` so'rovlarini ko'rmaydi).
+
+### Jarayonda topilgan jiddiy muammolar
+
+| № | Muammo | Sabab | Yechim |
+|---|---|---|---|
+| 1 | RLS qoidalari yozilgan, lekin **hech qachon qo'llanmagan** (ishchi agent o'zi oshkor qildi) | Ilova `postgres` superuser bilan ulangan, u RLS ni chetlab o'tadi. Testlar faqat qoida borligini tekshirgan | Cheklangan `binokor_app` roli va **xatti-harakat** testlari: kontekstsiz 0 qator (11-24) |
+| 2 | **E2E testlar haqiqiy bazaga yozib yubordi** (11-23) | `DB_NAME` berilmasa `.env` dagi haqiqiy baza ishlatilgan; himoya faqat izohda yozilgan | Himoya test konfiguratsiyasining o'ziga qo'yildi. Zaxira olinib ~11 400 sinov qatori o'chirildi, bitta haqiqiy sotuv saqlab qolindi |
+| 3 | Toza o'rnatish yana buzildi | 3 yangi jadval `01-schema.sql` ga qo'shilmagan; darvoza faqat ogohlantirgan | Qo'shildi va bo'sh bazada sinaldi; tekshiruv FAIL darajasiga ko'tarildi |
+| 4 | Sahifalarda qator takrorlanishi yoki yo'qolishi | Unikal bo'lmagan `ORDER BY` | Barqaror ikkinchi kalit (`addStableOrder`) |
+| 5 | Modal oynada matn noto'g'ri maydonga yozilgan | Har renderda fokus birinchi maydonga qaytgan | Fokus effekti ajratildi |
+| 6 | «Beqaror» deb hisoblangan test | Taxmin (parallel jarayon) noto'g'ri chiqdi; sabab testdagi vaqt chegarasi | O'lchab topildi va tuzatildi |
+
+### Yakun (2026-11-27)
+
+33/33 vazifa yopildi deb qayd etildi: backend unit 258, e2e 453, frontend 253. Keyinroq
+ruxsatlar bo'limidagi bitta mezon amalda bajarilmagani aniqlandi (8-bosqich).
+
+---
+
+## 7-bosqich — Qoidalar bo'yicha qayta ko'rik
+
+**Davr:** 2026-11-30 → 2026-12-01 · **Hujjatlar:** `STATE.md`, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`
+
+Loyihaga yagona ish qoidalari kiritildi (alohida branch, kichik commitlar, review, tasdiqsiz
+push yo'q) va butun dastur shu qoidalar bo'yicha qayta ko'rildi.
+
+| Yo'nalish | Topilgan | Natija |
+|---|---|---|
+| Test bazasi | Qoldiqlardan shishgan baza; tezlik testi planner statistikasisiz sekinlashgan, ilgari timeout oshirib yashirilgan | Baza har yurishda qayta yaratiladi, timeout yamog'i olib tashlandi |
+| **Tenant konteksti (kritik)** | Ulanishlar navbatida so'rov **boshqa so'rovning do'kon kontekstini** olgan: 30 parallel sotuvdan faqat 11–19 tasi o'tgan | Kontekst ulanish so'ralgan paytda biriktiriladi; regress testlari |
+| Demo seed va parollar | RLS dan keyin `seed` ishlamay qolgan; parol repoda yozilgan | Himoya qo'shildi, parollar repodan olib tashlandi (git tarixida qolgani uchun almashtirilishi kerak) |
+| Sahifalash | Ro'yxat qisqarganda bo'sh sahifa | `usePageClamp` |
+| Sifat | Lint ogohlantirishlari | 0 |
+
+Yakun: unit 283, e2e 453, frontend 256, integratsiya 174/174.
+
+---
+
+## 8-bosqich — Foydalanuvchi ruxsatlarini majburlash
+
+**Davr:** 2026-12-01 · **Qarorlar:** ADR-9, ADR-10
+
+### Kamchilik qanday topildi
+
+Hujjatlardagi holatni kod bilan solishtirishda aniqlandi: superadmin xodimga ruxsat berishi
+yoki olib qo'yishi mumkin edi, lekin bu **do'kon amallariga ta'sir qilmasdi**. Ruxsat
+tekshiruvi faqat superadmin endpointlarida turgan. Testlar ruxsatlar ro'yxati o'zgarishini
+tekshirgan, endpoint ochilishi yoki yopilishini esa yo'q.
+
+### Yechim
+
+1. Avval kamchilikni ko'rsatadigan, yiqiladigan testlar yozildi.
+2. Almashtirishdan oldin ochilishi mumkin bo'lgan teshiklar yopildi: birovning yetkazmasi va
+   kassa smenasini yopish, `users.manage` orqali ADMIN ga yetish, platforma kodlarini berish,
+   superadminning do'kon kontekstiga kirishi.
+3. 68 endpoint rol tekshiruvidan ruxsat tekshiruviga o'tkazildi. Mavjud rol testlari
+   o'zgartirilmasdan o'tdi.
+4. Interfeys (menyu, sahifa, tugma) effektiv ruxsatga ergashadigan qilindi.
+
+### Ko'rik topgan narsalar
+
+Avtomatik code review 8 ta topilma berdi, hammasi tuzatildi. Mustaqil `reviewer` agenti esa
+yuqori darajali teshik topdi: `users.manage` olgan xodim ikkinchi do'konga ham biriktirilgan
+hamkasbining parolini almashtirib, o'sha do'konga kira olardi. Test buni tasdiqladi (403
+kutilganda 200 qaytdi), so'ng yopildi.
+
+**Qabul qilingan xavf (ADR-10):** `users.manage` olgan sotuvchi omborchi hisobini boshqarib,
+o'sha rol ruxsatlarini olishi mumkin. Qolgan ochiq bandlar `STATE.md` da.
+
+### Yakuniy o'lchov
+
+| Tekshiruv | Natija |
+|---|---|
+| Backend unit | 363 (ikki progon) |
+| Backend e2e | 520 (uch progon) |
+| Frontend | 527 (ikki progon) |
+| Integratsiya | 174/174 |
+| Lint va build | toza |
+
+---
+
 ## Umumiy xulosa
 
 ### Raqamlarda
 
-| Ko'rsatkich | 4-bosqich oxiri | Ikkinchi evolyutsiya davri oxiri |
-|---|---|---|
-| Figma freymlar | 14 ta (talab: 5) | o'zgarmadi |
-| Frontend marshrutlar | 17 ta (talab: 5) | o'zgarmadi (ichki tarkib kengaytirildi) |
-| Backend endpointlar | 49 ta | sezilarli ko'paydi (yangi modullar — `audit-logs`, `supplies`, `warehouse-transfers`, `cash-shifts`, `fiscal`, `shop-config`); aniq yangi son hujjatlashtirilmagan |
-| Ma'lumotlar bazasi jadvallari | 12 ta (talab: 4) | **23 ta** |
-| Avtomatik testlar (backend unit+e2e, frontend) | 86 ta | **639 ta** (175+278+186) |
-| Integratsiya testlari | 37 ta | kengaytirildi (14 → yakuniy son tester tomonidan alohida hujjatlashtiriladi) |
-| Git commitlar | 13 ta, 6 ta teg (`v0.1-figma` → `v1.2-tuzatish`) | 25-vazifa ishi hali commit qilinmagan (loyiha qoidasi — ishchi daraxtda qoladi) |
+| Ko'rsatkich | 4-bosqich oxiri | 5-bosqich oxiri | Hozir (8-bosqich) |
+|---|---|---|---|
+| Figma freymlar (talab: 5) | 14 | 14 | 14 |
+| Frontend (talab: 5 sahifa) | 17 marshrut | 17 marshrut | **26 sahifa** |
+| Backend modullar / endpointlar | 11 / 49 | aniq soni qayd etilmagan | **18 / 95** |
+| Jadvallar (talab: 4) | 12 | 23 | **28** (62 FK) |
+| SQL fayllar | 3 | 25 | **29** |
+| Avtomatik testlar | 86 | 639 | **1410** |
+| Integratsiya tekshiruvlari | 37 | 174 | 174 |
+| Git | 6 ta teg bosqichi | commit qilinmagan edi | `main` da 50 dan ortiq commit, GitHub ga yuborilgan |
 
 ### Nimani o'rgandim
 
@@ -500,3 +600,19 @@ hammasi faqat **parallel** (5-10 bir vaqtdagi) so'rov yuborilganda ochildi.
 Xulosa: moliyaviy yoki qoldiqni o'zgartiradigan har bir operatsiya uchun kamida
 bitta parallel-yuklama regress testi yozilishi shart — yagona-so'rov testi
 qulflash xatolarini tamoman ko'rmaydi.
+
+**7. Himoya yozilgani uning ishlayotganini bildirmaydi.** RLS qoidalari bor edi, strukturaviy
+testlar yashil edi, lekin ulanish roli ularni chetlab o'tardi. Xavfsizlik testi qoida
+borligini emas, **taqiqlangan so'rov haqiqatan rad etilishini** tekshirishi kerak.
+
+**8. Hujjatdagi ogohlantirish himoya emas.** «Testlar faqat test bazasida» degan izoh haqiqiy
+bazaga yozilishining oldini olmadi. Himoya buyruq yoki konfiguratsiyaning o'ziga qo'yilganda
+ishlaydi.
+
+**9. «Bajarildi» belgisi qabul mezoni bajarilganini kafolatlamaydi.** Ruxsatlar bo'limi yopilgan
+deb turgan holda asosiy talab ishlamagan, chunki test natijani emas, oraliq ro'yxatni
+tekshirgan. Test foydalanuvchi ko'radigan ta'sirni o'lchashi kerak.
+
+**10. Yangi imkoniyat eski taxminlarni buzadi.** «Bu endpointga faqat omborchi kiradi» degan
+taxminga qurilgan tekshiruvlar ruxsat berish ishlagan zahoti teshikka aylanishi mumkin edi.
+Cheklov «kimni taqiqlash» emas, **«kimga ruxsat»** ko'rinishida yozilishi kerak.

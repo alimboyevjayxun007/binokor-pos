@@ -1,8 +1,9 @@
 ## Joriy holat
-- Branch: main | Oxirgi to'liq yashil kod commit: 1260d24 (undan keyin faqat izoh va hujjat)
-- Faol vazifa: yo'q. Ruxsatlarni majburlash (PRM-02/05) main da (2026-12-01)
+- Branch: claude | Oxirgi to'liq yashil kod commit: 1260d24 (undan keyin faqat izoh va hujjat)
+- Faol vazifa: README va evolyutsiya hisoboti yangilandi — main ga merge va push tasdiq kutmoqda
 
 ## Oxirgi o'zgarishlar
+- 2026-12-01 | arxitektor | ildiz README qayta yozildi, evolyutsiya hisobotiga 6–8-bosqichlar qo'shildi; birinchi superadmin qadamlari vaqtinchalik e2e bilan test bazasida sinaldi | fayllar: README.md, docs/EVOLYUTSIYA-HISOBOTI.md | testlar: kod o'zgarmadi
 - 2026-12-01 | arxitektor | ADR-9, ADR-10 (qabul qilingan xavf), ADR-3 bekor; ARCHITECTURE, skills, ACCEPTANCE-2, PRM-RUXSATLAR moslandi | testlar: kod mantig'i o'zgarmadi
 - 2026-12-01 | arxitektor | KRITIK: users.manage egasi boshqa do'konga biriktirilgan yoki qo'shimcha ruxsatli hamkasbni egallay olmaydi (`1260d24`) | testlar: ✅ unit 363, e2e 520, frontend 527, integratsiya 174/174
 - 2026-12-01 | arxitektor | code-review topilmalari: staff cheklovi, mijoz qidiruvi niqobi, `/` yo'naltirishi, focus yangilanishi, kassa tugmasi, muzlatilgan bog'lanish, inglizcha izohlar (`a7e1123`) | testlar: ✅
@@ -34,7 +35,9 @@
   - Foydalanuvchilar sahifasida himoyalangan STAFF qatorida tugma ko'rinadi, 403 qaytadi
 - Reviewer (oldingi), past: port tekshiruvi faqat 127.0.0.1; seed himoyasi faqat users/products/orders ni sanaydi va chaqiruvi testsiz; `04-database/README.md` `--wipe` ni aytmaydi; seed yiqilsa integratsiya davom etadi; kontekst o'rnatilayotganda `error` listener yo'q; `prod:check` `DB_APP_USER` ni tekshirmaydi; `--integratsiya` `--bazani-saqla` bilan ham bazani tozalaydi
 - E2E specs o'zidan keyin to'liq tozalamaydi; darvoza bazani qayta yaratadi.
-- Eskirgan hujjatlar: ildiz `README.md` (NestJS 11, Jest), `docs/EVOLYUTSIYA-HISOBOTI.md`, `ACCEPTANCE-2.md` holat belgilari (PRM-08 dan tashqari).
+- Eskirgan hujjatlar: `ACCEPTANCE-2.md` holat belgilari (PRM-08 dan tashqari), `PROBLEM_FIX_27_10_2026.md` dagi NestJS 11; ichki README lar (02, 03, 04) to'liq ko'rib chiqilmagan.
+- Birinchi superadmin uchun skript yo'q, faqat qo'lda SQL (README, 4-qadam).
+- Darvozaning `binokor_db` qator soni muallif bazasiga mos; boshqa o'rnatishda `--db-kutilgan` kerak.
 - Bir marta kuzatilgan 12 talik e2e yiqilishi — sababi noma'lum.
 - Eski kod izohlari o'zbekcha, qoida inglizchani talab qiladi (tegilgan izohlar tarjima qilinadi).
 - `.claude/settings.json` dagi `./.env` naqshlari ichki env fayllarni qamramasligi mumkin (tekshirilmagan).

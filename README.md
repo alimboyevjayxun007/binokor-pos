@@ -15,13 +15,14 @@ Alimboyev Jayxun
 
 ## Loyiha haqida
 
-BINOKOR — qurilish materiallari savdosi bilan shug'ullanadigan korxona uchun web ERP tizimi.
-Tizim bir vaqtning o'zida uchta vazifani hal qiladi:
+BINOKOR — qurilish materiallari savdosi bilan shug'ullanadigan korxonalar uchun ko'p-do'konli
+web ERP/POS tizimi. Asosiy vazifalari:
 
-1. **Savdo** — mijozga mahsulot sotish, chegirma qo'llash, to'lovni qabul qilish va chek chiqarish
-2. **Ombor hisobi** — bir nechta ombor bo'yicha qoldiqlarni real vaqtda yuritish, kirim/chiqim
-   harakatlarini jurnalga yozish, kritik qoldiq haqida ogohlantirish
-3. **Tahlil** — sotuv dinamikasi, eng ko'p sotilgan mahsulotlar, mijozlar qarzi va foyda hisoboti
+1. **Savdo** — ko'p birlikda sotish, mijozga qarab narx darajasi, nasiya limiti, kassa smenasi, chek
+2. **Ombor hisobi** — bir nechta ombor bo'yicha qoldiq, kirim/chiqim jurnali, filiallararo
+   ko'chirish, ta'minotchi fakturalari va qarzi
+3. **Tahlil** — sotuv dinamikasi, eng ko'p sotilgan mahsulotlar, mijoz qarzi va foyda hisoboti
+4. **Boshqaruv** — bir nechta do'kon, xodimlar, ruxsatlar va audit jurnali (superadmin paneli)
 
 Asosiy biznes-qoida: **sotuv va ombor qoldig'i hech qachon bir-biridan ajralmaydi.** Har bir
 sotuv bitta tranzaksiya ichida qoldiqni kamaytiradi va harakat jurnaliga yozuv qo'shadi;
@@ -34,164 +35,189 @@ qoldiq yetmasa sotuv umuman yaratilmaydi.
 | Qatlam | Texnologiya |
 |---|---|
 | Dizayn | Figma · design tokens · komponentlar kutubxonasi |
-| Frontend | React 19 · TypeScript · Vite · TailwindCSS · React Router · TanStack Query |
-| Backend | NestJS 11 · TypeScript · TypeORM · Passport JWT · Swagger |
-| Ma'lumotlar bazasi | PostgreSQL 18 |
-| Test | Jest (unit + e2e) · Vitest + React Testing Library |
+| Frontend | React 19 · TypeScript · Vite 8 · TailwindCSS 4 · React Router 7 · TanStack Query 5 · Zustand |
+| Backend | NestJS 12 · TypeScript · TypeORM · Passport JWT · Swagger |
+| Ma'lumotlar bazasi | PostgreSQL 18 (Row-Level Security) |
+| Test | Vitest (backend unit + e2e, frontend) · Supertest · React Testing Library · Python integratsiya skripti |
 
 ---
 
 ## Bosqichlar
 
-| № | Bosqich | Papka | Holat |
+| № | Bosqich | Davr (2026) | Holat |
 |---|---|---|---|
-| 1 | Figma — dastur dizaynini yaratish | [`01-figma-dizayn/`](01-figma-dizayn/) · [Figma fayl](https://www.figma.com/design/RDLUP8qD7nnQtGKgOEptET) | ✅ **tugallandi** (`v0.1-figma`) |
-| 2 | Frontend — foydalanuvchi interfeysi | [`02-frontend/`](02-frontend/) | ✅ **tugallandi** (`v0.2-frontend`) |
-| 3 | Backend — server qismi | [`03-backend/`](03-backend/) | ✅ **tugallandi** (`v0.3-backend`) |
-| 4 | Ma'lumotlar bazasi va integratsiya | [`04-database/`](04-database/) | ✅ **tugallandi** (`v1.0-integratsiya`) |
+| 1 | Figma dizayni — [`01-figma-dizayn/`](01-figma-dizayn/) · [Figma fayl](https://www.figma.com/design/RDLUP8qD7nnQtGKgOEptET) | oktyabr | ✅ `v0.1-figma` |
+| 2 | Frontend — [`02-frontend/`](02-frontend/) | oktyabr | ✅ `v0.2-frontend` |
+| 3 | Backend — [`03-backend/`](03-backend/) | oktyabr | ✅ `v0.3-backend` |
+| 4 | Ma'lumotlar bazasi va integratsiya — [`04-database/`](04-database/) | oktyabr | ✅ `v1.0-integratsiya` |
+| 5 | 25 ta vazifa: xavfsizlik, ma'lumot, savdo, kassa/fiskal | 27.10 – 15.11 | 🟡 24/25, fiskal operator ulanmagan |
+| 6 | Ko'p do'konlilik, RLS, ruxsatlar, superadmin, audit | 15.11 – 27.11 | ✅ |
+| 7 | Qoidalar bo'yicha qayta ko'rik, tenant xatosini tuzatish | 30.11 – 01.12 | ✅ |
+| 8 | Foydalanuvchi ruxsatlarini majburlash | 01.12 | ✅ |
 
-> Har bir bosqich o'zidan oldingisining qabul mezonlaridan to'liq o'tgandan keyin boshlanadi.
+Har bir bosqich tafsiloti: [`docs/EVOLYUTSIYA-HISOBOTI.md`](docs/EVOLYUTSIYA-HISOBOTI.md).
 
 ---
 
 ## Minimal talablarning bajarilishi
 
-| Talab | Minimal | Loyihada (4-bosqich oxiri) |
-|---|---|---|
-| Figma — sahifa dizayni | 5 ta | **14 ta freym**, 13 tasi Figma faylida ✅ |
-| Frontend — ishlaydigan sahifa | 5 ta | **17 ta marshrut** ✅ |
-| Backend — API, CRUD, autentifikatsiya | bor | **11 modul, 49 endpoint**, JWT + rolli ruxsat ✅ |
-| Ma'lumotlar bazasi — bog'langan jadval | 4 ta | **12 ta jadval**, 17 FK ✅ |
-| Integratsiya | to'liq | Frontend → REST API → PostgreSQL ✅ |
-| Testlash | asosiy funksiyalar | **86 avtomatik + 37 integratsiya** ✅ |
-
-> **2-evolyutsiya bosqichi (2026-10-27 → 2026-11-15):** 4-bosqich qabulidan keyin
-> loyiha yana 25 ta qo'shimcha vazifa (xavfsizlik, ma'lumot/algoritm, savdo
-> jarayonlari, POS/fiskal — `PROBLEM_FIX_27_10_2026.md`) bo'yicha ko'p-agentli
-> ko'rik jarayonidan o'tdi. Hozirgi (yakuniy) holat:
->
-> | Ko'rsatkich | 4-bosqich oxiri | Hozir |
-> |---|---|---|
-> | Ma'lumotlar bazasi jadvallari | 12 | **23** |
-> | SQL migratsiya fayllari | 3 (`01`-`03`) | **25** (`01`-`25`) |
-> | Backend modullari | 11 | **17** (+ `audit-logs`, `supplies`, `warehouse-transfers`, `cash-shifts`, `fiscal`, `shop-config` va boshqalar) |
-> | Backend unit testlar | 43 | **175** |
-> | Backend e2e testlar | 14 | **278** |
-> | Frontend testlar | 29 | **186** |
-> | Integratsiya testi (`integratsiya-test.py`) | 37 | **174/174** (2 marta ketma-ket, toza bazada) |
->
-> Batafsil: `PROBLEM_FIX_27_10_2026.md` (25 vazifaning har biri qanday bajarilgani
-> va qaysi test tasdiqlagani), `docs/NUQSONLAR-REGISTRI.md` (ko'rik jarayonida
-> topilgan real nuqsonlar — poyga holatlari, maxfiylik teshiklari, soliq xatosi),
-> `docs/ISHGA-TUSHIRISH.md` (production checklist), `docs/KELGUSI-BOSQICH.md`
-> (ACCEPTANCE talab qilmagan, lekin aniqlangan backlog).
+| Talab | Minimal | 4-bosqich oxiri | Hozir (01.12.2026) |
+|---|---|---|---|
+| Figma — sahifa dizayni | 5 ta | 14 freym | 14 freym |
+| Frontend — ishlaydigan sahifa | 5 ta | 17 marshrut | **26 sahifa** |
+| Backend — API, CRUD, autentifikatsiya | bor | 11 modul, 49 endpoint | **18 modul, 95 endpoint** |
+| Ma'lumotlar bazasi — bog'langan jadval | 4 ta | 12 jadval, 17 FK | **28 jadval, 62 FK**, 7 VIEW |
+| Integratsiya | to'liq | ✅ | Frontend → REST API → PostgreSQL ✅ |
+| Avtomatik testlar | asosiy | 86 | **1410** (backend unit 363, e2e 520, frontend 527) |
+| Integratsiya tekshiruvlari | — | 37 | **174** |
 
 ---
 
-## Noldan o'rnatish (amalda sinalgan ketma-ketlik)
+## Rollar va ruxsatlar
 
-> SXEMA bo'limida (2026-11-15) `01-schema.sql` boshidagi `search_path` nuqsoni
-> tuzatilgan (qarang: `docs/NUQSONLAR-REGISTRI.md` 4.1-band) — quyidagi retsept
-> shu tuzatilgan fayl bilan **0 xato** ishlaganligi yangi `binokor_sxema_sinov`
-> bazasida tasdiqlangan.
+| Rol | Standart vazifasi |
+|---|---|
+| `ADMIN` | Do'kon ichida to'liq boshqaruv, xodimlar |
+| `MENEJER` | Mahsulot, ta'minotchi, sotuv, hisobotlar |
+| `OMBORCHI` | Ombor kirim/chiqim, ko'chirish, yetkazib berish |
+| `SOTUVCHI` | Sotuv, mijozlar, kassa smenasi |
+| `SUPERADMIN` | Do'konlardan tashqarida: do'kon, xodim, ruxsat va audit |
+
+- Rol **standart ruxsatlarni** beradi. Superadmin bitta xodimga ruxsat qo'shishi yoki olib
+  qo'yishi mumkin; o'zgarish keyingi so'rovdanoq kuchga kiradi, menyu va tugmalar ham moslashadi.
+- Do'konlar bir-biridan ikki qatlamda ajratilgan: servisdagi `store_id` filtri va PostgreSQL RLS.
+- Narx, mijoz kontakti va moliyaviy ko'rsatkichlarni yashirish rolga bog'liq bo'lib qoladi.
+- Qabul qilingan cheklovlar: [`docs/DECISIONS.md`](docs/DECISIONS.md) (ADR-9, ADR-10).
+
+---
+
+## Noldan o'rnatish
+
+Kerak: Node.js 24, npm, PostgreSQL 18. Buyruqlar repo ildizidan boshlanadi.
+
+**1) Baza.** Toza o'rnatish uchun uch fayl yetarli. `APP_PASSWORD` — ilova ulanadigan cheklangan
+`binokor_app` roli paroli (repoda saqlanmaydi).
 
 ```bash
-# 1) Baza yaratish
 createdb -h 127.0.0.1 -U postgres binokor_db
-
-# 2) Sxema, indeks, ko'rinish — toza o'rnatish uchun shu uch fayl YETARLI.
-#    `app_password` — ilova ulanadigan cheklangan `binokor_app` roli paroli
-#    (repoda saqlanmaydi; xuddi shu qiymat .env dagi DB_APP_PASSWORD ga yoziladi).
 psql -h 127.0.0.1 -U postgres -d binokor_db -v app_password="${APP_PASSWORD:?APP_PASSWORD ni o'rnating}" -f 04-database/sql/01-schema.sql
 psql -h 127.0.0.1 -U postgres -d binokor_db -f 04-database/sql/02-indexes.sql
 psql -h 127.0.0.1 -U postgres -d binokor_db -f 04-database/sql/03-views.sql
+```
 
-# 3) 04..29 raqamli fayllar FAQAT mavjud (eski) o'rnatishni yangilash uchun;
-#    ularning mazmuni 01-03 ga jamlangan, toza bazaga qayta qo'llanmaydi.
+`04..29` raqamli fayllar **faqat eski o'rnatishni yangilash** uchun; toza bazaga qo'llanmaydi.
 
-# 4) Backend
+**2) Backend.**
+
+```bash
 cd 03-backend
-cp .env.example .env   # DB parolingizni va boshqa qiymatlarni to'ldiring
+cp .env.example .env
 npm install
 npm run build
-npm run seed -- --force   # demo ma'lumotlar: 48 mahsulot / 18 mijoz / 109 sotuv
-#   Bazada ma'lumot bo'lsa rad etiladi; ataylab o'chirish: --force --wipe=<baza nomi>
+npm run seed -- --force
+npm run start:dev
+```
 
-# 5) Frontend
-cd ../02-frontend
-cp .env.example .env   # VITE_USE_MOCK=false — real backendga ulanish
+`.env` da kamida shularni to'ldiring (`seed` dan oldin):
+
+| O'zgaruvchi | Qiymat |
+|---|---|
+| `DB_USER`, `DB_PASSWORD` | baza egasi (migratsiya va seed uchun) |
+| `DB_APP_USER` | `binokor_app` |
+| `DB_APP_PASSWORD` | 1-qadamdagi `APP_PASSWORD` |
+| `JWT_SECRET`, `JWT_REFRESH_SECRET` | `openssl rand -base64 48` |
+
+> ⚠️ `DB_APP_USER` bo'sh qolsa ilova baza egasi bilan ulanadi va **RLS jimgina chetlab o'tiladi**.
+
+`seed` demo ma'lumot yaratadi: 48 mahsulot, 19 mijoz, 96 sotuv, 3 ombor. Bazada ma'lumot bo'lsa
+rad etiladi; ataylab o'chirib qayta yozish: `--force --wipe=<baza nomi>`.
+
+API: <http://localhost:3000/api/v1> · Swagger: <http://localhost:3000/api/docs>
+
+**3) Frontend** (ikkinchi terminalda).
+
+```bash
+cd 02-frontend
+cp .env.example .env
 npm install
 npm run dev
 ```
 
-Tekshirish: repo ildizida `./tekshiruvlar.sh` (testlar `binokor_test` da yuritiladi). Production uchun qo'shimcha qadamlar
-`docs/ISHGA-TUSHIRISH.md`da.
+`.env` da `VITE_USE_MOCK=false` bo'lsa real backendga ulanadi. Manzil: <http://localhost:5173>.
+
+**Demo hisoblar:** `admin@binokor.uz`, `menejer@binokor.uz`, `omborchi@binokor.uz`,
+`sotuvchi@binokor.uz`. Demo parol [`02-frontend/README.md`](02-frontend/README.md) da; u faqat
+sinov uchun, serverga chiqarishda almashtiring.
+
+**4) Birinchi superadmin.** `seed` superadmin yaratmaydi, panel orqali esa uni faqat boshqa
+superadmin yarata oladi. Shuning uchun birinchisi bir marta qo'lda tayinlanadi: `/register`
+sahifasida yangi hisob oching, so'ng (email o'rniga o'zingiznikini yozing):
+
+```bash
+psql -h 127.0.0.1 -U postgres -d binokor_db \
+  -c "UPDATE users SET role='SUPERADMIN', is_active=true WHERE email='egasi@example.com';" \
+  -c "DELETE FROM user_stores WHERE user_id=(SELECT id FROM users WHERE email='egasi@example.com');"
+```
+
+Ikkinchi buyruqni tashlab ketmang: do'konga biriktirilgan qolsa, o'sha do'kon ADMINi bu hisobni
+o'zgartira oladi. Qayta kirgach panel `/superadmin` da ochiladi.
+
+Production uchun qo'shimcha qadamlar: [`docs/ISHGA-TUSHIRISH.md`](docs/ISHGA-TUSHIRISH.md).
 
 ---
 
 ## Tekshiruv darvozasi
 
-Har bir bo'lim oxirida qo'lda yurgiziladigan bir xil tekshiruvlar (tsc, lint, unit,
-e2e, build, strukturaviy invariantlar, integratsiya skripti) **bitta buyruq**qa
-jamlangan — repo ildizidagi `tekshiruvlar.sh`:
+Statik tahlil, testlar, buildlar, strukturaviy invariantlar va integratsiya bitta buyruqda:
 
 ```bash
 ./tekshiruvlar.sh                    # standart: unit x2, e2e x3, frontend x2, buildlar, struktura
-./tekshiruvlar.sh --bazani-saqla     # binokor_test ni qayta yaratmaydi (standart: har yurishda toza)
-./tekshiruvlar.sh --tez              # tezkor: faqat statik tahlil + har testdan bir progon
-./tekshiruvlar.sh --integratsiya 2   # + 04-database/testlar/integratsiya-test.py 2 marta
+./tekshiruvlar.sh --integratsiya 1   # + Python integratsiya skripti
+./tekshiruvlar.sh --tez              # tezkor: statik tahlil + har testdan bir progon
 ./tekshiruvlar.sh --yordam           # barcha bayroqlar
 ```
 
-Nimani tekshiradi: backend `tsc --noEmit`/lint, frontend `tsc -b`/lint, backend
-unit va e2e testlar (`binokor_test`da, ketma-ket bir necha marta — flaky holatlarni
-ushlash uchun), frontend `vitest`, ikkala build, hamda strukturaviy invariantlar
-(`store_id`/RLS mosligi, indekssiz tashqi kalit yo'qligi, test fayllarida
-`.skip`/`.only` yo'qligi, prod buildda MSW yo'qligi, migratsiya raqamlari
-uzluksizligi, `ALL_ENTITIES` ro'yxati mosligi, `binokor_db` qator sonlari) — **faqat
-o'qish**, `binokor_db`ga hech narsa yozilmaydi. Oxirida ✅/❌ jadval va umumiy
-`PASS`/`FAIL` (chiqish kodi 0/1) chiqadi.
+- Testlar faqat `binokor_test` da yuritiladi; darvoza uni har safar qayta yaratadi
+  (`--bazani-saqla` bilan saqlanadi).
+- `binokor_db` dan faqat o'qiladi: mahsulot/mijoz/sotuv/to'lov soni tekshiriladi. Standart qiymat
+  muallif bazasiga mos, boshqa o'rnatishda `--db-kutilgan "a/b/c/d"` bering.
+- `--integratsiya` uchun 3000-port bo'sh bo'lishi kerak.
+
+---
+
+## Hozirgi cheklovlar
+
+- Real fiskal operator ulanmagan: kod tayyor, shartnoma va kalit yo'q.
+- Serverga chiqarilmagan; repoda Docker, Nginx va CI konfiguratsiyasi yo'q.
+- Qisman qaytarish, inventarizatsiya, elektron hisob-faktura va onlayn to'lov yo'q
+  ([`docs/KELGUSI-BOSQICH.md`](docs/KELGUSI-BOSQICH.md)).
+- Ruxsatlar bo'yicha ochiq bandlar va ma'lum muammolar: [`STATE.md`](STATE.md).
 
 ---
 
 ## Hujjatlar
 
-- [`PROBLEM_FIX_27_10_2026.md`](PROBLEM_FIX_27_10_2026.md) — 25 ta SEC/DAT/RET/POS/SYS
-  vazifasining **holati, qanday bajarilgani va qaysi test tasdiqlagani**
-- [`docs/NUQSONLAR-REGISTRI.md`](docs/NUQSONLAR-REGISTRI.md) — ko'rik jarayonida
-  topilgan real nuqsonlar (maxfiylik teshiklari, poyga holatlari, soliq xatosi) —
-  qanday topilgani va o'lchangan dalili bilan
-- [`docs/ISHGA-TUSHIRISH.md`](docs/ISHGA-TUSHIRISH.md) — production'ga chiqarish checklisti
-- [`docs/KELGUSI-BOSQICH.md`](docs/KELGUSI-BOSQICH.md) — ACCEPTANCE talab qilmagan,
-  lekin aniqlangan backlog
-- [`docs/tahlil/00-XULOSA-VA-YOL-XARITASI.md`](docs/tahlil/00-XULOSA-VA-YOL-XARITASI.md) —
-  **bozor va mahsulot tahlili:** tizim real do'konda ishlaydimi, nima yetishmaydi,
-  qanday ketma-ketlikda rivojlantirish kerak (2026-10-17 holatiga — keyin ko'p
-  band bajarilgan, hujjat boshida yangilanish eslatmasi bor)
-
-- [`docs/LOYIHA-BRIEF.md`](docs/LOYIHA-BRIEF.md) — **texnik topshiriq va yagona haqiqat manbasi**:
-  ma'lumotlar modeli, biznes-qoidalar, API shartnomasi, dizayn tokenlari, demo ma'lumotlar
-- [`01-figma-dizayn/DESIGN-SYSTEM.md`](01-figma-dizayn/DESIGN-SYSTEM.md) — dizayn tizimi
-- [`01-figma-dizayn/README.md`](01-figma-dizayn/README.md) — Figma'ga import qilish qo'llanmasi
+| Hujjat | Mazmun |
+|---|---|
+| [`docs/LOYIHA-BRIEF.md`](docs/LOYIHA-BRIEF.md) | Boshlang'ich texnik topshiriq: model, biznes-qoidalar, API, dizayn tokenlari |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`docs/DECISIONS.md`](docs/DECISIONS.md) | Hozirgi arxitektura va qarorlar |
+| [`STATE.md`](STATE.md) | Joriy holat, keyingi qadamlar |
+| [`docs/EVOLYUTSIYA-HISOBOTI.md`](docs/EVOLYUTSIYA-HISOBOTI.md) | Loyiha evolyutsiyasi |
+| [`PROBLEM_FIX_27_10_2026.md`](PROBLEM_FIX_27_10_2026.md) | 25 ta vazifaning holati va tasdiqlovchi testlari |
+| [`docs/ishlar/`](docs/ishlar/) | Qabul mezonlari, spetsifikatsiyalar, ish tarixi |
+| [`docs/NUQSONLAR-REGISTRI.md`](docs/NUQSONLAR-REGISTRI.md) | Ko'riklarda topilgan nuqsonlar |
+| [`docs/ISHGA-TUSHIRISH.md`](docs/ISHGA-TUSHIRISH.md) · [`docs/KELGUSI-BOSQICH.md`](docs/KELGUSI-BOSQICH.md) | Production ro'yxati va backlog |
+| [`docs/tahlil/`](docs/tahlil/00-XULOSA-VA-YOL-XARITASI.md) | Bozor, mahsulot va qonunchilik tahlili |
+| [`01-figma-dizayn/`](01-figma-dizayn/README.md) | Dizayn tizimi va Figma import qo'llanmasi |
 
 ---
 
-## Loyiha evolyutsiyasi
+## Versiyalar
 
-Loyihaning dastlabki prototipdan yakuniy ishlaydigan versiyagacha bo'lgan yo'li Git tarixida
-qayd etilgan. Teglar bosqichlarga mos keladi:
+Teglar dastlabki bosqichlarni belgilaydi:
 
 ```
-v0.1-figma  →  v0.2-frontend  →  v0.3-backend  →  v1.0-integratsiya  →  v1.1-sifat  →  v1.2-tuzatish
+v0.1-figma → v0.2-frontend → v0.3-backend → v1.0-integratsiya → v1.1-sifat → v1.2-tuzatish
 ```
 
-`v1.2-tuzatish`dan keyingi **25 ta SEC/DAT/RET/POS/SYS vazifasi** (xavfsizlik,
-ma'lumot/algoritm, savdo jarayonlari, POS/fiskal — `PROBLEM_FIX_27_10_2026.md`)
-loyiha qoidasiga ko'ra ("Git commit/push qilinmaydi — hamma narsa ishchi
-daraxtda qoladi", `docs/ishlar/HOLAT.md`) **hali commit qilinmagan**, faqat
-ishchi daraxtda mavjud. `git status`da ko'p fayl `M` (modified) sifatida
-ko'rinishi shu sababdan — bu holat o'zgarmaguncha yangi teg qo'yilmaydi.
-
-Har bir bosqichda nima o'zgargani va nima uchun shunday qaror qabul qilingani
-`docs/EVOLYUTSIYA-HISOBOTI.md` faylida yozib boriladi (3-bosqichdan keyingi
-ikkinchi evolyutsiya davri ham o'sha faylga qo'shilgan).
+Keyingi bosqichlar (5–8) `main` branchida teglarsiz commit qilingan.
