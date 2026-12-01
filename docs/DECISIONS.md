@@ -26,7 +26,7 @@
 
 ## ADR-6. Demo seed himoyalangan
 - **Qaror:** `NODE_ENV=production` da rad etiladi; baza egasi roli bilan ulanadi.
-- **Oqibat:** development'dagi `--force` baribir hamma jadvalni tozalaydi.
+- **Oqibat:** bazada foydalanuvchi, mahsulot yoki sotuv bo'lsa `--force` yetmaydi, `--wipe=<baza>` ham kerak.
 
 ## ADR-7. Parollar repoda saqlanmaydi
 - **Qaror:** rol paroli `psql -v app_password=...` orqali; skriptlar muhitdan oladi.

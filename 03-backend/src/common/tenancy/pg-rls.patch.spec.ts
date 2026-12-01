@@ -19,15 +19,35 @@ describe('pg RLS patch under a saturated pool', () => {
     ensurePgRlsPatchApplied();
     // One connection, so every concurrent checkout after the first is queued and
     // served from inside another caller's `release()`.
-    pool = new Pool({
+    pool = createPool();
+  });
+
+  function createPool(): Pool {
+    return new Pool({
       host: process.env.DB_HOST ?? '127.0.0.1',
       port: Number(process.env.DB_PORT ?? 5432),
       user: process.env.DB_USER ?? 'postgres',
       password: process.env.DB_PASSWORD ?? '',
       database: 'binokor_test',
       max: 1,
+      connectionTimeoutMillis: 1000,
     });
-  });
+  }
+
+  /** A pool whose first connection fails the first `set_config` call. */
+  function createPoolFailingOnce(): Pool {
+    const failing = createPool();
+    failing.once('connect', (client) => {
+      const original = client.query.bind(client) as (...args: unknown[]) => unknown;
+      let first = true;
+      client.query = ((...args: unknown[]) => {
+        if (!first) return original(...args);
+        first = false;
+        return Promise.reject(new Error('set_config failed'));
+      }) as unknown as typeof client.query;
+    });
+    return failing;
+  }
 
   afterAll(async () => {
     await pool.end();
@@ -91,5 +111,32 @@ describe('pg RLS patch under a saturated pool', () => {
     const seen = await Promise.all([4, 5].map((storeId) => readWithPromise({ storeId, bypass: false })));
 
     expect(seen).toEqual(['4', '5']);
+  });
+
+  it('applies each caller\'s context to queued pool.query() calls', async () => {
+    const results = await Promise.all(
+      [8, 9].map((storeId) => runWithTenantContext({ storeId, bypass: false }, () => pool.query(QUERY))),
+    );
+
+    expect(results.map((result) => result.rows[0].session)).toEqual(['8', '9']);
+  });
+
+  it('frees the slot when a promise-style checkout cannot apply the context', async () => {
+    const failing = createPoolFailingOnce();
+
+    await expect(failing.connect()).rejects.toThrow('set_config failed');
+    const client = await failing.connect();
+
+    client.release();
+    await failing.end();
+  });
+
+  it('frees the slot when a callback-style checkout cannot apply the context', async () => {
+    const failing = createPoolFailingOnce();
+
+    await expect(failing.query('SELECT 1')).rejects.toThrow('set_config failed');
+    await expect(failing.query('SELECT 1 AS ok')).resolves.toMatchObject({ rows: [{ ok: 1 }] });
+
+    await failing.end();
   });
 });

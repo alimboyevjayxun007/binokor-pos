@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { seedCredentials, seedRefusalReason } from './seed-guard.js';
+import { existingDataRefusalReason, seedCredentials, seedRefusalReason } from './seed-guard.js';
 
 describe('seedRefusalReason', () => {
   it('refuses in production even with --force', () => {
@@ -27,5 +27,23 @@ describe('seedCredentials', () => {
 
   it('falls back to the local defaults', () => {
     expect(seedCredentials({})).toEqual({ username: 'postgres', password: '' });
+  });
+});
+
+describe('existingDataRefusalReason', () => {
+  it('allows an empty database with just --force', () => {
+    expect(existingDataRefusalReason(0, 'shop_db', ['--force'])).toBeNull();
+  });
+
+  it('refuses to wipe a database with rows and tells which flag is required', () => {
+    expect(existingDataRefusalReason(12, 'shop_db', ['--force'])).toContain('--wipe=shop_db');
+  });
+
+  it('refuses when the flag names another database', () => {
+    expect(existingDataRefusalReason(12, 'shop_db', ['--force', '--wipe=shop_test'])).not.toBeNull();
+  });
+
+  it('allows wiping when the flag names the target database', () => {
+    expect(existingDataRefusalReason(12, 'shop_db', ['--force', '--wipe=shop_db'])).toBeNull();
   });
 });

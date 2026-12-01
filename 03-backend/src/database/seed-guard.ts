@@ -34,3 +34,18 @@ export function seedRefusalReason(env: NodeJS.ProcessEnv, argv: readonly string[
 export function seedCredentials(env: NodeJS.ProcessEnv): { username: string; password: string } {
   return { username: env.DB_USER ?? 'postgres', password: env.DB_PASSWORD ?? '' };
 }
+
+/**
+ * Second confirmation for a database that already holds data: `--force` alone is
+ * what the install steps use, so wiping existing rows also requires naming the
+ * target with `--wipe=<database>`.
+ */
+export function existingDataRefusalReason(rowCount: number, database: string, argv: readonly string[]): string | null {
+  if (rowCount === 0 || argv.includes(`--wipe=${database}`)) return null;
+
+  return [
+    `RAD ETILDI: "${database}" bazasida ${rowCount} ta yozuv bor (foydalanuvchi, mahsulot, sotuv).`,
+    "Ularni o'chirishga ishonchingiz komil bo'lsa, baza nomini aniq ko'rsating:",
+    `  node --env-file=.env dist/database/seed.js --force --wipe=${database}`,
+  ].join('\n');
+}

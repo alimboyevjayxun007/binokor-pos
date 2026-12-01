@@ -29,7 +29,7 @@ import {
   ALL_ENTITIES, Store, UserStore,
 } from "./entities/index.js";
 import { withSuperadminContext } from "./with-superadmin-context.js";
-import { seedCredentials, seedRefusalReason } from "./seed-guard.js";
+import { existingDataRefusalReason, seedCredentials, seedRefusalReason } from "./seed-guard.js";
 
 /**
  * MT-01/MT-08/MT-10 (ACCEPTANCE-2.md) — Bosqich-1'da BITTA do'kon
@@ -836,6 +836,20 @@ async function main(): Promise<void> {
   console.log("✓ Ma'lumotlar bazasiga ulanish o'rnatildi\n");
 
   try {
+    // Read through the RLS bypass: a non-superuser owner would otherwise count 0.
+    const rowCount = await withSuperadminContext(dataSource, async () => {
+      const [row] = await dataSource.query(
+        "SELECT (SELECT count(*) FROM users) + (SELECT count(*) FROM products) + (SELECT count(*) FROM orders) AS total",
+      );
+      return Number(row.total);
+    });
+    const dataRefusal = existingDataRefusalReason(rowCount, process.env.DB_NAME ?? "binokor_db", process.argv);
+    if (dataRefusal !== null) {
+      console.warn(dataRefusal);
+      process.exitCode = 1;
+      return;
+    }
+
     const data = await buildAll();
 
     // MT-10 — `withSuperadminContext()` ORQALI ANIQ: seed TIZIM darajasida
@@ -872,7 +886,7 @@ async function main(): Promise<void> {
 
 try {
   await main();
-  console.log("\n✓ Seed skripti muvaffaqiyatli yakunlandi.");
+  if (!process.exitCode) console.log("\n✓ Seed skripti muvaffaqiyatli yakunlandi.");
 } catch (err) {
   console.error("\n✗ Seed skripti xatolik bilan to'xtadi:", err);
   process.exitCode = 1;

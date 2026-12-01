@@ -1,8 +1,9 @@
 ## Joriy holat
-- Branch: main | Oxirgi to'liq yashil kod commit: e751e2c (undan keyin faqat hujjatlar)
-- Faol vazifa: yo'q. A–E rejasi va kritik RLS tuzatishi main ga qo'shildi (2026-12-01, foydalanuvchi tasdig'i bilan)
+- Branch: fix/review-findings (main ga qo'shilmagan) | main: 21d7523 (push qilingan)
+- Faol vazifa: reviewer topgan 3 ta o'rta nuqson tuzatildi; merge oldidan reviewer va foydalanuvchi tasdig'i kerak
 
 ## Oxirgi o'zgarishlar
+- 2026-12-01 | arxitektor | seed ma'lumotli bazada --wipe=<baza> talab qiladi; kontekst xatosida ulanish bo'shatiladi; 3000-port band bo'lsa integratsiya boshlanmaydi | fayllar: seed*.ts, pg-rls.patch.ts(+spec), tekshiruvlar.sh, README.md, DECISIONS.md | testlar: ✅ unit 283, e2e 453, frontend 256, integratsiya 174/174
 - 2026-12-01 | arxitektor | E: docs/ARCHITECTURE.md, docs/DECISIONS.md, skills/, .claude/agents/; loyiha CLAUDE.md to'g'rilandi | testlar: kod o'zgarmadi
 - 2026-12-01 | arxitektor | D: lint 27 -> 0; ruxsat yozuvini yangilashda entity prototipi saqlanadi; CSV ustunlari products.csv.ts ga | testlar: ✅ unit 276, e2e 453, frontend 256, integratsiya 174/174
 - 2026-12-01 | arxitektor | C: sahifa chegarasi (usePageClamp) va barqaror ORDER BY (addStableOrder), superadmin ro'yxatlari ham | testlar: ✅ unit 276, e2e 453, frontend 256, integratsiya 174/174
@@ -13,9 +14,10 @@
 - 2026-11-27 | arxitektor | 2-bosqich 33/33 yopildi (b5af70d) | testlar: ✅ unit 258, e2e 453, frontend 253
 
 ## Keyingi qadamlar
-- [ ] Uchta o'rta topilma (pastda), alohida fix/ branchda, avval reja va tasdiq
-- [ ] Foydalanuvchi: `binokor_app` parolini almashtirish
+- [x] Uchta o'rta topilma (fix/review-findings) — [ ] reviewer, [ ] main ga merge va push (tasdiq kerak)
+- [ ] `binokor_app` lokalda eski parolda qoldirildi (foydalanuvchi qarori); serverga chiqarishdan oldin almashtirish
 - [ ] `.claude/worktrees/` dagi ikki eski worktree'ni o'chirish (ixtiyoriy)
+- [ ] `.env.example` dagi commit qilinmagan o'zgarishni foydalanuvchi ko'rib chiqadi
 - [x] A: test bazasi va timeout yamog'i
 - [x] KRITIK: RLS tenant konteksti — main da
 - [x] B: seed himoyasi va parollar (foydalanuvchi `binokor_app` parolini almashtirishi kerak — git tarixida qolgan)
@@ -25,10 +27,7 @@
 
 ## Ma'lum muammolar / bloklar
 - Reviewer (2026-12-01), tuzatilmagan:
-  - o'rta: `pg-rls.patch.ts` da `set_config` xatosida ulanish bo'shatilmaydi (pool tugab qolishi mumkin)
-  - o'rta: `seed --force` development'da `binokor_db` ni tozalay oladi (qo'shimcha himoya yo'q)
-  - o'rta (sinalmagan): integratsiya bosqichi 3000-portdagi begona serverga yozishi mumkin
-  - past: `prod:check` `DB_APP_USER` ni tekshirmaydi; `--integratsiya` `--bazani-saqla` bilan ham test bazasini tozalaydi; `pool.query` va xato yo'li testsiz
+  - past: `prod:check` `DB_APP_USER` ni tekshirmaydi; `--integratsiya` `--bazani-saqla` bilan ham test bazasini tozalaydi
 - E2E specs hali ham o'zidan keyin to'liq tozalamaydi; to'planishni darvozadagi qayta yaratish hal qiladi.
 - `docs/EVOLYUTSIYA-HISOBOTI.md` va boshqa eski hujjatlar yangilanmagan.
 - Bir marta kuzatilgan 12 talik e2e yiqilishi — sababi noma'lum.

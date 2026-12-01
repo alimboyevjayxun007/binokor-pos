@@ -115,6 +115,7 @@ cp .env.example .env   # DB parolingizni va boshqa qiymatlarni to'ldiring
 npm install
 npm run build
 npm run seed -- --force   # demo ma'lumotlar: 48 mahsulot / 18 mijoz / 109 sotuv
+#   Bazada ma'lumot bo'lsa rad etiladi; ataylab o'chirish: --force --wipe=<baza nomi>
 
 # 5) Frontend
 cd ../02-frontend

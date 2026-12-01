@@ -88,15 +88,26 @@ export function ensurePgRlsPatchApplied(): void {
       );
       originalConnect.call(this, (err: Error | undefined, client: PoolClient | undefined, release: (err?: Error) => void) => {
         if (err || !client) return cb(err, client, release);
-        applyContext(client)
-          .then(() => cb(err, client, release))
-          .catch((ctxErr: Error) => cb(ctxErr, client, release));
+        // `then(ok, fail)`: an exception thrown by `cb` must not call it twice.
+        void applyContext(client).then(
+          () => cb(err, client, release),
+          (contextError: Error) => {
+            // Callers do not release a failed checkout; free the slot here.
+            release(contextError);
+            cb(contextError, undefined, () => {});
+          },
+        );
       });
       return undefined;
     }
 
     return originalConnect.call(this).then(async (client: PoolClient) => {
-      await applyContext(client);
+      try {
+        await applyContext(client);
+      } catch (contextError) {
+        client.release(contextError as Error);
+        throw contextError;
+      }
       return client;
     });
   };

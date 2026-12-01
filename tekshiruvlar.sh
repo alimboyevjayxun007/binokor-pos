@@ -535,6 +535,11 @@ if [[ $INTEGRATSIYA -eq 1 ]]; then
   if ! db_mavjud "$DB_NAME_TEST"; then
     echo "  ${FAIL_BELGI} '${DB_NAME_TEST}' bazasi topilmadi — integratsiya o'tkazib bo'lmaydi"
     natija_qoshish "integratsiya skripti" "FAIL" "'${DB_NAME_TEST}' mavjud emas" 0
+  elif (exec 3<>/dev/tcp/127.0.0.1/3000) 2>/dev/null; then
+    # Another server on the port would receive the script's writes, possibly into
+    # the real database, while the one started here fails to bind.
+    echo "  ${FAIL_BELGI} 3000-port band — ishlab turgan serverni to'xtating"
+    natija_qoshish "integratsiya skripti" "FAIL" "3000-port band" 0
   elif ! command -v python3 >/dev/null 2>&1; then
     echo "  ${FAIL_BELGI} python3 topilmadi"
     natija_qoshish "integratsiya skripti" "FAIL" "python3 yo'q" 0
@@ -549,7 +554,7 @@ if [[ $INTEGRATSIYA -eq 1 ]]; then
     else
       # The script expects demo data, and the test database is recreated empty.
       # `DB_NAME` set here takes precedence over the env file.
-      if ! ( cd "$BACKEND" && DB_NAME="$DB_NAME_TEST" node --env-file=.env dist/database/seed.js --force ) \
+      if ! ( cd "$BACKEND" && DB_NAME="$DB_NAME_TEST" node --env-file=.env dist/database/seed.js --force --wipe="$DB_NAME_TEST" ) \
           >/tmp/tekshiruvlar-integ-seed.$$.log 2>&1; then
         echo "  ${FAIL_BELGI} ${DB_NAME_TEST} ni demo ma'lumot bilan to'ldirib bo'lmadi"
         tail -n 15 /tmp/tekshiruvlar-integ-seed.$$.log | sed 's/^/      /'
