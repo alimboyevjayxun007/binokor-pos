@@ -1,6 +1,6 @@
 ## Joriy holat
-- Branch: fix/review-findings (main ga qo'shilmagan) | main: 21d7523 (push qilingan)
-- Faol vazifa: reviewer topgan 3 ta o'rta nuqson tuzatildi; merge oldidan reviewer va foydalanuvchi tasdig'i kerak
+- Branch: main | Oxirgi to'liq yashil kod commit: 3b005c9 (undan keyin faqat hujjat)
+- Faol vazifa: yo'q. Rejalashtirilgan ishlar main da (2026-12-01); faqat past darajali bandlar qoldi
 
 ## Oxirgi o'zgarishlar
 - 2026-12-01 | arxitektor | seed ma'lumotli bazada --wipe=<baza> talab qiladi; kontekst xatosida ulanish bo'shatiladi; 3000-port band bo'lsa integratsiya boshlanmaydi | fayllar: seed*.ts, pg-rls.patch.ts(+spec), tekshiruvlar.sh, README.md, DECISIONS.md | testlar: ✅ unit 283, e2e 453, frontend 256, integratsiya 174/174
@@ -14,7 +14,7 @@
 - 2026-11-27 | arxitektor | 2-bosqich 33/33 yopildi (b5af70d) | testlar: ✅ unit 258, e2e 453, frontend 253
 
 ## Keyingi qadamlar
-- [x] Uchta o'rta topilma (fix/review-findings) — [ ] reviewer, [ ] main ga merge va push (tasdiq kerak)
+- [x] Uchta o'rta topilma — reviewer tasdiqladi, main ga qo'shildi
 - [ ] `binokor_app` lokalda eski parolda qoldirildi (foydalanuvchi qarori); serverga chiqarishdan oldin almashtirish
 - [ ] `.claude/worktrees/` dagi ikki eski worktree'ni o'chirish (ixtiyoriy)
 - [ ] `.env.example` dagi commit qilinmagan o'zgarishni foydalanuvchi ko'rib chiqadi
@@ -26,6 +26,7 @@
 - [x] E: hujjatlar, sub-agentlar, skill'lar
 
 ## Ma'lum muammolar / bloklar
+- Reviewer (2-tekshiruv), past: port tekshiruvi faqat 127.0.0.1 ni ko'radi va server ishga tushishidan oldinroq bajariladi; seed himoyasi faqat users/products/orders ni sanaydi va seed.ts dagi chaqiruv testsiz; seed.ts izohi va 04-database/README.md `--wipe` ni aytmaydi; seed yiqilsa integratsiya davom etadi; kontekst o'rnatilayotganda klientda `error` listener yo'q (sinalmagan)
 - Reviewer (2026-12-01), tuzatilmagan:
   - past: `prod:check` `DB_APP_USER` ni tekshirmaydi; `--integratsiya` `--bazani-saqla` bilan ham test bazasini tozalaydi
 - E2E specs hali ham o'zidan keyin to'liq tozalamaydi; to'planishni darvozadagi qayta yaratish hal qiladi.
