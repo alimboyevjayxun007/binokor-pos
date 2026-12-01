@@ -1,6 +1,6 @@
 ## Joriy holat
-- Branch: claude (main = 127c480) | Oxirgi to'liq yashil kod commit: 1260d24 (undan keyin faqat izoh va hujjat)
-- Faol vazifa: foydalanuvchi ruxsatlarini majburlash (PRM-02/05) — bajarildi, main ga merge va push tasdiq kutmoqda
+- Branch: main | Oxirgi to'liq yashil kod commit: 1260d24 (undan keyin faqat izoh va hujjat)
+- Faol vazifa: yo'q. Ruxsatlarni majburlash (PRM-02/05) main da (2026-12-01)
 
 ## Oxirgi o'zgarishlar
 - 2026-12-01 | arxitektor | ADR-9, ADR-10 (qabul qilingan xavf), ADR-3 bekor; ARCHITECTURE, skills, ACCEPTANCE-2, PRM-RUXSATLAR moslandi | testlar: kod mantig'i o'zgarmadi
@@ -13,8 +13,8 @@
 - 2026-11-27 | arxitektor | 2-bosqich (ko'p do'konlilik) yopildi (b5af70d); PRM-02 o'shanda amalda bajarilmagan edi
 
 ## Keyingi qadamlar
-- [ ] Merge dan oldin: `binokor_db` dagi `user_permissions` qatorlarini ko'rib chiqish va `role_permissions` soni 126 ekanini tekshirish (faqat o'qish, foydalanuvchi yuritadi)
-- [ ] `claude` → `main` merge va push (foydalanuvchi tasdig'i bilan)
+- [x] Merge dan oldingi baza tekshiruvi (foydalanuvchi yuritdi): `user_permissions` 0 qator, `role_permissions` 126
+- [x] `claude` → `main` merge va push (foydalanuvchi tasdig'i bilan)
 - [ ] `binokor_app` lokalda eski parolda; serverga chiqarishdan oldin almashtirish
 - [ ] `.env.example` dagi commit qilinmagan o'zgarishni foydalanuvchi ko'rib chiqadi
 - [ ] `.claude/worktrees/` dagi ikki eski worktree (ixtiyoriy)
