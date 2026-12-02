@@ -1,8 +1,9 @@
 ## Joriy holat
-- Branch: main | Oxirgi to'liq yashil kod commit: 9cd1c22 (`--integratsiya` PASS); undan keyin faqat ER diagramma
-- Faol vazifa: yo'q. Integratsiya himoyasi va ER diagramma main da (2026-12-02)
+- Branch: claude | Oxirgi to'liq yashil kod commit: 9cd1c22; ruxsatlar o'rta bandlari darvozada
+- Faol vazifa: ruxsatlar o'rta bandlari (ADR-11) — darvoza, reviewer, so'ng main ga merge va push (foydalanuvchi oldindan tasdiqlagan)
 
 ## Oxirgi o'zgarishlar
+- 2026-12-02 | coder-backend + coder-frontend + arxitektor | ADMIN o'zidan kengroq huquq bera olmaydi; olingan `orders.read`/`customers.read`/`orders.payments.create` ma'lumot va to'lovni ham yopadi (ADR-11) | testlar: unit 385, e2e 532, frontend 564
 - 2026-12-02 | arxitektor | ER diagramma 28 jadval / 62 FK ga yangilandi, sxemadan generator qo'shildi | fayllar: 04-database/erd/*, 04-database/README.md | testlar: kod o'zgarmadi
 - 2026-12-02 | arxitektor | `GET /health/database` (ochiq, production da 404) va skriptda server bazasini solishtirish | fayllar: 03-backend/src/modules/health, app.module.ts, role-permissions-consistency.spec.ts, test/health.e2e-spec.ts, 04-database/testlar, README | testlar: ✅ `./tekshiruvlar.sh --integratsiya 1` PASS (e2e 522, integratsiya 174/174, server bazasi tekshiruvi bilan), `test_db_guard.py` 6/6
 - 2026-12-01 | arxitektor | `integratsiya-test.py`: standart baza `binokor_test`, nomida `test` yo'q yoki oddiy nom bo'lmagan `PG_DB` so'rovlardan oldin rad etiladi | fayllar: 04-database/testlar, 04-database/README.md | testlar: ✅ `test_db_guard.py` 3/3; to'liq integratsiya yuritilmagan (worktree da env fayli va `node_modules` yo'q)
@@ -30,10 +31,9 @@
 - `test_db_guard.py` darvozaga ulanmagan, qo'lda yuritiladi.
 - Qabul qilingan xavf: `users.manage` rollar orasidagi chegarani kafolatlamaydi (ADR-10).
 - Ruxsatlar, qaror kerak:
-  - o'rta: ruxsati olib qo'yilgan ADMIN yangi ADMIN yaratib cheklovni aylanib o'tadi
-  - o'rta: `orders.read` / `customers.read` olinsa ham ma'lumot dashboard, sotuvlar va hisobot orqali ko'rinadi; `orders.payments.create` olinsa ham `customers.payments.create` to'lov yozadi
+  - past: `customers.read` siz, lekin mijoz yozish yoki qarz to'lash ruxsati bor foydalanuvchi o'sha javoblarda mijoz kontaktini ko'radi (faqat rol bo'yicha niqoblanadi)
+  - past: mock rejim per-user override'ni ko'rsatmaydi; mockdagi `hydrateOrder` omborchiga telefon qaytaradi
   - past: `orders.delivery.assign` olgan omborchi o'ziga tayinlab mijoz telefonini ko'radi; override rol o'zgarganda saqlanadi
-  - avvaldan: do'kon ADMINi do'konga bog'liq qolgan SUPERADMIN hisobini o'zgartira oladi
   - berilgan hisobot, ta'minotchi, audit ruxsatlari moliyaviy ma'lumotni niqobsiz ochadi (ataylab)
 - Ruxsatlar, past:
   - focus yangilanishidan keyingi 10 soniyada kelgan 403 qayta yuklamaydi
