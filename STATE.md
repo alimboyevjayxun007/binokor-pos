@@ -1,6 +1,6 @@
 ## Joriy holat
-- Branch: claude (integratsiya himoyasi `fix/integration-test-db-guard` dan merge qilingan) | Oxirgi to'liq yashil kod commit: 9cd1c22 (`--integratsiya` PASS)
-- Faol vazifa: integratsiya skripti himoyasi + ER diagramma — reviewer va main ga merge/push tasdiq kutmoqda
+- Branch: main | Oxirgi to'liq yashil kod commit: 9cd1c22 (`--integratsiya` PASS); undan keyin faqat ER diagramma
+- Faol vazifa: yo'q. Integratsiya himoyasi va ER diagramma main da (2026-12-02)
 
 ## Oxirgi o'zgarishlar
 - 2026-12-02 | arxitektor | ER diagramma 28 jadval / 62 FK ga yangilandi, sxemadan generator qo'shildi | fayllar: 04-database/erd/*, 04-database/README.md | testlar: kod o'zgarmadi
@@ -25,6 +25,7 @@
 - [ ] `.claude/worktrees/` dagi ikki eski worktree (ixtiyoriy)
 
 ## Ma'lum muammolar / bloklar
+- Reviewer (2026-12-02), past: `/health/database` faqat aniq `NODE_ENV=production` da yopiq; `test_db_guard.py` darvozaga ulanmagan; skript va server faqat baza nomi bo'yicha solishtiriladi (host emas); `generate-erd.py` HTML dagi raqam chiplarini qattiq yozadi.
 - `integratsiya-test.py` endi serverning bazasini `GET /health/database` orqali tekshiradi (production da 404). Darvoza serveri `NODE_ENV=production` bilan ko'tarilsa `--integratsiya` rad etiladi; hozirgi sozlamada ishlaydi.
 - `test_db_guard.py` darvozaga ulanmagan, qo'lda yuritiladi.
 - Qabul qilingan xavf: `users.manage` rollar orasidagi chegarani kafolatlamaydi (ADR-10).
