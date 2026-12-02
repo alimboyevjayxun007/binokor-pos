@@ -353,7 +353,12 @@ describe('PRM — limits that survive a permission grant (e2e)', () => {
           .delete(`/superadmin/users/${trusted.id}/permissions/audit_logs.read?store_id=${mainStoreId}`)
           .expect(200);
         await as(actor).patch(`/users/${trusted.id}`, { full_name: 'Oddiy xodim' }).expect(200);
-        await as(sessions[UserRole.ADMIN]).patch(`/users/${roaming.id}`, { full_name: "Ikki do'konli" }).expect(200);
+        // An ADMIN cannot reach into another store either: only SUPERADMIN manages a shared account.
+        const adminDenied = await as(sessions[UserRole.ADMIN])
+          .patch(`/users/${roaming.id}`, { password: 'Egallash123!' })
+          .expect(403);
+        expect(adminDenied.body.message).toContain("boshqa do'kon");
+        await as(sessions[UserRole.ADMIN]).delete(`/users/${roaming.id}`).expect(403);
       } finally {
         await as(superadmin).delete(`/superadmin/users/${roaming.id}/stores/${otherStoreId}`);
         await runWithTenantContext({ storeId: null, bypass: true }, async () => {

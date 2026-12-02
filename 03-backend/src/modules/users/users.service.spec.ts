@@ -228,10 +228,18 @@ describe('UsersService — non-ADMIN holder of users.manage', () => {
       expect(remove).toHaveBeenCalledOnce();
     });
 
-    it('may manage a multi-store account with extra grants', async () => {
-      const { service, save, remove } = makeService(UserRole.SOTUVCHI, TARGET_ID, {
-        otherStore: true, grants: ['audit_logs.read'],
-      });
+    it('cannot update or delete an account that is also attached to another store', async () => {
+      const { service, save, remove, otherStoreLookups } = makeService(UserRole.SOTUVCHI, TARGET_ID, { otherStore: true });
+      await expect(service.update(TARGET_ID, { password: 'Yangi123!' }, admin())).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(service.remove(TARGET_ID, admin())).rejects.toBeInstanceOf(ForbiddenException);
+      expect(save).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
+      // `user_stores` is under RLS: without the bypass the other store is invisible.
+      expect(otherStoreLookups).toEqual([{ storeId: null, bypass: true }, { storeId: null, bypass: true }]);
+    });
+
+    it('may manage a single-store account whose grants it also holds', async () => {
+      const { service, save, remove } = makeService(UserRole.SOTUVCHI, TARGET_ID, { grants: ['audit_logs.read'] });
       await service.update(TARGET_ID, { password: 'Yangi123!' }, admin());
       await service.remove(TARGET_ID, admin());
       expect(save).toHaveBeenCalledOnce();

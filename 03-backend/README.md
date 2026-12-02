@@ -182,6 +182,8 @@ kiradi. Cheklovlar:
   hisoblarini yaratadi, o'zgartiradi va o'chiradi; o'z rolini o'zgartira olmaydi.
   Boshqa do'konga ham biriktirilgan yoki unda yo'q ruxsat berilgan hamkasbni
   o'zgartira ham, o'chira ham olmaydi.
+- ADMIN ham o'zidan kengroq ruxsatli hisobni o'zgartira olmaydi va o'zida yo'q ruxsatli rolni
+  bera olmaydi; boshqa do'konga ham biriktirilgan hisobni faqat SUPERADMIN boshqaradi.
 - Kontaktni ko'ra olmaydigan rol mijozni faqat ism bo'yicha qidiradi.
 - Narx, mijoz kontakti va moliyaviy ko'rsatkichlarni niqoblash rolga bog'liq.
 

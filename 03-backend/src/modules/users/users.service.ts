@@ -110,6 +110,12 @@ export class UsersService {
     if (currentUser.role === UserRole.ADMIN) {
       // Own account: its permissions are the actor's own, nothing to gain.
       if (target.id === currentUser.id) return;
+      // A shared account opens other stores: only SUPERADMIN manages it.
+      if (await this.attachedElsewhere(target.id, currentUser)) {
+        throw new ForbiddenException(
+          "Bu hisob boshqa do'konga ham biriktirilgan — uni faqat superadmin o'zgartira oladi",
+        );
+      }
       const missing = this.missingFrom(await this.effectivePermissions(target, currentUser.storeId), currentUser);
       if (missing.length > 0) {
         throw new ForbiddenException(
@@ -131,17 +137,22 @@ export class UsersService {
    * that the actor lacks?
    */
   private async hasWiderAccess(userId: number, currentUser: AuthUser): Promise<boolean> {
-    const storeId = currentUser.storeId ?? -1;
-    // `user_stores` is under RLS: other stores are visible only with the explicit
-    // bypass. Only a yes/no answer about this one user leaves the query.
-    const attachedElsewhere = await runWithTenantContext({ storeId: null, bypass: true }, () =>
-      this.userStores.existsBy({ user_id: userId, store_id: Not(storeId) }),
-    );
-    if (attachedElsewhere) return true;
+    if (await this.attachedElsewhere(userId, currentUser)) return true;
 
+    const storeId = currentUser.storeId ?? -1;
     const grants = await this.userPermissions.findBy({ user_id: userId, store_id: storeId, granted: true });
     const own = new Set(currentUser.permissions ?? []);
     return grants.some((grant) => !own.has(grant.permission_code));
+  }
+
+  /** Is the user also attached to a store other than the actor's? */
+  private async attachedElsewhere(userId: number, currentUser: AuthUser): Promise<boolean> {
+    const storeId = currentUser.storeId ?? -1;
+    // `user_stores` is under RLS: other stores are visible only with the explicit
+    // bypass. Only a yes/no answer about this one user leaves the query.
+    return runWithTenantContext({ storeId: null, bypass: true }, () =>
+      this.userStores.existsBy({ user_id: userId, store_id: Not(storeId) }),
+    );
   }
 
   private async roleDefaults(role: UserRole): Promise<string[]> {

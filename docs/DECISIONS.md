@@ -52,5 +52,6 @@
 ## ADR-11. ADMIN o'z ruxsatlaridan kengroq huquq bera olmaydi; olingan ruxsat ma'lumotni ham yopadi
 - **Kontekst:** ruxsati olib qo'yilgan ADMIN yangi ADMIN yaratib cheklovdan qutulardi. `orders.read`/`customers.read` olingan foydalanuvchi o'sha ma'lumotni boshqaruv paneli, sotuvlar va hisobotdan ko'rardi; `orders.payments.create` olingani `customers.payments.create` orqali to'lov yozishni to'xtatmasdi.
 - **Qaror:** ADMIN faqat standart ruxsatlari o'zida bor rolni beradi va effektiv ruxsatlari o'zinikidan kengroq hisobni o'zgartirmaydi (o'z hisobi bundan mustasno). `orders.read` bo'lmasa `recent_orders` qaytmaydi; `customers.read` bo'lmasa sotuv javoblarida mijoz telefoni va manzili, panelda telefon, hisobotda `top_customers` qaytmaydi. Mijoz qarzini to'lash `orders.payments.create` ni ham talab qiladi.
-- **Oqibat:** standart ruxsatli ADMIN uchun o'zgarish yo'q, faqat do'konga bog'liq qolgan SUPERADMIN hisobini endi o'zgartira olmaydi. Ruxsati qisqartirilgan ADMIN kengroq hisobni tahrirlashda 403 oladi. ADMIN bo'lmaganlar uchun ADR-10 o'zgarmagan.
+- **Ko'p do'konli hisob:** boshqa do'konga ham biriktirilgan xodimni ADMIN o'zgartira ham, o'chira ham olmaydi (parol orqali boshqa do'konga kirish yo'li); uni faqat superadmin boshqaradi.
+- **Oqibat:** standart ruxsatli ADMIN uchun o'zgarish faqat ikkita: do'konga bog'liq qolgan SUPERADMIN hisobi va ko'p do'konli xodim hisobi endi uning qo'lida emas. Ruxsati qisqartirilgan ADMIN kengroq hisobni tahrirlashda 403 oladi. ADMIN bo'lmaganlar uchun ADR-10 o'zgarmagan.
 
