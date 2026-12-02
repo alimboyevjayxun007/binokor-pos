@@ -7,8 +7,9 @@ import { ForbiddenException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { FindOperator, type Repository } from 'typeorm';
 import {
-  Order, Payment, StockMovement, User, UserPermission, UserRole, UserStore,
+  Order, Payment, RolePermission, StockMovement, User, UserPermission, UserRole, UserStore,
 } from '../../database/entities/index.js';
+import { DEFAULT_ROLE_MATRIX } from '../../common/permissions/default-role-matrix.js';
 import { getTenantContext, type TenantContext } from '../../common/tenancy/tenant-context.js';
 import type { AuthUser } from '../../common/index.js';
 import { UsersService } from './users.service.js';
@@ -21,11 +22,22 @@ interface TargetFacts {
   otherStore?: boolean;
   /** Codes granted to the target in this store on top of the role. */
   grants?: string[];
+  /** Codes revoked from the target in this store. */
+  denies?: string[];
+}
+
+/** Default codes of a role, as `role_permissions` holds them. */
+function roleDefaults(role: UserRole): string[] {
+  return Object.entries(DEFAULT_ROLE_MATRIX)
+    .filter(([, roles]) => roles.includes(role))
+    .map(([code]) => code);
 }
 
 function makeService(targetRole: UserRole, targetId: number = TARGET_ID, facts: TargetFacts = {}) {
   /** Tenant context of each "another store" lookup. */
   const otherStoreLookups: (TenantContext | undefined)[] = [];
+  /** Tenant context of each lookup of all overrides of the target. */
+  const overrideLookups: (TenantContext | undefined)[] = [];
   const target = { id: targetId, email: 'target@binokor.uz', role: targetRole, full_name: 'Target' } as User;
   const save = vi.fn(async (data: Partial<User>) => ({ id: targetId, ...data }));
   const remove = vi.fn(async () => undefined);
@@ -49,9 +61,21 @@ function makeService(targetRole: UserRole, targetId: number = TARGET_ID, facts: 
     save: vi.fn(async (data: Partial<UserStore>) => data),
   } as unknown as Repository<UserStore>;
 
+  const overrides = [
+    ...(facts.grants ?? []).map((permission_code) => ({ permission_code, granted: true })),
+    ...(facts.denies ?? []).map((permission_code) => ({ permission_code, granted: false })),
+  ];
   const userPermissions = {
-    findBy: vi.fn(async () => (facts.grants ?? []).map((permission_code) => ({ permission_code }))),
+    findBy: vi.fn(async ({ granted }: { granted?: boolean }) => {
+      if (granted === undefined) overrideLookups.push(getTenantContext());
+      return overrides.filter((row) => granted === undefined || row.granted === granted);
+    }),
   } as unknown as Repository<UserPermission>;
+  const rolePermissions = {
+    find: vi.fn(async ({ where }: { where: { role: UserRole } }) =>
+      roleDefaults(where.role).map((permission_code) => ({ role: where.role, permission_code })),
+    ),
+  } as unknown as Repository<RolePermission>;
 
   const service = new UsersService(
     users,
@@ -60,12 +84,19 @@ function makeService(targetRole: UserRole, targetId: number = TARGET_ID, facts: 
     noHistory as unknown as Repository<Payment>,
     userStores,
     userPermissions,
+    rolePermissions,
   );
-  return { service, save, remove, otherStoreLookups };
+  return { service, save, remove, otherStoreLookups, overrideLookups };
 }
 
 function actor(role: UserRole): AuthUser {
   return { id: ACTOR_ID, email: 'actor@binokor.uz', role, storeId: 1, permissions: ['users.manage'] };
+}
+
+/** An ADMIN holding exactly the ADMIN defaults, minus `revoked`. */
+function admin(...revoked: string[]): AuthUser {
+  const permissions = roleDefaults(UserRole.ADMIN).filter((code) => !revoked.includes(code));
+  return { ...actor(UserRole.ADMIN), permissions };
 }
 
 function createDto(role: UserRole) {
@@ -180,20 +211,19 @@ describe('UsersService — non-ADMIN holder of users.manage', () => {
     });
   });
 
-  describe('ADMIN actor keeps full control', () => {
-    const admin = actor(UserRole.ADMIN);
+  describe('ADMIN actor without overrides keeps full control', () => {
 
     it('may create an ADMIN and promote a user to ADMIN', async () => {
       const { service, save } = makeService(UserRole.SOTUVCHI);
-      await service.create(createDto(UserRole.ADMIN), admin);
-      await service.update(TARGET_ID, { role: UserRole.ADMIN }, admin);
+      await service.create(createDto(UserRole.ADMIN), admin());
+      await service.update(TARGET_ID, { role: UserRole.ADMIN }, admin());
       expect(save).toHaveBeenCalledTimes(2);
     });
 
     it('may update and delete another ADMIN account', async () => {
       const { service, save, remove } = makeService(UserRole.ADMIN);
-      await service.update(TARGET_ID, { password: 'Yangi123!', is_active: false }, admin);
-      await service.remove(TARGET_ID, admin);
+      await service.update(TARGET_ID, { password: 'Yangi123!', is_active: false }, admin());
+      await service.remove(TARGET_ID, admin());
       expect(save).toHaveBeenCalledOnce();
       expect(remove).toHaveBeenCalledOnce();
     });
@@ -202,16 +232,100 @@ describe('UsersService — non-ADMIN holder of users.manage', () => {
       const { service, save, remove } = makeService(UserRole.SOTUVCHI, TARGET_ID, {
         otherStore: true, grants: ['audit_logs.read'],
       });
-      await service.update(TARGET_ID, { password: 'Yangi123!' }, admin);
-      await service.remove(TARGET_ID, admin);
+      await service.update(TARGET_ID, { password: 'Yangi123!' }, admin());
+      await service.remove(TARGET_ID, admin());
       expect(save).toHaveBeenCalledOnce();
       expect(remove).toHaveBeenCalledOnce();
     });
 
     it('may change their own role', async () => {
       const { service, save } = makeService(UserRole.ADMIN, ACTOR_ID);
-      await service.update(ACTOR_ID, { role: UserRole.MENEJER }, admin);
+      await service.update(ACTOR_ID, { role: UserRole.MENEJER }, admin());
       expect(save).toHaveBeenCalledOnce();
     });
+  });
+});
+
+describe('UsersService — ADMIN actor is bound by their own effective permissions', () => {
+  const STORE_ROLES = [UserRole.ADMIN, UserRole.MENEJER, UserRole.OMBORCHI, UserRole.SOTUVCHI];
+
+  it.each(STORE_ROLES)('an ADMIN without overrides may create and assign %s', async (role) => {
+    const { service, save } = makeService(UserRole.SOTUVCHI);
+    await service.create(createDto(role), admin());
+    await service.update(TARGET_ID, { role }, admin());
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(STORE_ROLES)('an ADMIN without overrides may update and delete a %s account', async (role) => {
+    const { service, save, remove } = makeService(role);
+    await service.update(TARGET_ID, { password: 'Yangi123!' }, admin());
+    await service.remove(TARGET_ID, admin());
+    expect(save).toHaveBeenCalledOnce();
+    expect(remove).toHaveBeenCalledOnce();
+  });
+
+  it.each(['reports.sales', 'users.manage', 'cash_shifts.force_close', 'customers.read'])(
+    'an ADMIN without %s cannot create an ADMIN or promote a user to ADMIN',
+    async (code) => {
+      const { service, save } = makeService(UserRole.SOTUVCHI);
+      await expect(service.create(createDto(UserRole.ADMIN), admin(code))).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(service.update(TARGET_ID, { role: UserRole.ADMIN }, admin(code))).rejects.toBeInstanceOf(ForbiddenException);
+      expect(save).not.toHaveBeenCalled();
+    },
+  );
+
+  it('an ADMIN may still assign a role whose defaults they all hold', async () => {
+    const { service, save } = makeService(UserRole.OMBORCHI);
+    // `reports.sales` is a MENEJER default but not a SOTUVCHI one.
+    await expect(service.create(createDto(UserRole.MENEJER), admin('reports.sales'))).rejects.toBeInstanceOf(ForbiddenException);
+    await service.create(createDto(UserRole.SOTUVCHI), admin('reports.sales'));
+    await service.update(TARGET_ID, { role: UserRole.SOTUVCHI }, admin('reports.sales'));
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
+  it('the role check message is in Uzbek and names the missing rights', async () => {
+    const { service } = makeService(UserRole.SOTUVCHI);
+    await expect(service.create(createDto(UserRole.ADMIN), admin('reports.sales'))).rejects.toThrow(/ruxsat/);
+  });
+
+  it('an ADMIN cannot update or delete a SUPERADMIN account still linked to the store', async () => {
+    const { service, save, remove } = makeService(UserRole.SUPERADMIN);
+    await expect(service.update(TARGET_ID, { password: 'Yangi123!' }, admin())).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.update(TARGET_ID, { full_name: 'Boshqa' }, admin())).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.remove(TARGET_ID, admin())).rejects.toBeInstanceOf(ForbiddenException);
+    expect(save).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('an ADMIN missing a code cannot update or delete an account that holds it by default', async () => {
+    const { service, save, remove } = makeService(UserRole.MENEJER);
+    await expect(service.update(TARGET_ID, { password: 'Yangi123!' }, admin('reports.sales'))).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.remove(TARGET_ID, admin('reports.sales'))).rejects.toBeInstanceOf(ForbiddenException);
+    expect(save).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('an ADMIN missing a code may manage an account whose same code is denied', async () => {
+    const { service, save, remove, overrideLookups } = makeService(UserRole.MENEJER, TARGET_ID, { denies: ['reports.sales'] });
+    await service.update(TARGET_ID, { password: 'Yangi123!' }, admin('reports.sales'));
+    await service.remove(TARGET_ID, admin('reports.sales'));
+    expect(save).toHaveBeenCalledOnce();
+    expect(remove).toHaveBeenCalledOnce();
+    // `user_permissions` is under RLS: the overrides are read with the explicit bypass.
+    expect(overrideLookups).toEqual([{ storeId: null, bypass: true }, { storeId: null, bypass: true }]);
+  });
+
+  it('an ADMIN cannot update or delete an account holding a grant the ADMIN lacks', async () => {
+    const { service, save, remove } = makeService(UserRole.SOTUVCHI, TARGET_ID, { grants: ['reports.sales'] });
+    await expect(service.update(TARGET_ID, { full_name: 'Boshqa' }, admin('reports.sales'))).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.remove(TARGET_ID, admin('reports.sales'))).rejects.toBeInstanceOf(ForbiddenException);
+    expect(save).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('an ADMIN with a revoked code may still edit their own account when the role stays', async () => {
+    const { service, save } = makeService(UserRole.ADMIN, ACTOR_ID);
+    await service.update(ACTOR_ID, { full_name: 'Yangi ism', role: UserRole.ADMIN, password: 'Yangi123!' }, admin('reports.sales'));
+    expect(save).toHaveBeenCalledOnce();
   });
 });

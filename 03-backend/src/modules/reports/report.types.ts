@@ -52,7 +52,8 @@ export interface DashboardReport {
   unpaid_delta?: number;
   sales_chart: { month: string; amount: number }[];
   category_share: { name: string; amount: number; percent: number }[];
-  recent_orders: DashboardRecentOrder[];
+  /** Absent when the caller lacks `orders.read`. */
+  recent_orders?: DashboardRecentOrder[];
   low_stock_items: {
     product_id: number;
     product_name: string;
@@ -97,7 +98,8 @@ export interface SalesReport {
     unit: string;
     revenue: number;
   }[];
-  top_customers: {
+  /** Absent when the caller lacks `customers.read`. */
+  top_customers?: {
     customer_id: number;
     full_name: string;
     order_count: number;

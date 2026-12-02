@@ -9,7 +9,7 @@ import {
   UnitConversion, User, UserRole, UserStore, Warehouse,
 } from '../../database/entities/index.js';
 import {
-  addStableOrder, canSeeCustomerContact, canSeeCustomerContactForDelivery, computeLineVat, paginated,
+  addStableOrder, canSeeCustomerContact, canSeeCustomerContactForDelivery, computeLineVat, holdsCustomersRead, paginated,
   resolvePriceIncludesVat, resolveTierPrice, type AuthUser, type ListMeta,
 } from '../../common/index.js';
 import { FiscalService } from '../fiscal/fiscal.service.js';
@@ -283,7 +283,7 @@ export class OrdersService {
     // `findOne`/`loadDetail` orqali BITTA buyurtma tafsilotida ishlaydi.
     const data: OrderListItem[] = rows.map((order) => ({
       ...pickOrder(order),
-      customer: order.customer ? this.pickCustomer(order.customer, role) : undefined,
+      customer: order.customer ? this.pickCustomer(order.customer, role, currentUser.permissions) : undefined,
       warehouse: order.warehouse ? this.pickWarehouse(order.warehouse) : undefined,
       user: order.user ? this.pickUser(order.user) : undefined,
       delivery_user: order.delivery_user ? this.pickUser(order.delivery_user) : undefined,
@@ -1142,11 +1142,11 @@ export class OrdersService {
    * BIR XIL qoida — `canSeeCustomerContact`). RO'YXATDA (`findAll`) FAQAT
    * shu funksiya ishlatiladi — kontekstli yetkazish istisnosi YO'Q.
    */
-  private pickCustomer(customer: Customer, role: UserRole): CustomerBrief {
+  private pickCustomer(customer: Customer, role: UserRole, permissions: readonly string[] | undefined): CustomerBrief {
     const brief: CustomerBrief = {
       id: customer.id, full_name: customer.full_name, type: customer.type, phone: customer.phone,
     };
-    if (!canSeeCustomerContact(role)) delete brief.phone;
+    if (!canSeeCustomerContact(role) || !holdsCustomersRead(permissions)) delete brief.phone;
     return brief;
   }
 
@@ -1160,6 +1160,9 @@ export class OrdersService {
    *
    * Umumiy qoida (`canSeeCustomerContact`) bo'shashtirilmaydi — bu funksiya
    * `pickCustomer`dan ALOHIDA, faqat shu kontekstda chaqiriladi.
+   *
+   * Without `customers.read` the contact stays hidden even for an assigned
+   * delivery: the exception widens role masking, not a revoked permission.
    */
   private pickCustomerDetail(customer: Customer, order: Order, currentUser: AuthUser): CustomerDetailBrief {
     const brief: CustomerDetailBrief = {
@@ -1171,7 +1174,10 @@ export class OrdersService {
     };
     const isAssignedUnfinishedDelivery =
       order.delivery_user_id === currentUser.id && order.delivery_status !== DeliveryStatus.YETKAZILDI;
-    if (!canSeeCustomerContactForDelivery(currentUser.role, isAssignedUnfinishedDelivery)) {
+    if (
+      !holdsCustomersRead(currentUser.permissions)
+      || !canSeeCustomerContactForDelivery(currentUser.role, isAssignedUnfinishedDelivery)
+    ) {
       delete brief.phone;
       delete brief.address;
     }

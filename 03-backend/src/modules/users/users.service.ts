@@ -5,7 +5,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Not, Repository } from 'typeorm';
 import bcrypt from 'bcrypt';
 import {
-  Order, Payment, StockMovement, User, UserPermission, UserRole, UserStore,
+  Order, Payment, RolePermission, StockMovement, User, UserPermission, UserRole, UserStore,
 } from '../../database/entities/index.js';
 import { addStableOrder, paginated, type AuthUser, type ListMeta } from '../../common/index.js';
 import { runWithTenantContext } from '../../common/tenancy/tenant-context.js';
@@ -45,6 +45,7 @@ export class UsersService {
     @InjectRepository(Payment) private readonly payments: Repository<Payment>,
     @InjectRepository(UserStore) private readonly userStores: Repository<UserStore>,
     @InjectRepository(UserPermission) private readonly userPermissions: Repository<UserPermission>,
+    @InjectRepository(RolePermission) private readonly rolePermissions: Repository<RolePermission>,
   ) {}
 
   async findAll(dto: QueryUserDto, currentUser: AuthUser): Promise<{ data: User[]; meta: ListMeta }> {
@@ -86,14 +87,37 @@ export class UsersService {
     return user;
   }
 
-  /** `users.manage` can be granted to any role, so it must not lead to manager or admin rights. */
-  private assertMayAssignRole(role: UserRole, currentUser: AuthUser): void {
-    if (currentUser.role === UserRole.ADMIN || STAFF_ROLES.includes(role)) return;
+  /**
+   * `users.manage` can be granted to any role, so it must not lead to manager or admin rights.
+   * An ADMIN may assign a role only if they hold every default code of it, so an
+   * ADMIN whose rights were cut cannot get them back through a new account.
+   */
+  private async assertMayAssignRole(role: UserRole, currentUser: AuthUser): Promise<void> {
+    if (currentUser.role === UserRole.ADMIN) {
+      const missing = this.missingFrom(await this.roleDefaults(role), currentUser);
+      if (missing.length > 0) {
+        throw new ForbiddenException(
+          `Bu rolni bera olmaysiz — rolning quyidagi ruxsatlari sizda yo'q: ${missing.join(', ')}`,
+        );
+      }
+      return;
+    }
+    if (STAFF_ROLES.includes(role)) return;
     throw new ForbiddenException('Bu rolni faqat ADMIN bera oladi — siz omborchi yoki sotuvchi rolini bera olasiz');
   }
 
   private async assertMayManage(target: User, currentUser: AuthUser): Promise<void> {
-    if (currentUser.role === UserRole.ADMIN) return;
+    if (currentUser.role === UserRole.ADMIN) {
+      // Own account: its permissions are the actor's own, nothing to gain.
+      if (target.id === currentUser.id) return;
+      const missing = this.missingFrom(await this.effectivePermissions(target, currentUser.storeId), currentUser);
+      if (missing.length > 0) {
+        throw new ForbiddenException(
+          `Bu hisobni o'zgartira yoki o'chira olmaysiz — unda sizda yo'q ruxsatlar bor: ${missing.join(', ')}`,
+        );
+      }
+      return;
+    }
     const mayManage = STAFF_ROLES.includes(target.role)
       && (target.id === currentUser.id || !(await this.hasWiderAccess(target.id, currentUser)));
     if (!mayManage) {
@@ -120,8 +144,37 @@ export class UsersService {
     return grants.some((grant) => !own.has(grant.permission_code));
   }
 
+  private async roleDefaults(role: UserRole): Promise<string[]> {
+    const rows = await this.rolePermissions.find({ where: { role } });
+    return rows.map((row) => row.permission_code);
+  }
+
+  /**
+   * The target's effective permissions in the actor's store, by the formula of
+   * `JwtStrategy`: role defaults plus granted overrides minus denied ones.
+   */
+  private async effectivePermissions(target: User, storeId: number | null): Promise<string[]> {
+    const effective = new Set(await this.roleDefaults(target.role));
+    // `user_permissions` is under RLS: read with the explicit bypass, limited to
+    // this one user and the actor's store.
+    const overrides = await runWithTenantContext({ storeId: null, bypass: true }, () =>
+      this.userPermissions.findBy({ user_id: target.id, store_id: storeId ?? -1 }),
+    );
+    for (const override of overrides) {
+      if (override.granted) effective.add(override.permission_code);
+      else effective.delete(override.permission_code);
+    }
+    return [...effective];
+  }
+
+  /** Codes of `codes` that the actor does not hold. */
+  private missingFrom(codes: string[], currentUser: AuthUser): string[] {
+    const own = new Set(currentUser.permissions ?? []);
+    return codes.filter((code) => !own.has(code)).sort();
+  }
+
   async create(dto: CreateUserDto, currentUser: AuthUser): Promise<User> {
-    this.assertMayAssignRole(dto.role, currentUser);
+    await this.assertMayAssignRole(dto.role, currentUser);
 
     const exists = await this.users.findOne({ where: { email: dto.email } });
     if (exists) throw new ConflictException('Bu email allaqachon band');
@@ -160,7 +213,7 @@ export class UsersService {
       if (currentUser.role !== UserRole.ADMIN && id === currentUser.id) {
         throw new ForbiddenException("O'z rolingizni o'zgartira olmaysiz");
       }
-      this.assertMayAssignRole(dto.role, currentUser);
+      await this.assertMayAssignRole(dto.role, currentUser);
     }
 
     if (dto.email !== undefined && dto.email !== user.email) {

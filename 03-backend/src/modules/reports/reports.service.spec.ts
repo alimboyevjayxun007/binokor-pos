@@ -18,7 +18,13 @@ import {
   Product, Stock, Store, Unit, User, UserRole, Warehouse,
 } from '../../database/entities/index.js';
 import { createTestDataSource } from '../../../test/helpers/test-datasource.js';
+import { DEFAULT_ROLE_MATRIX } from '../../common/permissions/default-role-matrix.js';
 import { ReportsService } from './reports.service.js';
+
+/** Default permissions of a role, as the controller passes them for a user without overrides. */
+function defaultsOf(role: UserRole): string[] {
+  return Object.entries(DEFAULT_ROLE_MATRIX).filter(([, roles]) => roles.includes(role)).map(([code]) => code);
+}
 
 const SUFFIX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -183,7 +189,7 @@ describe('ReportsService.sales — DAT-02 (COGS tarixiy tannarxdan hisoblanadi)'
   }, 60_000);
 
   it("ikki xil tannarxli sotuv uchun jami COGS/tushum/sof foyda to'g'ri (oi.purchase_price, bugungi narx EMAS)", async () => {
-    const report = await service.sales({ warehouseId }, storeId);
+    const report = await service.sales({ warehouseId }, storeId, defaultsOf(UserRole.ADMIN));
 
     expect(report.total_revenue).toBe(EXPECTED_REVENUE);
     expect(report.net_profit).toBe(EXPECTED_REVENUE - EXPECTED_COST);
@@ -338,17 +344,17 @@ describe('ReportsService.dashboard — SOTUVCHI faqat o\'z sotuvini ko\'radi (qo
   }, 60_000);
 
   it("SOTUVCHI A — monthly_sales FAQAT o'z sotuviga (A) teng", async () => {
-    const report = await service.dashboard(UserRole.SOTUVCHI, sotuvchiAId, storeId);
+    const report = await service.dashboard(UserRole.SOTUVCHI, sotuvchiAId, storeId, defaultsOf(UserRole.SOTUVCHI));
     expect(report.monthly_sales).toBe(AMOUNT_A);
   });
 
   it("SOTUVCHI B — monthly_sales FAQAT o'z sotuviga (B) teng", async () => {
-    const report = await service.dashboard(UserRole.SOTUVCHI, sotuvchiBId, storeId);
+    const report = await service.dashboard(UserRole.SOTUVCHI, sotuvchiBId, storeId, defaultsOf(UserRole.SOTUVCHI));
     expect(report.monthly_sales).toBe(AMOUNT_B);
   });
 
   it("ADMIN — monthly_sales butun do'kon aylanmasi, A+B yig'indisidan kam emas", async () => {
-    const report = await service.dashboard(UserRole.ADMIN, adminUserId, storeId);
+    const report = await service.dashboard(UserRole.ADMIN, adminUserId, storeId, defaultsOf(UserRole.ADMIN));
     expect(report.monthly_sales).toBeGreaterThanOrEqual(AMOUNT_A + AMOUNT_B);
   });
 
@@ -358,7 +364,7 @@ describe('ReportsService.dashboard — SOTUVCHI faqat o\'z sotuvini ko\'radi (qo
    * BUTUNLAY olib tashlanishi kerak (UI darajasida yashirish yetarli emas).
    */
   it("OMBORCHI — monthly_sales/monthly_sales_delta/unpaid_amount/unpaid_delta javobda YO'Q", async () => {
-    const report = await service.dashboard(UserRole.OMBORCHI, adminUserId, storeId);
+    const report = await service.dashboard(UserRole.OMBORCHI, adminUserId, storeId, defaultsOf(UserRole.OMBORCHI));
     expect(report).not.toHaveProperty('monthly_sales');
     expect(report).not.toHaveProperty('monthly_sales_delta');
     expect(report).not.toHaveProperty('unpaid_amount');
@@ -371,7 +377,7 @@ describe('ReportsService.dashboard — SOTUVCHI faqat o\'z sotuvini ko\'radi (qo
 
   it('ADMIN/MENEJER/SOTUVCHI — moliyaviy KPI maydonlari bor', async () => {
     for (const role of [UserRole.ADMIN, UserRole.MENEJER, UserRole.SOTUVCHI]) {
-      const report = await service.dashboard(role, adminUserId, storeId);
+      const report = await service.dashboard(role, adminUserId, storeId, defaultsOf(role));
       expect(report).toHaveProperty('monthly_sales');
       expect(report).toHaveProperty('unpaid_amount');
     }
@@ -499,7 +505,7 @@ describe("ReportsService.sales — RET-08 (naqd oqimi TOLOV/QAYTARISH)", () => {
   it("naqd oqimi TOLOV va QAYTARISH yig'indisini to'g'ri ayiradi (netto 0)", async () => {
     const from = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const to = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-    const report = await service.sales({ from, to, warehouseId }, storeId);
+    const report = await service.sales({ from, to, warehouseId }, storeId, defaultsOf(UserRole.ADMIN));
     expect(report.net_cash_flow).toBe(0);
   });
 
@@ -525,7 +531,7 @@ describe("ReportsService.sales — RET-08 (naqd oqimi TOLOV/QAYTARISH)", () => {
 
     const from = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const to = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-    const report = await service.sales({ from, to, warehouseId }, storeId);
+    const report = await service.sales({ from, to, warehouseId }, storeId, defaultsOf(UserRole.ADMIN));
     // Order1: +10_000 -10_000 = 0; Order2: +5_000 => jami 5_000.
     expect(report.net_cash_flow).toBe(5_000);
 

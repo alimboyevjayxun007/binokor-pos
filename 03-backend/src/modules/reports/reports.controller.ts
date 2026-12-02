@@ -19,7 +19,7 @@ export class ReportsController {
   @RequirePermission('reports.dashboard')
   @ApiOperation({ summary: 'Boshqaruv paneli statistikasi' })
   dashboard(@CurrentUser() user: AuthUser) {
-    return this.reports.dashboard(user.role, user.id, user.storeId);
+    return this.reports.dashboard(user.role, user.id, user.storeId, user.permissions ?? []);
   }
 
   /**
@@ -30,7 +30,7 @@ export class ReportsController {
   @RequirePermission('reports.sales')
   @ApiOperation({ summary: "Sotuv hisoboti (sana oralig'i)" })
   sales(@Query() dto: SalesQueryDto, @CurrentUser() user: AuthUser) {
-    return this.reports.sales(dto, user.storeId);
+    return this.reports.sales(dto, user.storeId, user.permissions ?? []);
   }
 
   /**

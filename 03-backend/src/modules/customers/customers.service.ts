@@ -1,4 +1,6 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException,
+} from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository, SelectQueryBuilder } from 'typeorm';
 import {
@@ -175,6 +177,11 @@ export class CustomersService {
    * hech narsa yozilmaydi).
    */
   async payDebt(id: number, dto: CustomerPaymentDto, actor: AuthUser): Promise<CustomerWithStats> {
+    // The lump payment writes order payments, so it also needs the order payment
+    // permission: revoking `orders.payments.create` must close this path too.
+    if (!(actor.permissions ?? []).includes('orders.payments.create')) {
+      throw new ForbiddenException("Buyurtmaga to'lov qabul qilish ruxsatingiz yo'q");
+    }
     if (dto.amount <= 0) {
       throw new BadRequestException("To'lov summasi noldan katta bo'lishi kerak");
     }

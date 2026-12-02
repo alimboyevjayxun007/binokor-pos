@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { canSeeCustomerContact, canSeeFinancialKpi, CRITICAL_STOCK_SQL } from '../../common/index.js';
+import {
+  canSeeCustomerContact, canSeeFinancialKpi, CRITICAL_STOCK_SQL, holdsCustomersRead,
+} from '../../common/index.js';
 import { Not, Repository } from 'typeorm';
 import {
   Category, Order, OrderItem, OrderStatus, Payment, Product, Stock, UserRole,
@@ -71,7 +73,13 @@ export class ReportsService {
    * do'kon qarzini qaytarardi (bir funksiya ichida himoya darajasi
    * nomuvofiq edi).
    */
-  async dashboard(role: UserRole, userId: number, storeId: number | null): Promise<DashboardReport> {
+  async dashboard(
+    role: UserRole, userId: number, storeId: number | null, permissions: readonly string[],
+  ): Promise<DashboardReport> {
+    // `recent_orders` is order data and carries customer contact: it follows
+    // `orders.read` and `customers.read`, so a revoke does not leave it open here.
+    const canReadOrders = permissions.includes('orders.read');
+    const canSeeContact = holdsCustomersRead(permissions) && canSeeCustomerContact(role);
     const now = new Date();
     const monthStart = startOfMonth(now);
     const nextMonthStart = addMonths(now, 1);
@@ -104,12 +112,14 @@ export class ReportsService {
       this.sumUnpaid(storeId, salesOwnerId),
       this.buildSalesChart(now, storeId),
       this.buildCategoryShare(storeId),
-      this.orders.find({
-        where: { status: Not(OrderStatus.BEKOR_QILINGAN), store_id: storeId ?? -1 },
-        relations: { customer: true, warehouse: true, user: true },
-        order: { created_at: 'DESC' },
-        take: 5,
-      }),
+      canReadOrders
+        ? this.orders.find({
+            where: { status: Not(OrderStatus.BEKOR_QILINGAN), store_id: storeId ?? -1 },
+            relations: { customer: true, warehouse: true, user: true },
+            order: { created_at: 'DESC' },
+            take: 5,
+          })
+        : Promise.resolve([]),
     ]);
 
     const report: DashboardReport = {
@@ -129,7 +139,7 @@ export class ReportsService {
       unpaid_delta: 0,
       sales_chart: salesChart,
       category_share: categoryShare,
-      recent_orders: recentOrders.map((order) => this.toRecentOrder(order, role)),
+      recent_orders: recentOrders.map((order) => this.toRecentOrder(order, canSeeContact)),
       low_stock_items: lowStockItems,
     };
 
@@ -140,6 +150,8 @@ export class ReportsService {
     // raqamlarni bemalol o'qiy olardi. UI'da yashirish himoya emas (SEC-02/
     // SEC-05 bilan bir xil tur xato), shuning uchun endi maydonlarning O'ZI
     // javobdan olib tashlanadi (`delete`, `0`/`null` emas).
+    if (!canReadOrders) delete report.recent_orders;
+
     if (!canSeeFinancialKpi(role)) {
       delete report.monthly_sales;
       delete report.monthly_sales_delta;
@@ -158,7 +170,7 @@ export class ReportsService {
    * qoida — `canSeeCustomerContact` — qo'llanadi, qolgan bog'lanishlar esa
    * `orders.service.ts` dagi kabi qisqartiriladi.
    */
-  private toRecentOrder(order: Order, role: UserRole): DashboardRecentOrder {
+  private toRecentOrder(order: Order, canSeeContact: boolean): DashboardRecentOrder {
     return {
       id: order.id,
       order_number: order.order_number,
@@ -174,21 +186,24 @@ export class ReportsService {
       note: order.note,
       created_at: order.created_at,
       updated_at: order.updated_at,
-      customer: order.customer ? this.pickRecentCustomer(order.customer, role) : undefined,
+      customer: order.customer ? this.pickRecentCustomer(order.customer, canSeeContact) : undefined,
       warehouse: order.warehouse ? { id: order.warehouse.id, name: order.warehouse.name } : undefined,
       user: order.user ? { id: order.user.id, full_name: order.user.full_name } : undefined,
     };
   }
 
-  /** `OrdersService.pickCustomer` bilan bir xil — `phone` OMBORCHI uchun BUTUNLAY olib tashlanadi. */
+  /**
+   * Same rule as `OrdersService.pickCustomer`: `phone` is removed entirely for
+   * OMBORCHI and for a caller without `customers.read`.
+   */
   private pickRecentCustomer(
     customer: Order['customer'],
-    role: UserRole,
+    canSeeContact: boolean,
   ): NonNullable<DashboardRecentOrder['customer']> {
     const brief: NonNullable<DashboardRecentOrder['customer']> = {
       id: customer.id, full_name: customer.full_name, type: customer.type, phone: customer.phone,
     };
-    if (!canSeeCustomerContact(role)) delete brief.phone;
+    if (!canSeeContact) delete brief.phone;
     return brief;
   }
 
@@ -374,7 +389,9 @@ export class ReportsService {
 
   /* =========================== GET /reports/sales ========================== */
 
-  async sales(dto: SalesQueryDto, storeId: number | null): Promise<SalesReport> {
+  async sales(dto: SalesQueryDto, storeId: number | null, permissions: readonly string[]): Promise<SalesReport> {
+    // `top_customers` names customers and their turnover: it follows `customers.read`.
+    const canReadCustomers = holdsCustomersRead(permissions);
     const categoryIds = await this.descendantCategoryIds(dto.categoryId, storeId);
 
     // RET-08 — naqd oqimi `payments` jadvalidan to'g'ridan-to'g'ri, `orders`
@@ -432,18 +449,20 @@ export class ReportsService {
         .addOrderBy('p.id', 'DESC')
         .limit(6)
         .getRawMany<{ product_id: string; name: string; unit: string; quantity: string; revenue: string }>(),
-      base()
-        .innerJoin('o.customer', 'customer')
-        .select('customer.id', 'customer_id')
-        .addSelect('customer.full_name', 'full_name')
-        .addSelect('COUNT(DISTINCT oi.order_id)', 'order_count')
-        .addSelect(`SUM(${PRORATED_REVENUE_SQL})`, 'total')
-        .groupBy('customer.id')
-        .addGroupBy('customer.full_name')
-        .orderBy('total', 'DESC')
-        .addOrderBy('customer.id', 'DESC')
-        .limit(6)
-        .getRawMany<{ customer_id: string; full_name: string; order_count: string; total: string }>(),
+      canReadCustomers
+        ? base()
+            .innerJoin('o.customer', 'customer')
+            .select('customer.id', 'customer_id')
+            .addSelect('customer.full_name', 'full_name')
+            .addSelect('COUNT(DISTINCT oi.order_id)', 'order_count')
+            .addSelect(`SUM(${PRORATED_REVENUE_SQL})`, 'total')
+            .groupBy('customer.id')
+            .addGroupBy('customer.full_name')
+            .orderBy('total', 'DESC')
+            .addOrderBy('customer.id', 'DESC')
+            .limit(6)
+            .getRawMany<{ customer_id: string; full_name: string; order_count: string; total: string }>()
+        : Promise.resolve([]),
     ]);
 
     const totalRevenue = num(totals?.revenue);
@@ -461,7 +480,7 @@ export class ReportsService {
       ? num(lastTwo[lastTwo.length - 1]!.revenue) - num(lastTwo[lastTwo.length - 1]!.cost)
       : 0;
 
-    return {
+    const report: SalesReport = {
       total_revenue: totalRevenue,
       order_count: orderCount,
       average_check: averageCheck(totalRevenue, orderCount),
@@ -488,6 +507,8 @@ export class ReportsService {
         total: num(r.total),
       })),
     };
+    if (!canReadCustomers) delete report.top_customers;
+    return report;
   }
 
   /** `categoryId` + uning bevosita bolalari (mahsulotlar ro'yxati filtri bilan bir xil mantiq). */

@@ -38,3 +38,13 @@ export function canSeeCustomerContactForDelivery(
 ): boolean {
   return canSeeCustomerContact(role) || isAssignedUnfinishedDelivery;
 }
+
+/**
+ * Customer data embedded in other responses (orders, dashboard, sales report)
+ * follows the caller's `customers.read` permission: once it is revoked, those
+ * endpoints must not keep exposing what `/customers` no longer shows. Role
+ * masking above still applies on top of this.
+ */
+export function holdsCustomersRead(permissions: readonly string[] | undefined): boolean {
+  return permissions?.includes('customers.read') ?? false;
+}
