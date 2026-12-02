@@ -12,8 +12,8 @@ API = "http://localhost:3000/api/v1"
 # The script writes data, so it accepts only a test database. A plain name is
 # required because `psql -d` also takes connection strings, which could contain
 # "test" and still point at another database.
-# This covers the queries below only: the writes go through the API into
-# whatever database the server on port 3000 uses, which is not verified here.
+# The writes go through the API, so `verify_server_database()` below also checks
+# that the server on port 3000 uses this same database before the first write.
 DB_NAME = os.environ.get("PG_DB", "binokor_test")
 if not re.fullmatch(r"[A-Za-z0-9_-]+", DB_NAME) or "test" not in DB_NAME.lower():
     sys.exit(f"Refusing to run: PG_DB='{DB_NAME}' is not a test database name. "
@@ -75,6 +75,28 @@ def check(nom: str, shart: bool, kutilgan: str, olingan: str):
         print(f"      kutilgan: {kutilgan}")
         print(f"      olingan:  {olingan}")
 
+
+def verify_server_database():
+    """Stops unless the server on port 3000 reports the database named in PG_DB.
+
+    Everything after this point writes through the API, so the target has to be
+    known first. `GET /health/database` is public, read-only and answers 404 in
+    production, so a server that cannot confirm its database is refused too.
+    """
+    try:
+        with urllib.request.urlopen(API + "/health/database") as r:
+            server_db = json.loads(r.read())["data"]["database"]
+    except urllib.error.HTTPError as e:
+        sys.exit(f"Refusing to run: GET /health/database answered {e.code}. The server must be "
+                 "a current build with NODE_ENV other than production.")
+    except (urllib.error.URLError, OSError, KeyError, ValueError) as e:
+        sys.exit(f"Refusing to run: cannot read the server's database from {API}: {e}")
+    if server_db != DB_NAME:
+        sys.exit(f"Refusing to run: the server uses database '{server_db}', but PG_DB is "
+                 f"'{DB_NAME}'. Start the server with DB_NAME={DB_NAME}.")
+
+
+verify_server_database()
 
 print("\n=== 1. AUTENTIFIKATSIYA ===")
 st, r = api("POST", "/auth/login", {"email": "admin@binokor.uz", "password": "Parol123!"})

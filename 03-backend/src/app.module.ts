@@ -40,6 +40,7 @@ import { FiscalModule } from './modules/fiscal/fiscal.module.js';
 import { CashShiftsModule } from './modules/cash-shifts/cash-shifts.module.js';
 import { ShopConfigModule } from './modules/shop-config/shop-config.module.js';
 import { SuperadminModule } from './modules/superadmin/superadmin.module.js';
+import { HealthModule } from './modules/health/health.module.js';
 
 @Module({
   imports: [
@@ -109,6 +110,8 @@ import { SuperadminModule } from './modules/superadmin/superadmin.module.js';
     ShopConfigModule,
     // PRM-01/02/04/06/07 — SUPERADMIN ruxsat boshqaruvi (`/superadmin/*`).
     SuperadminModule,
+    // Public, non-production `GET /health/database` for the integration script.
+    HealthModule,
   ],
   providers: [
     // Tartib muhim: avval so'rov tezligi, keyin autentifikatsiya, keyin rol tekshiruvi.

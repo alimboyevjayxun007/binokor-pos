@@ -21,6 +21,7 @@ import type { Type } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DataSource } from 'typeorm';
 import { ROLES_KEY } from '../decorators/roles.decorator.js';
+import { IS_PUBLIC_KEY } from '../decorators/public.decorator.js';
 import { REQUIRE_PERMISSION_KEY } from '../decorators/require-permission.decorator.js';
 import { UserRole } from '../../database/entities/enums.js';
 import { ROUTE_PERMISSION_MAP } from './route-permission-map.js';
@@ -33,6 +34,9 @@ const SOURCE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 const AUTH_SELF_SERVICE = [
   'register', 'login', 'refresh', 'selectStore', 'logout', 'me', 'exportMyData', 'updateProfile', 'changePassword',
 ].map((handler) => `AuthController.${handler}`);
+
+/** Unauthenticated routes (`@Public()`): no user exists, so no role or permission applies. */
+const PUBLIC_ROUTES = ['HealthController.database'];
 
 /** Mapped routes that stay undecorated: open to all roles, and SUPERADMIN needs them. */
 const OPEN_ROUTES = ['UnitsController.findAll', 'ShopConfigController.getReceiptConfig'];
@@ -251,14 +255,14 @@ describe('PRM — default matrix, role_permissions and route guards stay consist
     it('every handler is either mapped or an explicit exemption', () => {
       const unaccounted = allHandlers
         .filter((h) => !mappedIds.has(h.id))
-        .filter((h) => !AUTH_SELF_SERVICE.includes(h.id) && !(h.controller.name in SUPERADMIN_CONTROLLERS))
+        .filter((h) => !AUTH_SELF_SERVICE.includes(h.id) && !PUBLIC_ROUTES.includes(h.id) && !(h.controller.name in SUPERADMIN_CONTROLLERS))
         .map((h) => h.id);
       expect(unaccounted).toEqual([]);
     });
 
     it('every listed exemption still exists', () => {
       const existing = new Set(allHandlers.map((h) => h.id));
-      expect([...AUTH_SELF_SERVICE, ...OPEN_ROUTES].filter((id) => !existing.has(id))).toEqual([]);
+      expect([...AUTH_SELF_SERVICE, ...PUBLIC_ROUTES, ...OPEN_ROUTES].filter((id) => !existing.has(id))).toEqual([]);
       const names = discovered.controllers.map((c) => c.name);
       expect(Object.keys(SUPERADMIN_CONTROLLERS).filter((name) => !names.includes(name))).toEqual([]);
     });
@@ -275,6 +279,13 @@ describe('PRM — default matrix, role_permissions and route guards stay consist
 
     it.each(OPEN_ROUTES)('%s stays undecorated', (id) => {
       const handler = allHandlers.find((h) => h.id === id)!;
+      expect(effectiveMetadata(REQUIRE_PERMISSION_KEY, handler)).toBeUndefined();
+      expect(effectiveMetadata(ROLES_KEY, handler)).toBeUndefined();
+    });
+
+    it.each(PUBLIC_ROUTES)('%s is @Public() and carries no role or permission guard', (id) => {
+      const handler = allHandlers.find((h) => h.id === id)!;
+      expect(effectiveMetadata(IS_PUBLIC_KEY, handler)).toBe(true);
       expect(effectiveMetadata(REQUIRE_PERMISSION_KEY, handler)).toBeUndefined();
       expect(effectiveMetadata(ROLES_KEY, handler)).toBeUndefined();
     });

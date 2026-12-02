@@ -193,15 +193,20 @@ shu bazaga ulaydi (3000-port bo'sh bo'lishi kerak):
 ./tekshiruvlar.sh --integratsiya 1
 ```
 
-`testlar/integratsiya-test.py` ning standart bazasi — `binokor_test`. `PG_DB` oddiy baza nomi
-bo'lmasa yoki unda `test` so'zi uchramasa, skript birorta so'rov yubormasdan to'xtaydi.
+`testlar/integratsiya-test.py` ning standart bazasi — `binokor_test`. Skript birorta yozishdan
+oldin ikki narsani tekshiradi va mos kelmasa so'rov yubormasdan to'xtaydi:
 
-> ⚠️ Skriptni **to'g'ridan-to'g'ri yuritmang**. `PG_DB` faqat `psql` tekshiruvlari bazasini
-> tanlaydi; ma'lumot API orqali 3000-portdagi server qaysi bazaga ulangan bo'lsa, o'shanga
-> yoziladi. Skript buni **tekshirmaydi**: `npm run start:dev` bilan ko'tarilgan server
-> `binokor_db` ga ulangan bo'lsa, yozuvlar haqiqiy bazaga tushadi.
+1. `PG_DB` oddiy baza nomi bo'lishi va unda `test` so'zi uchrashi shart.
+2. 3000-portdagi server aynan shu bazaga ulangan bo'lishi shart. Skript buni ochiq, faqat o'qiladigan
+   `GET /api/v1/health/database` dan oladi (`current_database()`). Endpoint `NODE_ENV=production`
+   da 404 qaytaradi, shuning uchun production serveriga qarshi skript yurmaydi. Eski build yoki
+   javob bermagan server ham rad etiladi.
 
-Baza nomi himoyasining tekshiruvi (server ham, baza ham kerak emas):
+> ⚠️ Serverni test bazasida ko'taring: `DB_NAME=binokor_test npm run start:dev`. `.env` dagi
+> `binokor_db` bilan ko'tarilgan server bo'lsa skript to'xtaydi. Baribir uni `tekshiruvlar.sh`
+> orqali yuriting, u hamma narsani o'zi tayyorlaydi.
+
+Himoyaning tekshiruvi (server ham, baza ham kerak emas; HTTP va `psql` soxta):
 
 ```bash
 python3 04-database/testlar/test_db_guard.py
