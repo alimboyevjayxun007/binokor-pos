@@ -99,7 +99,8 @@ export default function CustomersPage() {
   // SEC-05 — permissions are always read from `useAuth()` at render time, so a
   // button appears only for a user allowed to call its endpoint.
   const user = useAuth((s) => s.user);
-  const canAcceptPayment = can(user, 'customers.payments.create');
+  // POST /customers/:id/payments settles orders, so it needs both codes.
+  const canAcceptPayment = can(user, 'customers.payments.create') && can(user, 'orders.payments.create');
   const canCreateCustomer = can(user, 'customers.create');
   const canEditCustomer = can(user, 'customers.update');
   const canDeleteCustomer = can(user, 'customers.delete');
@@ -433,7 +434,7 @@ export default function CustomersPage() {
                         <td>
                           <RowActions>
                             {/* RET-04/SEC-05 — settle the total debt FIFO: only for a customer
-                                in debt AND with `customers.payments.create`. */}
+                                in debt AND with `customers.payments.create` + `orders.payments.create`. */}
                             {customer.debt > 0 && canAcceptPayment ? (
                               <button type="button" className="icon-btn" aria-label="To'lov qabul qilish" onClick={() => openPayModal(customer)}>
                                 <HandCoins size={16} />

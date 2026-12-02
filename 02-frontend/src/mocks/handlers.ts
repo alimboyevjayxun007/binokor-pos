@@ -11,11 +11,13 @@ import {
   payments, products, stock, suppliers, supplierPayments, supplies, supplyItems, units, users,
   warehouses, warehouseTransfers, warehouseTransferItems, nextId,
 } from './db';
+import { canPayCustomerDebt, maskDashboard, maskOrderCustomer, maskSalesReport } from './masking';
 import { rolePermissions } from './permissions';
 import type {
   AuditLog, CashShift, Category, Customer, DashboardReport, Order, OrderItem, Product, SalesReport,
   StockLevel, StockMovement, Supplier, Supply, SupplyItem, User, Warehouse, WarehouseTransfer,
 } from '@/shared/types/domain';
+import type { PermissionCode } from '@/shared/types/permissions';
 
 const BASE = '/api/v1';
 
@@ -232,6 +234,16 @@ const sessionUser = (request: Request): User | null => {
   if (!header?.startsWith('Bearer ')) return null;
   const id = Number(header.slice(`Bearer ${TOKEN_PREFIX}`.length));
   return users.find((u) => u.id === id && u.is_active) ?? null;
+};
+
+/**
+ * Effective codes of the session user (role defaults, as in `GET /auth/me`).
+ * `null` for an unknown user: handlers that never required a session keep
+ * answering such requests unmasked, as before.
+ */
+const sessionPermissions = (request: Request): readonly PermissionCode[] | null => {
+  const user = sessionUser(request);
+  return user ? rolePermissions(user.role) : null;
 };
 
 function requireAuth(request: Request, path: string) {
@@ -1245,6 +1257,10 @@ const customerHandlers = [
   http.post(`${BASE}/customers/:id/payments`, async ({ request, params }) => {
     await delay(250);
     const id = Number(params.id);
+    const permissions = sessionPermissions(request);
+    if (permissions && !canPayCustomerDebt(permissions)) {
+      return fail(403, 'Bu amalni bajarish uchun huquqingiz yetarli emas', 'Forbidden', `/customers/${id}/payments`);
+    }
     const customer = customers.find((c) => c.id === id);
     if (!customer) return notFound(`/customers/${id}`, 'Mijoz topilmadi');
 
@@ -1318,11 +1334,13 @@ const orderHandlers = [
     return ok(candidates);
   }),
 
-  http.get(`${BASE}/orders/:id`, async ({ params }) => {
+  http.get(`${BASE}/orders/:id`, async ({ request, params }) => {
     await delay(180);
     const order = orders.find((o) => o.id === Number(params.id));
     if (!order) return notFound(`/orders/${params.id}`, 'Sotuv topilmadi');
-    return ok(hydrateOrder(order, true));
+    const permissions = sessionPermissions(request);
+    const hydrated = hydrateOrder(order, true);
+    return ok(permissions ? maskOrderCustomer(hydrated, permissions) : hydrated);
   }),
 
   http.get(`${BASE}/orders`, async ({ request }) => {
@@ -1359,7 +1377,9 @@ const orderHandlers = [
     }
 
     rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
-    return list(rows.map((o) => hydrateOrder(o)), url);
+    const permissions = sessionPermissions(request);
+    const hydrated = rows.map((o) => hydrateOrder(o));
+    return list(permissions ? hydrated.map((o) => maskOrderCustomer(o, permissions)) : hydrated, url);
   }),
 
   http.post(`${BASE}/orders`, async ({ request }) => {
@@ -1726,7 +1746,7 @@ const fiscalHandlers = [
 const monthKey = (iso: string) => iso.slice(0, 7);
 
 const reportHandlers = [
-  http.get(`${BASE}/reports/dashboard`, async () => {
+  http.get(`${BASE}/reports/dashboard`, async ({ request }) => {
     await delay(350);
     const now = new Date();
     const thisMonth = monthKey(now.toISOString());
@@ -1804,7 +1824,8 @@ const reportHandlers = [
       recent_orders: [...valid].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 5).map((o) => hydrateOrder(o)),
       low_stock_items: lowStockItems,
     };
-    return ok(report);
+    const permissions = sessionPermissions(request);
+    return ok(permissions ? maskDashboard(report, permissions) : report);
   }),
 
   http.get(`${BASE}/reports/sales`, async ({ request }) => {
@@ -1897,7 +1918,8 @@ const reportHandlers = [
         .slice(0, 6)
         .map(([id, v]) => ({ customer_id: id, full_name: customerOf(id)?.full_name ?? '', order_count: v.count, total: v.total })),
     };
-    return ok(report);
+    const permissions = sessionPermissions(request);
+    return ok(permissions ? maskSalesReport(report, permissions) : report);
   }),
 ];
 

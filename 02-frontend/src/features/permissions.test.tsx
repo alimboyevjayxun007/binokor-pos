@@ -35,12 +35,26 @@ const { fake, getListMock, getItemMock, postItemMock, patchItemMock } = vi.hoist
     created_at: '2026-01-01T10:00:00.000Z', updated_at: '', items: [], payments: [], fiscal_status: 'XATOLIK',
     delivery_status: 'TAYINLANDI', delivery_user_id: 7, customer: { id: 1, full_name: 'Test Mijoz', type: 'JISMONIY' },
   };
+  const dashboard = {
+    monthly_sales: 1, monthly_sales_delta: 0, active_customers: 1, active_customers_delta: 0, low_stock_count: 0,
+    low_stock_delta: 0, unpaid_amount: 1, unpaid_delta: 0, sales_chart: [], category_share: [],
+    recent_orders: [order], low_stock_items: [],
+  };
+  const sales = {
+    total_revenue: 1, order_count: 1, average_check: 1, net_profit: 1, net_profit_delta: 0,
+    monthly: [{ month: '2026-01', revenue: 100000, profit: 50000 }],
+    top_products: [{ product_id: 1, name: 'Sement M400', quantity: 1, unit: 'qop', revenue: 100000 }],
+    top_customers: [{ customer_id: 1, full_name: 'Test Mijoz', order_count: 1, total: 100000 }],
+  };
   const state = {
     product: product as Record<string, unknown>,
     customer: customer as Record<string, unknown>,
+    order: order as Record<string, unknown>,
+    dashboard: dashboard as Record<string, unknown>,
+    sales: sales as Record<string, unknown>,
     openShift: true,
     shiftOwner: 1,
-    initial: { product, customer },
+    initial: { product, customer, order, dashboard, sales },
   };
 
   function list(url: string): unknown[] {
@@ -51,7 +65,7 @@ const { fake, getListMock, getItemMock, postItemMock, patchItemMock } = vi.hoist
       case '/units': return [{ id: 1, name: 'Qop', short_name: 'qop' }];
       case '/suppliers': return [supplier];
       case '/customers': return [state.customer];
-      case '/orders': return [order];
+      case '/orders': return [state.order];
       case '/stock': return [{
         product_id: 1, sku: 'SM-001', name: 'Sement M400', unit: 'qop', min_stock: 5, total: 50, level: 'YETARLI',
         value: 1000, per_warehouse: [{ warehouse_id: 1, warehouse_name: 'Markaziy ombor', quantity: 50 }],
@@ -77,16 +91,9 @@ const { fake, getListMock, getItemMock, postItemMock, patchItemMock } = vi.hoist
 
   function item(url: string): unknown {
     switch (url) {
-      case '/reports/dashboard': return {
-        monthly_sales: 1, monthly_sales_delta: 0, active_customers: 1, active_customers_delta: 0, low_stock_count: 0,
-        low_stock_delta: 0, unpaid_amount: 1, unpaid_delta: 0, sales_chart: [], category_share: [],
-        recent_orders: [order], low_stock_items: [],
-      };
-      case '/reports/sales': return {
-        total_revenue: 1, order_count: 1, average_check: 1, net_profit: 1, net_profit_delta: 0,
-        monthly: [], top_products: [], top_customers: [],
-      };
-      case '/orders/1': return order;
+      case '/reports/dashboard': return state.dashboard;
+      case '/reports/sales': return state.sales;
+      case '/orders/1': return state.order;
       case '/orders/delivery-candidates': return [{ id: 7, full_name: 'Yetkazuvchi', role: 'OMBORCHI' }];
       case '/fiscal/orders/1': return { order_id: 1, fiscal_status: 'XATOLIK', receipts: [] };
       case '/config/receipt': return { legal_name: 'X', inn: null, address: null, phone: null, fiscal_module_number: null };
@@ -239,7 +246,9 @@ const PLACES: Place[] = [
   { name: 'customer create', page: 'customers', code: 'customers.create', without: 'OMBORCHI', find: () => button('Yangi mijoz') },
   { name: 'customer edit', page: 'customers', code: 'customers.update', without: 'OMBORCHI', find: () => button('Tahrirlash') },
   { name: 'customer delete', page: 'customers', code: 'customers.delete', without: 'SOTUVCHI', find: () => button("O'chirish") },
-  { name: 'customer pay debt', page: 'customers', code: 'customers.payments.create', without: 'OMBORCHI', find: () => button("To'lov qabul qilish") },
+  { name: 'customer pay debt', page: 'customers', code: 'customers.payments.create', without: 'OMBORCHI', also: ['orders.payments.create'], find: () => button("To'lov qabul qilish") },
+  // POST /customers/:id/payments also requires `orders.payments.create`.
+  { name: 'customer pay debt (order payments)', page: 'customers', code: 'orders.payments.create', without: 'OMBORCHI', also: ['customers.payments.create'], find: () => button("To'lov qabul qilish") },
   { name: 'new order add customer', page: 'newOrder', code: 'customers.create', without: 'OMBORCHI', find: () => button("Yangi mijoz qo'shish") },
   { name: 'category create', page: 'categories', code: 'categories.manage', without: 'SOTUVCHI', find: () => button('Yangi kategoriya') },
   { name: 'category edit', page: 'categories', code: 'categories.manage', without: 'SOTUVCHI', find: () => button('Tahrirlash') },
@@ -268,6 +277,9 @@ const PLACES: Place[] = [
   { name: 'profile order count', page: 'profile', code: 'orders.read', without: 'SUPERADMIN', find: () => text('Jami sotuvlar') },
   { name: 'profile activity', page: 'profile', code: 'stock_movements.read', without: 'SUPERADMIN', find: () => text('Oxirgi faoliyat') },
   { name: 'dashboard "all orders"', page: 'dashboard', code: 'orders.read', without: 'SUPERADMIN', find: () => button("Hammasini ko'rish") },
+  { name: 'dashboard recent orders', page: 'dashboard', code: 'orders.read', without: 'SUPERADMIN', find: () => text('Oxirgi sotuvlar') },
+  { name: 'reports top customers', page: 'reports', code: 'customers.read', without: 'SUPERADMIN', also: ['reports.sales'], find: () => text('Eng faol mijozlar') },
+  { name: 'reports customers CSV', page: 'reports', code: 'customers.read', without: 'SUPERADMIN', also: ['reports.sales'], find: () => button('Mijozlar CSV') },
 ];
 
 beforeEach(() => {
@@ -277,6 +289,9 @@ beforeEach(() => {
   patchItemMock.mockClear();
   fake.product = fake.initial.product;
   fake.customer = fake.initial.customer;
+  fake.order = fake.initial.order;
+  fake.dashboard = fake.initial.dashboard;
+  fake.sales = fake.initial.sales;
   fake.openShift = true;
   fake.shiftOwner = 1;
 });
@@ -577,5 +592,86 @@ describe('UsersPage — only an ADMIN actor manages ADMIN accounts', () => {
     const user = userEvent.setup();
     await user.click(adminRow.getByRole('button', { name: 'Tahrirlash' }));
     expect(within(screen.getByRole('dialog')).getByRole('option', { name: 'Administrator' })).toBeInTheDocument();
+  });
+});
+
+describe('fields the backend omits without the permission', () => {
+  const omit = (source: Record<string, unknown>, key: string) =>
+    Object.fromEntries(Object.entries(source).filter(([name]) => name !== key));
+  const noUndefinedText = () => expect(document.body.textContent).not.toContain('undefined');
+
+  it.each<UserRole>(['ADMIN', 'MENEJER', 'OMBORCHI', 'SOTUVCHI'])(
+    'default %s still sees the recent orders card',
+    async (role) => {
+      signIn(role);
+      pages.dashboard();
+      expect(await screen.findByText('Oxirgi sotuvlar')).toBeInTheDocument();
+      expect(await screen.findByText('SOT-2026-000001')).toBeInTheDocument();
+    },
+  );
+
+  it('dashboard without recent_orders renders and hides the card instead of an empty table', async () => {
+    fake.dashboard = omit(fake.initial.dashboard, 'recent_orders');
+    signIn('ADMIN');
+    pages.dashboard();
+    expect(await screen.findByText('Faol mijozlar')).toBeInTheDocument();
+    await settled();
+    expect(text('Oxirgi sotuvlar')).not.toBeInTheDocument();
+    expect(text('Raqam')).not.toBeInTheDocument();
+    expect(text('Kritik qoldiqlar')).toBeInTheDocument();
+  });
+
+  it('dashboard recent order without the customer phone shows the name', async () => {
+    signIn('ADMIN', { revoke: ['customers.read'] });
+    pages.dashboard();
+    expect(await screen.findByText('Test Mijoz')).toBeInTheDocument();
+    noUndefinedText();
+  });
+
+  it.each<UserRole>(['ADMIN', 'MENEJER'])('default %s still sees top customers and their CSV', async (role) => {
+    signIn(role);
+    pages.reports();
+    expect(await screen.findByText('Eng faol mijozlar')).toBeInTheDocument();
+    expect(screen.getByText('Test Mijoz')).toBeInTheDocument();
+    expect(button('Mijozlar CSV')).toBeEnabled();
+  });
+
+  it('reports without top_customers hide the block and its CSV export', async () => {
+    fake.sales = omit(fake.initial.sales, 'top_customers');
+    signIn('ADMIN');
+    pages.reports();
+    expect(await screen.findByText("Eng ko'p sotilgan mahsulotlar")).toBeInTheDocument();
+    expect(text('Eng faol mijozlar')).not.toBeInTheDocument();
+    expect(button('Mijozlar CSV')).not.toBeInTheDocument();
+    expect(button('Mahsulotlar CSV')).toBeEnabled();
+  });
+
+  it('orders list renders an order whose customer has no contact fields', async () => {
+    signIn('ADMIN', { revoke: ['customers.read'] });
+    pages.orders();
+    expect(await screen.findByText('SOT-2026-000001')).toBeInTheDocument();
+    expect(screen.getAllByText('Test Mijoz').length).toBeGreaterThan(0);
+    noUndefinedText();
+  });
+
+  it('order detail without customer contact fields renders and shows no contact rows', async () => {
+    signIn('ADMIN', { revoke: ['customers.read'] });
+    pages.order();
+    expect(await screen.findByText('Yetkazish')).toBeInTheDocument();
+    await settled();
+    expect(text('Mijoz telefoni')).not.toBeInTheDocument();
+    expect(text('Yetkazish manzili')).not.toBeInTheDocument();
+    noUndefinedText();
+  });
+
+  it('order detail still shows the customer contact when it is present', async () => {
+    fake.order = {
+      ...fake.initial.order,
+      customer: { id: 1, full_name: 'Test Mijoz', type: 'JISMONIY', phone: '+998901112233', address: 'Chilonzor' },
+    };
+    signIn('ADMIN');
+    pages.order();
+    expect(await screen.findByText('+998901112233')).toBeInTheDocument();
+    expect(screen.getByText('Chilonzor')).toBeInTheDocument();
   });
 });

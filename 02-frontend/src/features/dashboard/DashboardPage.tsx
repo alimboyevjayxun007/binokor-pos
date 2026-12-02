@@ -53,6 +53,9 @@ export default function DashboardPage() {
   });
 
   const categoryTotal = data?.category_share.reduce((sum, c) => sum + c.amount, 0) ?? 0;
+  // `recent_orders` is omitted by the backend without `orders.read`: the card
+  // is hidden rather than rendered as an empty table.
+  const showRecentOrders = canViewOrders && (!data || data.recent_orders !== undefined);
 
   return (
     <>
@@ -248,41 +251,43 @@ export default function DashboardPage() {
           </div>
 
           {/* Pastki qator: Oxirgi sotuvlar + Kritik qoldiqlar */}
-          <div className="grid grid-cols-1 xl:grid-cols-[2fr_1fr] gap-5">
-            <Card>
-              <CardHeader
-                title="Oxirgi sotuvlar"
-                action={canViewOrders ? (
-                  <Link to="/orders"><Button variant="ghost" size="sm">Hammasini ko'rish</Button></Link>
-                ) : undefined}
-              />
-              {isLoading || !data ? (
-                <Skeleton height={240} />
-              ) : (
-                <div className="table-wrap" style={{ boxShadow: 'none' }}>
-                  <Table className="dash-table">
-                    <thead>
-                      <tr>
-                        <th>Raqam</th>
-                        <th>Mijoz</th>
-                        <th className="table__num">Summa</th>
-                        <th>Holat</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.recent_orders.slice(0, 5).map((order) => (
-                        <tr key={order.id}>
-                          <td><Link to={`/orders/${order.id}`}>{order.order_number}</Link></td>
-                          <td>{order.customer?.full_name ?? '—'}</td>
-                          <td className="table__num"><Num>{formatMoney(order.total_amount)}</Num></td>
-                          <td><OrderStatusBadge value={order.status} /></td>
+          <div className={`grid grid-cols-1 gap-5${showRecentOrders ? ' xl:grid-cols-[2fr_1fr]' : ''}`}>
+            {showRecentOrders ? (
+              <Card>
+                <CardHeader
+                  title="Oxirgi sotuvlar"
+                  action={canViewOrders ? (
+                    <Link to="/orders"><Button variant="ghost" size="sm">Hammasini ko'rish</Button></Link>
+                  ) : undefined}
+                />
+                {isLoading || !data ? (
+                  <Skeleton height={240} />
+                ) : (
+                  <div className="table-wrap" style={{ boxShadow: 'none' }}>
+                    <Table className="dash-table">
+                      <thead>
+                        <tr>
+                          <th>Raqam</th>
+                          <th>Mijoz</th>
+                          <th className="table__num">Summa</th>
+                          <th>Holat</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </Table>
-                </div>
-              )}
-            </Card>
+                      </thead>
+                      <tbody>
+                        {(data.recent_orders ?? []).slice(0, 5).map((order) => (
+                          <tr key={order.id}>
+                            <td><Link to={`/orders/${order.id}`}>{order.order_number}</Link></td>
+                            <td>{order.customer?.full_name ?? '—'}</td>
+                            <td className="table__num"><Num>{formatMoney(order.total_amount)}</Num></td>
+                            <td><OrderStatusBadge value={order.status} /></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </Table>
+                  </div>
+                )}
+              </Card>
+            ) : null}
 
             <Card>
               <CardHeader title="Kritik qoldiqlar" />

@@ -557,8 +557,10 @@ export interface Order {
    * `address` FAQAT bitta buyurtma tafsilotida (`GET /orders/:id`), va
    * FAQAT tayinlangan OMBORCHI uchun ochiladi (kontekstli PII istisnosi) —
    * ro'yxatda (`GET /orders`) hech qachon kelmaydi.
+   * Without `customers.read` the backend omits every contact field (`phone`,
+   * `address`, ...); only `id`, `full_name` and `type` remain.
    */
-  customer?: Pick<Customer, 'id' | 'full_name' | 'type' | 'phone'> & { address?: string | null };
+  customer?: Pick<Customer, 'id' | 'full_name' | 'type'> & { phone?: string | null; address?: string | null };
   warehouse?: Pick<Warehouse, 'id' | 'name'>;
   user?: Pick<User, 'id' | 'full_name'>;
   delivery_user?: Pick<User, 'id' | 'full_name'>;
@@ -612,7 +614,8 @@ export interface DashboardReport {
   unpaid_delta?: number;
   sales_chart: { month: string; amount: number }[];
   category_share: { name: string; amount: number; percent: number }[];
-  recent_orders: Order[];
+  /** Absent without `orders.read`; the customer `phone` is absent without `customers.read`. */
+  recent_orders?: Order[];
   low_stock_items: {
     product_id: number;
     product_name: string;
@@ -641,7 +644,8 @@ export interface SalesReport {
     unit: string;
     revenue: number;
   }[];
-  top_customers: {
+  /** Absent without `customers.read`. */
+  top_customers?: {
     customer_id: number;
     full_name: string;
     order_count: number;

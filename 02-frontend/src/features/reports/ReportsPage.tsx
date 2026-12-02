@@ -40,7 +40,7 @@ function buildParams(filters: SalesFilters): Record<string, unknown> {
 }
 
 type TopProductItem = SalesReport['top_products'][number];
-type TopCustomerItem = SalesReport['top_customers'][number];
+type TopCustomerItem = NonNullable<SalesReport['top_customers']>[number];
 
 /**
  * "Oylar kesimida tushum va foyda" grafigining legendasi — maketga
@@ -93,6 +93,8 @@ export default function ReportsPage() {
   const [applied, setApplied] = useState<SalesFilters>(createDefaultFilters);
 
   const appliedParams = buildParams(applied);
+  // `top_customers` needs `customers.read`; the backend omits the field otherwise.
+  const canSeeCustomers = can(user, 'customers.read');
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: qk.reports.sales(appliedParams),
@@ -127,12 +129,16 @@ export default function ReportsPage() {
     downloadCsv(csvFileName('eng-kop-sotilgan-mahsulotlar'), data.top_products, TOP_PRODUCTS_CSV);
   };
 
+  const topCustomers = canSeeCustomers ? data?.top_customers : undefined;
+  // While loading the export button stays (disabled), as for the products export.
+  const showCustomersExport = canSeeCustomers && (!data || topCustomers !== undefined);
+
   const handleExportCustomers = () => {
-    if (!data?.top_customers?.length) {
+    if (!topCustomers?.length) {
       toast.info("Eksport qilish uchun mijozlar ma'lumoti yo'q");
       return;
     }
-    downloadCsv(csvFileName('eng-faol-mijozlar'), data.top_customers, TOP_CUSTOMERS_CSV);
+    downloadCsv(csvFileName('eng-faol-mijozlar'), topCustomers, TOP_CUSTOMERS_CSV);
   };
 
   const handleGenerateReport = () => {
@@ -157,14 +163,16 @@ export default function ReportsPage() {
             >
               Mahsulotlar CSV
             </Button>
-            <Button
-              variant="secondary"
-              icon={<Download size={16} />}
-              onClick={handleExportCustomers}
-              disabled={!data || data.top_customers.length === 0}
-            >
-              Mijozlar CSV
-            </Button>
+            {showCustomersExport ? (
+              <Button
+                variant="secondary"
+                icon={<Download size={16} />}
+                onClick={handleExportCustomers}
+                disabled={!topCustomers || topCustomers.length === 0}
+              >
+                Mijozlar CSV
+              </Button>
+            ) : null}
             {/* FIGMA-FIX 4: mavjud bo'lmagan PDF eksportni UI da reklama
                 qilmaslik uchun tugma olib tashlandi (backlog:
                 docs/KELGUSI-BOSQICH.md). CSV eksportlari o'z joyida qoladi. */}
@@ -303,7 +311,7 @@ export default function ReportsPage() {
             </Card>
 
             {/* PASTKI QATOR */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className={`grid grid-cols-1 gap-5${topCustomers ? ' lg:grid-cols-2' : ''}`}>
               <Card>
                 <CardHeader title="Eng ko'p sotilgan mahsulotlar" />
                 <div className="table-wrap" style={{ boxShadow: 'none' }}>
@@ -330,26 +338,28 @@ export default function ReportsPage() {
                 </div>
               </Card>
 
-              <Card>
-                <CardHeader title="Eng faol mijozlar" />
-                <div className="flex flex-col gap-3">
-                  {data.top_customers.slice(0, 6).map((customer) => (
-                    <div key={customer.customer_id} className="flex items-center gap-3">
-                      <Avatar name={customer.full_name} tone={customer.full_name.startsWith('"') ? 'brand' : 'accent'} />
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate t-body-strong">{customer.full_name}</div>
-                        <div className="t-caption muted">{customer.order_count} ta sotuv</div>
+              {topCustomers ? (
+                <Card>
+                  <CardHeader title="Eng faol mijozlar" />
+                  <div className="flex flex-col gap-3">
+                    {topCustomers.slice(0, 6).map((customer) => (
+                      <div key={customer.customer_id} className="flex items-center gap-3">
+                        <Avatar name={customer.full_name} tone={customer.full_name.startsWith('"') ? 'brand' : 'accent'} />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate t-body-strong">{customer.full_name}</div>
+                          <div className="t-caption muted">{customer.order_count} ta sotuv</div>
+                        </div>
+                        <div
+                          className="flex-shrink-0 whitespace-nowrap t-body-strong"
+                          style={{ fontVariantNumeric: 'tabular-nums' }}
+                        >
+                          {formatMoney(customer.total)}
+                        </div>
                       </div>
-                      <div
-                        className="flex-shrink-0 whitespace-nowrap t-body-strong"
-                        style={{ fontVariantNumeric: 'tabular-nums' }}
-                      >
-                        {formatMoney(customer.total)}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </Card>
+                    ))}
+                  </div>
+                </Card>
+              ) : null}
             </div>
           </>
         )}
