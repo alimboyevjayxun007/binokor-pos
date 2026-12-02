@@ -1,6 +1,6 @@
 ## Joriy holat
-- Branch: fix/integration-test-db-guard (`claude` dagi `432f7b0` ustidan) | Oxirgi to'liq yashil kod commit: 1260d24
-- Faol vazifa: integratsiya skripti himoyasi (baza nomi + server bazasi) — merge va push kutmoqda; `432f7b0` (README lar) ham hali main da emas
+- Branch: fix/integration-test-db-guard (`claude` ning `77328bc` ini o'z ichiga oladi) | Oxirgi to'liq yashil kod commit: 9cd1c22 (`--integratsiya` PASS)
+- Faol vazifa: integratsiya skripti himoyasi (baza nomi + server bazasi) — `claude` ga merge va push tasdiq kutmoqda
 
 ## Oxirgi o'zgarishlar
 - 2026-12-02 | arxitektor | `GET /health/database` (ochiq, production da 404) va skriptda server bazasini solishtirish | fayllar: 03-backend/src/modules/health, app.module.ts, role-permissions-consistency.spec.ts, test/health.e2e-spec.ts, 04-database/testlar, README | testlar: ✅ `./tekshiruvlar.sh --integratsiya 1` PASS (e2e 522, integratsiya 174/174, server bazasi tekshiruvi bilan), `test_db_guard.py` 6/6
