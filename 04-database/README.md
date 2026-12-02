@@ -58,7 +58,9 @@ bilan ulanishi shart. `audit_logs` da `store_id` bor, lekin RLS ataylab yoqilmag
 
 ### ER diagramma
 
-> Diagramma 4-bosqichdagi **dastlabki 12 jadvalni** ko'rsatadi, keyin qo'shilganlar unda yo'q.
+> Diagramma barcha 28 jadval va 62 tashqi kalitni ko'rsatadi; u `sql/01-schema.sql` dan
+> `python3 04-database/erd/generate-erd.py` bilan yaratiladi. `erd.png` — `erd.html` ning
+> brauzerdagi tasviri.
 
 ![ER diagramma](erd/erd.png)
 

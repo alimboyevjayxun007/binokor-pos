@@ -1,8 +1,9 @@
 ## Joriy holat
-- Branch: fix/integration-test-db-guard (`claude` ning `77328bc` ini o'z ichiga oladi) | Oxirgi to'liq yashil kod commit: 9cd1c22 (`--integratsiya` PASS)
-- Faol vazifa: integratsiya skripti himoyasi (baza nomi + server bazasi) — `claude` ga merge va push tasdiq kutmoqda
+- Branch: claude (integratsiya himoyasi `fix/integration-test-db-guard` dan merge qilingan) | Oxirgi to'liq yashil kod commit: 9cd1c22 (`--integratsiya` PASS)
+- Faol vazifa: integratsiya skripti himoyasi + ER diagramma — reviewer va main ga merge/push tasdiq kutmoqda
 
 ## Oxirgi o'zgarishlar
+- 2026-12-02 | arxitektor | ER diagramma 28 jadval / 62 FK ga yangilandi, sxemadan generator qo'shildi | fayllar: 04-database/erd/*, 04-database/README.md | testlar: kod o'zgarmadi
 - 2026-12-02 | arxitektor | `GET /health/database` (ochiq, production da 404) va skriptda server bazasini solishtirish | fayllar: 03-backend/src/modules/health, app.module.ts, role-permissions-consistency.spec.ts, test/health.e2e-spec.ts, 04-database/testlar, README | testlar: ✅ `./tekshiruvlar.sh --integratsiya 1` PASS (e2e 522, integratsiya 174/174, server bazasi tekshiruvi bilan), `test_db_guard.py` 6/6
 - 2026-12-01 | arxitektor | `integratsiya-test.py`: standart baza `binokor_test`, nomida `test` yo'q yoki oddiy nom bo'lmagan `PG_DB` so'rovlardan oldin rad etiladi | fayllar: 04-database/testlar, 04-database/README.md | testlar: ✅ `test_db_guard.py` 3/3; to'liq integratsiya yuritilmagan (worktree da env fayli va `node_modules` yo'q)
 - 2026-12-01 | arxitektor | 02, 03, 04 README lari kod bilan moslandi | fayllar: */README.md | testlar: kod o'zgarmadi
@@ -40,7 +41,7 @@
   - Foydalanuvchilar sahifasida himoyalangan STAFF qatorida tugma ko'rinadi, 403 qaytadi
 - Reviewer (oldingi), past: port tekshiruvi faqat 127.0.0.1; seed himoyasi faqat users/products/orders ni sanaydi va chaqiruvi testsiz; `04-database/README.md` `--wipe` ni aytmaydi; seed yiqilsa integratsiya davom etadi; kontekst o'rnatilayotganda `error` listener yo'q; `prod:check` `DB_APP_USER` ni tekshirmaydi; `--integratsiya` `--bazani-saqla` bilan ham bazani tozalaydi
 - E2E specs o'zidan keyin to'liq tozalamaydi; darvoza bazani qayta yaratadi.
-- Eskirgan hujjatlar: `ACCEPTANCE-2.md` holat belgilari (PRM-08 dan tashqari), `PROBLEM_FIX_27_10_2026.md` dagi NestJS 11; `04-database/erd/` faqat dastlabki 12 jadval; `04-database/hisobotlar/` 4-bosqich natijasi.
+- Eskirgan hujjatlar: `ACCEPTANCE-2.md` holat belgilari (PRM-08 dan tashqari), `PROBLEM_FIX_27_10_2026.md` dagi NestJS 11; `04-database/hisobotlar/` 4-bosqich natijasi.
 - Birinchi superadmin uchun skript yo'q, faqat qo'lda SQL (README, 4-qadam).
 - Darvozaning `binokor_db` qator soni muallif bazasiga mos; boshqa o'rnatishda `--db-kutilgan` kerak.
 - Bir marta kuzatilgan 12 talik e2e yiqilishi — sababi noma'lum.

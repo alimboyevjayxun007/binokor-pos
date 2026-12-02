@@ -1,61 +1,184 @@
 %% BINOKOR — ma'lumotlar bazasi ER diagrammasi
 %% Qurilish materiallarini sotish va ombor hisobini yuritish tizimi
-%% PostgreSQL 18 · 12 jadval · 17 tashqi kalit
+%% PostgreSQL 18 · 28 jadval · 62 tashqi kalit
+%% Manba: 04-database/sql/01-schema.sql. Qayta yaratish: python3 04-database/erd/generate-erd.py
+%% Bog'lanish yozuvi — tashqi kalit ustuni. ||--o{ : majburiy, |o--o{ : ixtiyoriy.
 %%
 %% Ko'rish: https://mermaid.live  yoki  04-database/erd/erd.html
 
 erDiagram
-    users ||--o{ orders : "rasmiylashtiradi"
-    users ||--o{ payments : "qabul qiladi"
-    users ||--o{ stock_movements : "bajaradi"
-    users ||--o{ warehouses : "boshqaradi"
+    %% --- Foydalanuvchi, do'kon va ruxsatlar
+    users ||--o{ user_stores : "user_id"
+    stores ||--o{ user_stores : "store_id"
+    permissions ||--o{ role_permissions : "permission_code"
+    users ||--o{ user_permissions : "user_id"
+    stores ||--o{ user_permissions : "store_id"
+    permissions ||--o{ user_permissions : "permission_code"
+    users |o--o{ user_permissions : "granted_by"
+    %% --- Ma'lumotnoma va mahsulot
+    categories |o--o{ categories : "parent_id"
+    stores ||--o{ categories : "store_id"
+    units ||--o{ products : "unit_id"
+    suppliers |o--o{ products : "supplier_id"
+    categories ||--o{ products : "category_id"
+    units ||--o{ products : "base_unit_id"
+    stores ||--o{ products : "store_id"
+    products ||--o{ unit_conversions : "product_id"
+    units ||--o{ unit_conversions : "unit_id"
+    products ||--o{ product_prices : "product_id"
+    %% --- Ta'minot
+    stores ||--o{ suppliers : "store_id"
+    suppliers ||--o{ supplies : "supplier_id"
+    warehouses ||--o{ supplies : "warehouse_id"
+    users ||--o{ supplies : "created_by"
+    stores ||--o{ supplies : "store_id"
+    supplies ||--o{ supply_items : "supply_id"
+    products ||--o{ supply_items : "product_id"
+    suppliers ||--o{ supplier_payments : "supplier_id"
+    users ||--o{ supplier_payments : "user_id"
+    %% --- Ombor
+    users |o--o{ warehouses : "manager_id"
+    stores ||--o{ warehouses : "store_id"
+    products ||--o{ stock : "product_id"
+    warehouses ||--o{ stock : "warehouse_id"
+    stores ||--o{ stock : "store_id"
+    products ||--o{ stock_movements : "product_id"
+    users ||--o{ stock_movements : "user_id"
+    warehouses ||--o{ stock_movements : "warehouse_id"
+    stores ||--o{ stock_movements : "store_id"
+    warehouses ||--o{ warehouse_transfers : "from_warehouse_id"
+    warehouses ||--o{ warehouse_transfers : "to_warehouse_id"
+    users ||--o{ warehouse_transfers : "sent_by"
+    users |o--o{ warehouse_transfers : "received_by"
+    stores ||--o{ warehouse_transfers : "store_id"
+    warehouse_transfers ||--o{ warehouse_transfer_items : "transfer_id"
+    products ||--o{ warehouse_transfer_items : "product_id"
+    %% --- Savdo va kassa
+    stores ||--o{ customers : "store_id"
+    customers ||--o{ orders : "customer_id"
+    warehouses ||--o{ orders : "warehouse_id"
+    users ||--o{ orders : "user_id"
+    users |o--o{ orders : "delivery_user_id"
+    stores ||--o{ orders : "store_id"
+    orders ||--o{ order_items : "order_id"
+    products ||--o{ order_items : "product_id"
+    units ||--o{ order_items : "unit_id"
+    stores ||--o{ order_number_counters : "store_id"
+    users ||--o{ payments : "user_id"
+    orders ||--o{ payments : "order_id"
+    warehouses ||--o{ cash_shifts : "warehouse_id"
+    users ||--o{ cash_shifts : "opened_by"
+    users |o--o{ cash_shifts : "closed_by"
+    stores ||--o{ cash_shifts : "store_id"
+    orders ||--o{ fiscal_receipts : "order_id"
+    stores ||--o{ fiscal_receipts : "store_id"
+    %% --- Nazorat
+    users |o--o{ audit_logs : "user_id"
+    stores |o--o{ audit_logs : "store_id"
 
-    categories ||--o{ categories : "ota-bola"
-    categories ||--o{ products : "guruhlaydi"
-    units ||--o{ products : "o_lchaydi"
-    suppliers ||--o{ products : "yetkazadi"
-
-    products ||--o{ stock : "qoldiq"
-    warehouses ||--o{ stock : "saqlaydi"
-
-    products ||--o{ stock_movements : "harakatlanadi"
-    warehouses ||--o{ stock_movements : "joy"
-
-    customers ||--o{ orders : "sotib oladi"
-    warehouses ||--o{ orders : "jo_natiladi"
-    orders ||--|{ order_items : "tarkibi"
-    products ||--o{ order_items : "sotiladi"
-    orders ||--o{ payments : "to_lovlari"
-
+    %% --- Foydalanuvchi, do'kon va ruxsatlar
     users {
-        serial id PK
-        varchar full_name "F.I.Sh."
-        varchar email UK "login"
-        varchar password_hash "bcrypt, select:false"
-        enum role "ADMIN|MENEJER|OMBORCHI|SOTUVCHI"
+        int id PK
+        varchar full_name
+        varchar email
+        varchar password_hash
+        enum role
         varchar phone
         boolean is_active
         timestamptz created_at
         timestamptz updated_at
     }
-
-    categories {
-        serial id PK
+    stores {
+        int id PK
         varchar name
-        varchar slug UK
-        int parent_id FK "o_ziga, SET NULL"
+        varchar legal_name
+        varchar inn
+        text address
+        varchar phone
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    user_stores {
+        int id PK
+        int user_id FK
+        int store_id FK
+        timestamptz assigned_at
+        int assigned_by
+    }
+    permissions {
+        varchar code PK
         text description
         timestamptz created_at
     }
-
-    units {
-        serial id PK
-        varchar name "kilogramm"
-        varchar short_name "kg"
+    role_permissions {
+        enum role PK
+        varchar permission_code PK, FK
+    }
+    user_permissions {
+        int id PK
+        int user_id FK
+        int store_id FK
+        varchar permission_code FK
+        boolean granted
+        int granted_by FK
+        timestamptz granted_at
     }
 
-    suppliers {
+    %% --- Ma'lumotnoma va mahsulot
+    categories {
+        int id PK
+        varchar name
+        varchar slug
+        int parent_id FK
+        text description
+        timestamptz created_at
+        int store_id FK
+    }
+    units {
+        int id PK
+        varchar name
+        varchar short_name
+    }
+    products {
+        int id PK
+        varchar sku
+        varchar name
+        int category_id FK
+        int unit_id FK
+        int supplier_id FK
+        numeric purchase_price
+        numeric sale_price
+        numeric min_stock
+        text description
+        varchar image_url
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
+        int base_unit_id FK
+        varchar mxik_code
+        varchar package_code
+        numeric vat_percent
+        boolean price_includes_vat
+        varchar barcode
+        int store_id FK
+    }
+    unit_conversions {
         serial id PK
+        int product_id FK
+        int unit_id FK
+        numeric factor_to_base
+    }
+    product_prices {
+        serial id PK
+        int product_id FK
+        varchar price_type
+        numeric price
+    }
+
+    %% --- Ta'minot
+    suppliers {
+        int id PK
         varchar name
         varchar contact_person
         varchar phone
@@ -64,100 +187,208 @@ erDiagram
         varchar inn
         boolean is_active
         timestamptz created_at
+        int store_id FK
+    }
+    supplies {
+        int id PK
+        int supplier_id FK
+        int warehouse_id FK
+        varchar invoice_number
+        numeric total_amount
+        numeric paid_amount
+        enum status
+        text note
+        int created_by FK
+        timestamptz created_at
+        int store_id FK
+    }
+    supply_items {
+        int id PK
+        int supply_id FK
+        int product_id FK
+        numeric quantity
+        numeric purchase_price
+        numeric total_price
+    }
+    supplier_payments {
+        int id PK
+        int supplier_id FK
+        numeric amount
+        int user_id FK
+        timestamptz paid_at
+        text note
     }
 
+    %% --- Ombor
     warehouses {
-        serial id PK
+        int id PK
         varchar name
         text address
-        int manager_id FK "users, SET NULL"
+        int manager_id FK
         boolean is_active
         timestamptz created_at
+        int store_id FK
     }
-
-    products {
-        serial id PK
-        varchar sku UK
-        varchar name
-        int category_id FK "RESTRICT"
-        int unit_id FK "RESTRICT"
-        int supplier_id FK "SET NULL"
-        numeric purchase_price "14,2"
-        numeric sale_price "14,2"
-        numeric min_stock "bitta ombor uchun chegara"
-        text description
-        boolean is_active
-        timestamptz created_at
-        timestamptz updated_at
-    }
-
     stock {
-        serial id PK
-        int product_id FK "CASCADE"
-        int warehouse_id FK "CASCADE"
-        numeric quantity "CHECK >= 0"
+        int id PK
+        int product_id FK
+        int warehouse_id FK
+        numeric quantity
         timestamptz updated_at
+        int store_id FK
     }
-
     stock_movements {
-        serial id PK
-        int product_id FK "RESTRICT"
-        int warehouse_id FK "RESTRICT"
-        enum type "KIRIM|CHIQIM|KORREKSIYA"
-        numeric quantity "CHECK > 0"
+        int id PK
+        int product_id FK
+        int warehouse_id FK
+        enum type
+        numeric quantity
         numeric unit_price
-        enum reference_type "ORDER|SUPPLY|MANUAL"
+        enum reference_type
         int reference_id
         text note
-        int user_id FK "RESTRICT"
+        int user_id FK
         timestamptz created_at
+        boolean is_increase
+        int store_id FK
+    }
+    warehouse_transfers {
+        int id PK
+        int from_warehouse_id FK
+        int to_warehouse_id FK
+        enum status
+        int sent_by FK
+        int received_by FK
+        timestamptz sent_at
+        timestamptz received_at
+        text note
+        int store_id FK
+    }
+    warehouse_transfer_items {
+        int id PK
+        int transfer_id FK
+        int product_id FK
+        numeric quantity
+        numeric received_quantity
     }
 
+    %% --- Savdo va kassa
     customers {
-        serial id PK
+        int id PK
         varchar full_name
-        enum type "JISMONIY|YURIDIK"
+        enum type
         varchar phone
         varchar email
         text address
         varchar inn
-        numeric debt "sotuvlardan hisoblanadi"
+        numeric debt
         timestamptz created_at
         timestamptz updated_at
+        boolean is_anonymized
+        varchar price_type
+        numeric debt_limit
+        int default_payment_days
+        int store_id FK
     }
-
     orders {
-        serial id PK
-        varchar order_number UK "SOT-2026-000001"
-        int customer_id FK "RESTRICT"
-        int warehouse_id FK "RESTRICT"
-        int user_id FK "RESTRICT"
-        enum status "YANGI|TASDIQLANGAN|YETKAZILGAN|BEKOR_QILINGAN"
-        enum payment_status "TOLANMAGAN|QISMAN|TOLANGAN"
+        int id PK
+        varchar order_number
+        int customer_id FK
+        int warehouse_id FK
+        int user_id FK
+        enum status
+        enum payment_status
         numeric subtotal
         numeric discount
-        numeric total_amount "subtotal - discount"
+        numeric total_amount
         numeric paid_amount
         text note
         timestamptz created_at
         timestamptz updated_at
+        timestamptz due_date
+        int delivery_user_id FK
+        enum delivery_status
+        timestamptz delivery_assigned_at
+        timestamptz delivery_completed_at
+        numeric vat_total
+        varchar fiscal_status
+        int fiscal_retry_count
+        timestamptz fiscal_last_retry_at
+        int store_id FK
     }
-
     order_items {
-        serial id PK
-        int order_id FK "CASCADE"
-        int product_id FK "RESTRICT"
-        numeric quantity "CHECK > 0"
-        numeric unit_price "sotuv paytidagi narx"
-        numeric total_price "quantity * unit_price"
+        int id PK
+        int order_id FK
+        int product_id FK
+        numeric quantity
+        numeric unit_price
+        numeric total_price
+        numeric purchase_price
+        int unit_id FK
+        numeric vat_percent
+        numeric vat_amount
+        numeric list_price
     }
-
+    order_number_counters {
+        int year PK
+        int last_seq
+        int store_id PK, FK
+    }
     payments {
-        serial id PK
-        int order_id FK "CASCADE"
-        numeric amount "CHECK > 0"
-        enum method "NAQD|PLASTIK|OTKAZMA"
-        int user_id FK "RESTRICT"
+        int id PK
+        int order_id FK
+        numeric amount
+        enum method
+        int user_id FK
         timestamptz paid_at
         text note
+        varchar type
+    }
+    cash_shifts {
+        serial id PK
+        int warehouse_id FK
+        int opened_by FK
+        timestamptz opened_at
+        numeric starting_cash
+        int closed_by FK
+        timestamptz closed_at
+        numeric expected_cash
+        numeric actual_cash
+        numeric difference
+        varchar status
+        boolean is_forced
+        int store_id FK
+    }
+    fiscal_receipts {
+        serial id PK
+        int order_id FK
+        varchar status
+        varchar fiscal_sign
+        varchar qr_url
+        varchar receipt_number
+        text error_message
+        int attempt_count
+        numeric total_amount
+        timestamptz created_at
+        timestamptz updated_at
+        int store_id FK
+    }
+
+    %% --- Nazorat
+    audit_logs {
+        int id PK
+        int user_id FK
+        varchar user_role
+        varchar action
+        varchar entity
+        varchar entity_id
+        varchar method
+        varchar path
+        int status_code
+        varchar ip_address
+        varchar user_agent
+        text summary
+        timestamptz created_at
+        jsonb old_value
+        int store_id FK
     }
