@@ -52,6 +52,10 @@
 ## ADR-11. ADMIN o'z ruxsatlaridan kengroq huquq bera olmaydi; olingan ruxsat ma'lumotni ham yopadi
 - **Kontekst:** ruxsati olib qo'yilgan ADMIN yangi ADMIN yaratib cheklovdan qutulardi. `orders.read`/`customers.read` olingan foydalanuvchi o'sha ma'lumotni boshqaruv paneli, sotuvlar va hisobotdan ko'rardi; `orders.payments.create` olingani `customers.payments.create` orqali to'lov yozishni to'xtatmasdi.
 - **Qaror:** ADMIN faqat standart ruxsatlari o'zida bor rolni beradi va effektiv ruxsatlari o'zinikidan kengroq hisobni o'zgartirmaydi (o'z hisobi bundan mustasno). `orders.read` bo'lmasa `recent_orders` qaytmaydi; `customers.read` bo'lmasa sotuv javoblarida mijoz telefoni va manzili, panelda telefon, hisobotda `top_customers` qaytmaydi. Mijoz qarzini to'lash `orders.payments.create` ni ham talab qiladi.
+- **Ataylab o'zgartirilmadi:**
+  - Yangi sotuvdagi boshlang'ich to'lov faqat `orders.create` ni talab qiladi. POS har sotuvda to'lov yuboradi; uni taqiqlash har sotuvni nasiyaga aylantirib, qarz limitiga urilardi. `orders.payments.create` keyingi to'lovlarni boshqaradi.
+  - Sotuvlarda mijoz ismi `customers.read` siz ham qoladi, aks holda sotuv ro'yxati ma'nosiz bo'ladi; faqat kontakt yashiriladi.
+  - Interfeys xodimning boshqa do'konga biriktirilganini yoki ADMIN ruxsatlari qisqarganini bilmaydi: bunday qatorda tugma ko'rinadi, bosilsa backend sababini aytadi (toast). Holat kam uchraydi, API ga yangi maydon qo'shish hozircha arzimaydi.
 - **Ko'p do'konli hisob:** boshqa do'konga ham biriktirilgan xodimni ADMIN o'zgartira ham, o'chira ham olmaydi (parol orqali boshqa do'konga kirish yo'li); uni faqat superadmin boshqaradi.
 - **Oqibat:** standart ruxsatli ADMIN uchun o'zgarish faqat ikkita: do'konga bog'liq qolgan SUPERADMIN hisobi va ko'p do'konli xodim hisobi endi uning qo'lida emas. Ruxsati qisqartirilgan ADMIN kengroq hisobni tahrirlashda 403 oladi. ADMIN bo'lmaganlar uchun ADR-10 o'zgarmagan.
 

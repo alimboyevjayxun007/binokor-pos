@@ -3,6 +3,7 @@
 - Faol vazifa: ruxsatlar o'rta bandlari (ADR-11) — darvoza, reviewer, so'ng main ga merge va push (foydalanuvchi oldindan tasdiqlagan)
 
 ## Oxirgi o'zgarishlar
+- 2026-12-02 | arxitektor | qarorlar qayta ko'rildi: boshlang'ich to'lov va mijoz ismi ataylab o'zgarishsiz (ADR-11) | testlar: kod o'zgarmadi
 - 2026-12-02 | arxitektor | reviewer F1: ADMIN boshqa do'konga ham biriktirilgan hisobni o'zgartira/o'chira olmaydi (faqat SUPERADMIN) | testlar: unit 386, e2e 532
 - 2026-12-02 | coder-backend + coder-frontend + arxitektor | ADMIN o'zidan kengroq huquq bera olmaydi; olingan `orders.read`/`customers.read`/`orders.payments.create` ma'lumot va to'lovni ham yopadi (ADR-11) | testlar: unit 385, e2e 532, frontend 564
 - 2026-12-02 | arxitektor | ER diagramma 28 jadval / 62 FK ga yangilandi, sxemadan generator qo'shildi | fayllar: 04-database/erd/*, 04-database/README.md | testlar: kod o'zgarmadi
@@ -32,8 +33,8 @@
 - `test_db_guard.py` darvozaga ulanmagan, qo'lda yuritiladi.
 - Qabul qilingan xavf: `users.manage` rollar orasidagi chegarani kafolatlamaydi (ADR-10).
 - Ruxsatlar, qaror kerak:
-  - past-o'rta: `POST /orders` dagi boshlang'ich to'lov `orders.payments.create` siz ham yoziladi (ADR-11 faqat qarz to'lovini qamraydi)
-  - past: `customers.read` olinganda ham mijoz ismi va summalar sotuvlar orqali ko'rinadi (ADR-11 faqat kontaktni yashiradi)
+  - past: ADMIN parol o'rnatgan xodim keyin superadmin tomonidan boshqa do'konga biriktirilsa, ADMIN parolni bilib qoladi (biriktirishda parolni majburiy almashtirish — mahsulot qarori)
+  - past: users update da tekshiruv va saqlash orasida tor poyga (ADMIN uchun ham)
   - past: `customers.read` siz, lekin mijoz yozish yoki qarz to'lash ruxsati bor foydalanuvchi o'sha javoblarda mijoz kontaktini ko'radi (faqat rol bo'yicha niqoblanadi)
   - past: mock rejim per-user override'ni ko'rsatmaydi; mockdagi `hydrateOrder` omborchiga telefon qaytaradi
   - past: `orders.delivery.assign` olgan omborchi o'ziga tayinlab mijoz telefonini ko'radi; override rol o'zgarganda saqlanadi
