@@ -1,9 +1,9 @@
 ## Joriy holat
 - Branch: fix/integration-test-db-guard (`claude` dagi `432f7b0` ustidan) | Oxirgi to'liq yashil kod commit: 1260d24
-- Faol vazifa: integratsiya skripti himoyasi (baza nomi + server bazasi) — e2e va `--integratsiya` progoni, merge va push kutmoqda; `432f7b0` (README lar) ham hali main da emas
+- Faol vazifa: integratsiya skripti himoyasi (baza nomi + server bazasi) — merge va push kutmoqda; `432f7b0` (README lar) ham hali main da emas
 
 ## Oxirgi o'zgarishlar
-- 2026-12-02 | arxitektor | `GET /health/database` (ochiq, production da 404) va skriptda server bazasini solishtirish | fayllar: 03-backend/src/modules/health, app.module.ts, role-permissions-consistency.spec.ts, test/health.e2e-spec.ts, 04-database/testlar, README | testlar: ✅ tsc, lint, `health.controller.spec.ts` 2/2, `test_db_guard.py` 6/6; ❌ yuritilmadi: e2e va DB'ga bog'liq unit spec lar (worktree da env fayli yo'q), `--integratsiya`
+- 2026-12-02 | arxitektor | `GET /health/database` (ochiq, production da 404) va skriptda server bazasini solishtirish | fayllar: 03-backend/src/modules/health, app.module.ts, role-permissions-consistency.spec.ts, test/health.e2e-spec.ts, 04-database/testlar, README | testlar: ✅ `./tekshiruvlar.sh --integratsiya 1` PASS (e2e 522, integratsiya 174/174, server bazasi tekshiruvi bilan), `test_db_guard.py` 6/6
 - 2026-12-01 | arxitektor | `integratsiya-test.py`: standart baza `binokor_test`, nomida `test` yo'q yoki oddiy nom bo'lmagan `PG_DB` so'rovlardan oldin rad etiladi | fayllar: 04-database/testlar, 04-database/README.md | testlar: ✅ `test_db_guard.py` 3/3; to'liq integratsiya yuritilmagan (worktree da env fayli va `node_modules` yo'q)
 - 2026-12-01 | arxitektor | 02, 03, 04 README lari kod bilan moslandi | fayllar: */README.md | testlar: kod o'zgarmadi
 - 2026-12-01 | arxitektor | ildiz README qayta yozildi, evolyutsiya hisobotiga 6–8-bosqichlar qo'shildi; birinchi superadmin qadamlari vaqtinchalik e2e bilan test bazasida sinaldi | fayllar: README.md, docs/EVOLYUTSIYA-HISOBOTI.md | testlar: kod o'zgarmadi
@@ -24,7 +24,7 @@
 - [ ] `.claude/worktrees/` dagi ikki eski worktree (ixtiyoriy)
 
 ## Ma'lum muammolar / bloklar
-- `integratsiya-test.py` endi serverning bazasini `GET /health/database` orqali tekshiradi (production da 404). Darvozadagi server `.env` dagi `NODE_ENV` bilan ko'tariladi: u `production` bo'lsa `--integratsiya` rad etiladi (tekshirilmagan, env fayli o'qilmadi).
+- `integratsiya-test.py` endi serverning bazasini `GET /health/database` orqali tekshiradi (production da 404). Darvoza serveri `NODE_ENV=production` bilan ko'tarilsa `--integratsiya` rad etiladi; hozirgi sozlamada ishlaydi.
 - `test_db_guard.py` darvozaga ulanmagan, qo'lda yuritiladi.
 - Qabul qilingan xavf: `users.manage` rollar orasidagi chegarani kafolatlamaydi (ADR-10).
 - Ruxsatlar, qaror kerak:
