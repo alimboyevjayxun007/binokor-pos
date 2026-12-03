@@ -1,6 +1,6 @@
 ## Joriy holat
-- Branch: claude | Oxirgi to'liq yashil kod commit: 9cd1c22; ruxsatlar o'rta bandlari darvozada
-- Faol vazifa: ruxsatlar o'rta bandlari (ADR-11) — darvoza, reviewer, so'ng main ga merge va push (foydalanuvchi oldindan tasdiqlagan)
+- Branch: main | Oxirgi to'liq yashil kod commit: 48adad5 (unit 386, e2e 532 ×3, frontend 564, integratsiya 174/174)
+- Faol vazifa: yo'q. Ruxsatlar o'rta bandlari (ADR-11) main da (2026-12-03)
 
 ## Oxirgi o'zgarishlar
 - 2026-12-02 | arxitektor | qarorlar qayta ko'rildi: boshlang'ich to'lov va mijoz ismi ataylab o'zgarishsiz (ADR-11) | testlar: kod o'zgarmadi
@@ -49,6 +49,6 @@
 - Eskirgan hujjatlar: `ACCEPTANCE-2.md` holat belgilari (PRM-08 dan tashqari), `PROBLEM_FIX_27_10_2026.md` dagi NestJS 11; `04-database/hisobotlar/` 4-bosqich natijasi.
 - Birinchi superadmin uchun skript yo'q, faqat qo'lda SQL (README, 4-qadam).
 - Darvozaning `binokor_db` qator soni muallif bazasiga mos; boshqa o'rnatishda `--db-kutilgan` kerak.
-- Bir marta kuzatilgan 12 talik e2e yiqilishi — sababi noma'lum.
+- Bir marta kuzatilgan 12 talik e2e yiqilishi — sababi noma'lum. 2026-12-03 dagi 7 talik `401` yiqilishi tizim uyqusi (tokenlar eskirgan) sababli edi — darvozani uzoq yuritishda kompyuter uyg'oq tursin.
 - Eski kod izohlari o'zbekcha, qoida inglizchani talab qiladi (tegilgan izohlar tarjima qilinadi).
 - `.claude/settings.json` dagi `./.env` naqshlari ichki env fayllarni qamramasligi mumkin (tekshirilmagan).
