@@ -168,7 +168,7 @@ export interface ProductStockRow {
   per_warehouse: StockPerWarehouse[];
   total: number;
   level: StockLevel;
-  value: number;
+  value?: number;
 }
 
 export function useProductStockRow(sku: string, enabled = true) {

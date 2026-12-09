@@ -58,6 +58,8 @@ export default function DashboardPage() {
   const showCharts = canSeeRevenueKpi && (!data || data.sales_chart !== undefined);
   // `recent_orders` is omitted by the backend without `orders.read`: the card
   // is hidden rather than rendered as an empty table.
+  // Money columns of recent orders are omitted for OMBORCHI.
+  const showRecentMoney = data?.recent_orders?.some((order) => order.total_amount !== undefined) ?? false;
   const showRecentOrders = canViewOrders && (!data || data.recent_orders !== undefined);
 
   return (
@@ -112,18 +114,20 @@ export default function DashboardPage() {
                     delta={data.monthly_sales_delta}
                   />
                 ) : null}
-                <KpiCard
-                  icon={<Users />}
-                  tone="success"
-                  label="Faol mijozlar"
-                  value={data.active_customers}
-                  kind="number"
-                  delta={data.active_customers_delta}
-                />
+                {data.active_customers !== undefined ? (
+                  <KpiCard
+                    icon={<Users />}
+                    tone="success"
+                    label="Faol mijozlar"
+                    value={data.active_customers}
+                    kind="number"
+                    delta={data.active_customers_delta}
+                  />
+                ) : null}
                 <KpiCard
                   icon={<AlertTriangle />}
                   tone="warning"
-                  label="Kritik qoldiq"
+                  label="Kritik qoldiq (omborlarda)"
                   value={data.low_stock_count}
                   kind="number"
                   unit="mahsulot"
@@ -274,7 +278,7 @@ export default function DashboardPage() {
                         <tr>
                           <th>Raqam</th>
                           <th>Mijoz</th>
-                          <th className="table__num">Summa</th>
+                          {showRecentMoney ? <th className="table__num">Summa</th> : null}
                           <th>Holat</th>
                         </tr>
                       </thead>
@@ -283,7 +287,9 @@ export default function DashboardPage() {
                           <tr key={order.id}>
                             <td><Link to={`/orders/${order.id}`}>{order.order_number}</Link></td>
                             <td>{order.customer?.full_name ?? '—'}</td>
-                            <td className="table__num"><Num>{formatMoney(order.total_amount)}</Num></td>
+                            {showRecentMoney ? (
+                              <td className="table__num"><Num>{formatMoney(order.total_amount ?? 0)}</Num></td>
+                            ) : null}
                             <td><OrderStatusBadge value={order.status} /></td>
                           </tr>
                         ))}

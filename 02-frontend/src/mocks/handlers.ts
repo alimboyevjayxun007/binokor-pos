@@ -11,7 +11,10 @@ import {
   payments, products, stock, suppliers, supplierPayments, supplies, supplyItems, units, users,
   warehouses, warehouseTransfers, warehouseTransferItems, nextId,
 } from './db';
-import { canPayCustomerDebt, maskDashboard, maskOrderCustomer, maskSalesReport } from './masking';
+import {
+  canPayCustomerDebt, maskDashboard, maskMovementMoney, maskOrderCustomer, maskOrderMoney, maskProductMoney,
+  maskSalesReport, maskStockRow, maskStockSummary,
+} from './masking';
 import { rolePermissions } from './permissions';
 import type {
   AuditLog, CashShift, Category, Customer, DashboardReport, Order, OrderItem, Product, SalesReport,
@@ -188,7 +191,8 @@ function hydrateProduct(product: Product, warehouseId?: number): Product {
 /** Mutation responses carry the order too, so they follow the same customer masking as reads. */
 function maskForSession(request: Request, order: Order): Order {
   const permissions = sessionPermissions(request);
-  return permissions ? maskOrderCustomer(order, permissions) : order;
+  const masked = permissions ? maskOrderCustomer(order, permissions) : order;
+  return maskOrderMoney(masked, sessionUser(request)?.role);
 }
 
 function hydrateOrder(order: Order, withItems = false): Order {
@@ -641,10 +645,10 @@ const auditLogHandlers = [
 /* ===== Mahsulotlar ===== */
 
 const productHandlers = [
-  http.get(`${BASE}/products/low-stock`, async () => {
+  http.get(`${BASE}/products/low-stock`, async ({ request }) => {
     await delay(150);
     const rows = products
-      .map(hydrateProduct)
+      .map((p) => maskProductMoney(hydrateProduct(p), sessionUser(request)?.role))
       .filter((p) => p.stock_level === 'KRITIK')
       .sort((a, b) => (a.total_stock ?? 0) / (a.min_stock || 1) - (b.total_stock ?? 0) / (b.min_stock || 1));
     return HttpResponse.json({ data: rows, meta: { page: 1, limit: rows.length, total: rows.length, totalPages: 1 } });
@@ -659,14 +663,14 @@ const productHandlers = [
     if (!product) return notFound('/products/barcode', 'Bu shtrix-kodli mahsulot topilmadi');
     const warehouseIdParam = new URL(request.url).searchParams.get('warehouseId');
     const warehouseId = warehouseIdParam ? Number(warehouseIdParam) : undefined;
-    return ok(hydrateProduct(product, warehouseId));
+    return ok(maskProductMoney(hydrateProduct(product, warehouseId), sessionUser(request)?.role));
   }),
 
-  http.get(`${BASE}/products/:id`, async ({ params }) => {
+  http.get(`${BASE}/products/:id`, async ({ params, request }) => {
     await delay(150);
     const product = products.find((p) => p.id === Number(params.id));
     if (!product) return notFound(`/products/${params.id}`, 'Mahsulot topilmadi');
-    return ok(hydrateProduct(product));
+    return ok(maskProductMoney(hydrateProduct(product), sessionUser(request)?.role));
   }),
 
   http.get(`${BASE}/products`, async ({ request }) => {
@@ -688,7 +692,8 @@ const productHandlers = [
 
     const warehouseIdParam = url.searchParams.get('warehouseId');
     const warehouseIdFilter = warehouseIdParam ? Number(warehouseIdParam) : undefined;
-    let hydrated = rows.map((p) => hydrateProduct(p, warehouseIdFilter));
+    const role = sessionUser(request)?.role;
+    let hydrated = rows.map((p) => maskProductMoney(hydrateProduct(p, warehouseIdFilter), role));
     if (url.searchParams.get('stockLevel')) {
       hydrated = hydrated.filter((p) => p.stock_level === url.searchParams.get('stockLevel'));
     }
@@ -794,7 +799,8 @@ const stockHandlers = [
     if (q) rows = rows.filter((r) => r.name.toLowerCase().includes(q) || r.sku.toLowerCase().includes(q));
     if (level) rows = rows.filter((r) => r.level === level);
 
-    return list(rows, url);
+    const role = sessionUser(request)?.role;
+    return list(rows.map((row) => maskStockRow(row, role)), url);
   }),
 
   http.get(`${BASE}/stock/summary`, async ({ request }) => {
@@ -828,12 +834,12 @@ const stockHandlers = [
       { KRITIK: 0, KAM: 0, YETARLI: 0 } as Record<StockLevel, number>,
     );
 
-    return ok({
+    return ok(maskStockSummary({
       warehouses: perWarehouse,
       total_value: perWarehouse.reduce((sum, w) => sum + w.value, 0),
       product_count: products.length,
       levels,
-    });
+    }, sessionUser(request)?.role));
   }),
 
   http.get(`${BASE}/stock-movements`, async ({ request }) => {
@@ -863,7 +869,8 @@ const stockHandlers = [
       });
     }
 
-    return list(rows.map(hydrateMovement), url);
+    const role = sessionUser(request)?.role;
+    return list(rows.map((m) => maskMovementMoney(hydrateMovement(m), role)), url);
   }),
 
   http.post(`${BASE}/stock-movements`, async ({ request }) => {
@@ -1200,9 +1207,20 @@ const transferHandlers = [
 
 /* ===== Mijozlar ===== */
 
+/** ADR-12: `GET /customers*` needs `customers.read`, which OMBORCHI no longer has. */
+function customersReadDenied(request: Request, path: string) {
+  const permissions = sessionPermissions(request);
+  if (permissions && !permissions.includes('customers.read')) {
+    return fail(403, 'Bu amalni bajarish uchun huquqingiz yetarli emas', 'Forbidden', path);
+  }
+  return null;
+}
+
 const customerHandlers = [
-  http.get(`${BASE}/customers/:id`, async ({ params }) => {
+  http.get(`${BASE}/customers/:id`, async ({ params, request }) => {
     await delay(150);
+    const denied = customersReadDenied(request, `/customers/${params.id}`);
+    if (denied) return denied;
     const customer = customers.find((c) => c.id === Number(params.id));
     if (!customer) return notFound(`/customers/${params.id}`, 'Mijoz topilmadi');
     return ok(customer);
@@ -1210,6 +1228,8 @@ const customerHandlers = [
 
   http.get(`${BASE}/customers`, async ({ request }) => {
     await delay(180);
+    const denied = customersReadDenied(request, '/customers');
+    if (denied) return denied;
     const url = new URL(request.url);
     let rows = search(customers, url, ['full_name', 'phone', 'inn', 'email']);
 
@@ -1276,13 +1296,13 @@ const customerHandlers = [
     }
 
     const openOrders = orders
-      .filter((o) => o.customer_id === id && o.status !== 'BEKOR_QILINGAN' && o.total_amount > o.paid_amount)
+      .filter((o) => o.customer_id === id && o.status !== 'BEKOR_QILINGAN' && (o.total_amount ?? 0) > (o.paid_amount ?? 0))
       .sort((a, b) => a.created_at.localeCompare(b.created_at));
     if (openOrders.length === 0) {
       return conflict(`/customers/${id}/payments`, "Bu mijozning to'lanmagan buyurtmalari yo'q");
     }
 
-    const totalDebt = openOrders.reduce((sum, o) => sum + (o.total_amount - o.paid_amount), 0);
+    const totalDebt = openOrders.reduce((sum, o) => sum + ((o.total_amount ?? 0) - (o.paid_amount ?? 0)), 0);
     if (body.amount > totalDebt) {
       return conflict(`/customers/${id}/payments`, `To'lov umumiy qarzdan ko'p: umumiy qarz ${totalDebt}`);
     }
@@ -1290,7 +1310,7 @@ const customerHandlers = [
     let remaining = body.amount;
     for (const order of openOrders) {
       if (remaining <= 0) break;
-      const orderRemaining = order.total_amount - order.paid_amount;
+      const orderRemaining = (order.total_amount ?? 0) - (order.paid_amount ?? 0);
       const applied = Math.min(remaining, orderRemaining);
       if (applied <= 0) continue;
 
@@ -1298,8 +1318,8 @@ const customerHandlers = [
         id: nextId(payments), order_id: order.id, amount: applied, method: body.method,
         type: 'TOLOV', user_id: 1, paid_at: new Date().toISOString(), note: body.note ?? null,
       });
-      order.paid_amount += applied;
-      order.payment_status = paymentStatusOf(order.total_amount, order.paid_amount);
+      order.paid_amount = (order.paid_amount ?? 0) + applied;
+      order.payment_status = paymentStatusOf(order.total_amount ?? 0, (order.paid_amount ?? 0));
       order.updated_at = new Date().toISOString();
       remaining -= applied;
     }
@@ -1315,9 +1335,9 @@ function recalcCustomer(customerId: number) {
   const customer = customers.find((c) => c.id === customerId);
   if (!customer) return;
   const own = orders.filter((o) => o.customer_id === customerId && o.status !== 'BEKOR_QILINGAN');
-  customer.debt = own.reduce((sum, o) => sum + (o.total_amount - o.paid_amount), 0);
+  customer.debt = own.reduce((sum, o) => sum + ((o.total_amount ?? 0) - (o.paid_amount ?? 0)), 0);
   customer.order_count = own.length;
-  customer.total_purchase = own.reduce((sum, o) => sum + o.total_amount, 0);
+  customer.total_purchase = own.reduce((sum, o) => sum + (o.total_amount ?? 0), 0);
   customer.last_order_at = own.at(-1)?.created_at ?? null;
 }
 
@@ -1344,9 +1364,8 @@ const orderHandlers = [
     await delay(180);
     const order = orders.find((o) => o.id === Number(params.id));
     if (!order) return notFound(`/orders/${params.id}`, 'Sotuv topilmadi');
-    const permissions = sessionPermissions(request);
     const hydrated = hydrateOrder(order, true);
-    return ok(permissions ? maskOrderCustomer(hydrated, permissions) : hydrated);
+    return ok(maskForSession(request, hydrated));
   }),
 
   http.get(`${BASE}/orders`, async ({ request }) => {
@@ -1383,9 +1402,8 @@ const orderHandlers = [
     }
 
     rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
-    const permissions = sessionPermissions(request);
     const hydrated = rows.map((o) => hydrateOrder(o));
-    return list(permissions ? hydrated.map((o) => maskOrderCustomer(o, permissions)) : hydrated, url);
+    return list(hydrated.map((o) => maskForSession(request, o)), url);
   }),
 
   http.post(`${BASE}/orders`, async ({ request }) => {
@@ -1419,7 +1437,7 @@ const orderHandlers = [
 
     for (const item of body.items) {
       const product = products.find((p) => p.id === item.product_id)!;
-      const price = item.unit_price ?? product.sale_price;
+      const price = item.unit_price ?? product.sale_price ?? 0;
       const total = price * item.quantity;
       subtotal += total;
       // POS-04 (ACCEPTANCE.md, E-bo'lim) — backend bilan bir xil snapshot
@@ -1518,15 +1536,15 @@ const orderHandlers = [
 
     // RET-08 — naqd to'langan sotuv bekor qilinganda kassadan pul
     // qaytarilishi kerak (`payments.type='QAYTARISH'`, MUSBAT summa).
-    if (status === 'BEKOR_QILINGAN' && order.paid_amount > 0) {
+    if (status === 'BEKOR_QILINGAN' && (order.paid_amount ?? 0) > 0) {
       const lastPayment = payments.filter((p) => p.order_id === order.id && (p.type ?? 'TOLOV') === 'TOLOV').at(-1);
       payments.push({
-        id: nextId(payments), order_id: order.id, amount: order.paid_amount,
+        id: nextId(payments), order_id: order.id, amount: (order.paid_amount ?? 0),
         method: lastPayment?.method ?? 'NAQD', type: 'QAYTARISH', user_id: 1,
         paid_at: new Date().toISOString(), note: `${order.order_number} bekor qilingani uchun qaytarish`,
       });
       order.paid_amount = 0;
-      order.payment_status = paymentStatusOf(order.total_amount, 0);
+      order.payment_status = paymentStatusOf(order.total_amount ?? 0, 0);
     }
 
     order.status = status;
@@ -1543,7 +1561,7 @@ const orderHandlers = [
     const body = (await request.json()) as { amount: number; method: 'NAQD' | 'PLASTIK' | 'OTKAZMA'; note?: string };
     if (!body.amount || body.amount <= 0) return fail(400, "To'lov summasi noldan katta bo'lishi kerak", 'Bad Request', `/orders/${order.id}/payments`);
 
-    const remaining = order.total_amount - order.paid_amount;
+    const remaining = (order.total_amount ?? 0) - (order.paid_amount ?? 0);
     if (body.amount > remaining) {
       return conflict(`/orders/${order.id}/payments`, `To'lov qoldiqdan ko'p: qolgan summa ${remaining}`);
     }
@@ -1552,8 +1570,8 @@ const orderHandlers = [
       id: nextId(payments), order_id: order.id, amount: body.amount, method: body.method,
       type: 'TOLOV', user_id: 1, paid_at: new Date().toISOString(), note: body.note ?? null,
     });
-    order.paid_amount += body.amount;
-    order.payment_status = paymentStatusOf(order.total_amount, order.paid_amount);
+    order.paid_amount = (order.paid_amount ?? 0) + body.amount;
+    order.payment_status = paymentStatusOf(order.total_amount ?? 0, (order.paid_amount ?? 0));
     order.updated_at = new Date().toISOString();
     recalcCustomer(order.customer_id);
 
@@ -1762,7 +1780,7 @@ const reportHandlers = [
 
     const valid = orders.filter((o) => o.status !== 'BEKOR_QILINGAN');
     const sumOf = (month: string) =>
-      valid.filter((o) => monthKey(o.created_at) === month).reduce((s, o) => s + o.total_amount, 0);
+      valid.filter((o) => monthKey(o.created_at) === month).reduce((s, o) => s + (o.total_amount ?? 0), 0);
 
     const current = sumOf(thisMonth);
     const previous = sumOf(prevMonth);
@@ -1785,7 +1803,7 @@ const reportHandlers = [
         if (!product) continue;
         const category = categoryOf(product.category_id);
         const rootId = category?.parent_id ?? category?.id ?? 0;
-        byRoot.set(rootId, (byRoot.get(rootId) ?? 0) + item.total_price);
+        byRoot.set(rootId, (byRoot.get(rootId) ?? 0) + (item.total_price ?? 0));
       }
     }
     const totalShare = [...byRoot.values()].reduce((a, b) => a + b, 0) || 1;
@@ -1813,7 +1831,7 @@ const reportHandlers = [
       .sort((a, b) => a.quantity / (a.min_stock || 1) - b.quantity / (b.min_stock || 1))
       .slice(0, 5);
 
-    const unpaid = valid.reduce((sum, o) => sum + (o.total_amount - o.paid_amount), 0);
+    const unpaid = valid.reduce((sum, o) => sum + ((o.total_amount ?? 0) - (o.paid_amount ?? 0)), 0);
     const activeCustomers = new Set(valid.map((o) => o.customer_id)).size;
 
     const report: DashboardReport = {
@@ -1831,7 +1849,7 @@ const reportHandlers = [
       low_stock_items: lowStockItems,
     };
     const permissions = sessionPermissions(request);
-    return ok(permissions ? maskDashboard(report, permissions) : report);
+    return ok(permissions ? maskDashboard(report, permissions, sessionUser(request)?.role) : report);
   }),
 
   http.get(`${BASE}/reports/sales`, async ({ request }) => {
@@ -1865,7 +1883,7 @@ const reportHandlers = [
       0,
     );
 
-    const revenue = scope.reduce((s, o) => s + o.total_amount, 0);
+    const revenue = scope.reduce((s, o) => s + (o.total_amount ?? 0), 0);
     const cost = items.reduce((s, i) => {
       const product = products.find((p) => p.id === i.product_id);
       return s + i.quantity * (product?.purchase_price ?? 0);
@@ -1876,7 +1894,7 @@ const reportHandlers = [
     for (const order of scope) {
       const key = monthKey(order.created_at);
       const bucket = months.get(key) ?? { revenue: 0, cost: 0 };
-      bucket.revenue += order.total_amount;
+      bucket.revenue += (order.total_amount ?? 0);
       for (const item of orderItems.filter((i) => i.order_id === order.id)) {
         const product = products.find((p) => p.id === item.product_id);
         bucket.cost += item.quantity * (product?.purchase_price ?? 0);
@@ -1889,7 +1907,7 @@ const reportHandlers = [
     for (const item of items) {
       const bucket = byProduct.get(item.product_id) ?? { quantity: 0, revenue: 0 };
       bucket.quantity += item.quantity;
-      bucket.revenue += item.total_price;
+      bucket.revenue += (item.total_price ?? 0);
       byProduct.set(item.product_id, bucket);
     }
 
@@ -1898,7 +1916,7 @@ const reportHandlers = [
     for (const order of scope) {
       const bucket = byCustomer.get(order.customer_id) ?? { count: 0, total: 0 };
       bucket.count += 1;
-      bucket.total += order.total_amount;
+      bucket.total += (order.total_amount ?? 0);
       byCustomer.set(order.customer_id, bucket);
     }
 

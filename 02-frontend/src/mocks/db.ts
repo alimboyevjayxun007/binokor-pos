@@ -306,7 +306,7 @@ export const movements: StockMovement[] = [];
       const unit = units.find((u) => u.id === product.unit_id)!;
       const bulk = ['dona', 'm', 'kg'].includes(unit.short_name);
       const quantity = bulk ? randInt(20, 400) : randInt(2, 60);
-      const total = quantity * product.sale_price;
+      const total = quantity * (product.sale_price ?? 0);
       subtotal += total;
 
       // POS-04 (ACCEPTANCE.md, E-bo'lim) — backend bilan BIR XIL snapshot
@@ -448,9 +448,9 @@ export const movements: StockMovement[] = [];
 
 for (const customer of customers) {
   const own = orders.filter((o) => o.customer_id === customer.id && o.status !== 'BEKOR_QILINGAN');
-  customer.debt = own.reduce((sum, o) => sum + (o.total_amount - o.paid_amount), 0);
+  customer.debt = own.reduce((sum, o) => sum + ((o.total_amount ?? 0) - (o.paid_amount ?? 0)), 0);
   customer.order_count = own.length;
-  customer.total_purchase = own.reduce((sum, o) => sum + o.total_amount, 0);
+  customer.total_purchase = own.reduce((sum, o) => sum + (o.total_amount ?? 0), 0);
   customer.last_order_at = own.at(-1)?.created_at ?? null;
 }
 

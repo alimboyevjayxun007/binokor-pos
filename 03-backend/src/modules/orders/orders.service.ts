@@ -9,8 +9,9 @@ import {
   UnitConversion, User, UserRole, UserStore, Warehouse,
 } from '../../database/entities/index.js';
 import {
-  addStableOrder, canSeeCustomerContact, canSeeCustomerContactForDelivery, computeLineVat, holdsCustomersRead, paginated,
-  resolvePriceIncludesVat, resolveTierPrice, type AuthUser, type ListMeta,
+  addStableOrder, canSeeCustomerContact, canSeeCustomerContactForDelivery, canSeeMoney, computeLineVat, holdsCustomersRead,
+  isWarehouseInScope, paginated, resolveOwnWarehouseIds, resolvePriceIncludesVat, resolveTierPrice, warehouseScopeSql,
+  type AuthUser, type ListMeta,
 } from '../../common/index.js';
 import { FiscalService } from '../fiscal/fiscal.service.js';
 import { CashShiftsService } from '../cash-shifts/cash-shifts.service.js';
@@ -65,14 +66,19 @@ export interface OrderBase {
   warehouse_id: number;
   user_id: number;
   status: Order['status'];
-  payment_status: Order['payment_status'];
-  subtotal: number;
-  discount: number;
-  total_amount: number;
-  paid_amount: number;
+  /**
+   * ADR-12 — `payment_status`, `subtotal`, `discount`, `total_amount`, `paid_amount`,
+   * `due_date`, `vat_total` (and the item prices / `payments` below) are OMITTED
+   * for OMBORCHI, who sees no money (`stripOrderMoney`).
+   */
+  payment_status?: Order['payment_status'];
+  subtotal?: number;
+  discount?: number;
+  total_amount?: number;
+  paid_amount?: number;
   note: string | null;
   /** RET-03 — nasiya to'lov muddati; to'liq to'langan sotuvda `null`. */
-  due_date: Date | null;
+  due_date?: Date | null;
   /**
    * D3 — yetkazishga tayinlash (`orders.status` bilan ARALASHTIRILMAYDI).
    * Bu maydonlarning o'zi PII EMAS (ID/holat/vaqt) — ro'yxatda ham,
@@ -84,7 +90,7 @@ export interface OrderBase {
   delivery_assigned_at: Date | null;
   delivery_completed_at: Date | null;
   /** POS-04 — SUM(order_items.vat_amount) snapshot (soliq hisoboti uchun). */
-  vat_total: number;
+  vat_total?: number;
   /** POS-05 — fiskal holat (`FiscalService.handleNewOrder` sotuv yaratilgandan keyin yangilaydi). */
   fiscal_status: Order['fiscal_status'];
   created_at: Date;
@@ -107,18 +113,18 @@ export interface OrderItemDetail {
   /** RET-01 — sotuv paytida kassir TANLAGAN birlik (`unit_conversions`ga qarang). */
   unit_id: number;
   unit?: Unit;
-  unit_price: number;
+  unit_price?: number;
   /**
    * DE-FIX band 3 — mijoz narx toifasi bo'yicha avtomatik hisoblangan
    * "standart" narx. `unit_price !== list_price` — kassir qo'lda
    * o'zgartirgan (`PRICE_OVERRIDE` audit yozuvi yaratilgan).
    */
-  list_price: number;
-  total_price: number;
+  list_price?: number;
+  total_price?: number;
   /** POS-04 — sotuv paytidagi QQS stavkasi (snapshot, keyin o'zgarmaydi). */
   vat_percent: number;
   /** POS-04 — `total_price` ichidagi/ustidagi QQS summasi (snapshot). */
-  vat_amount: number;
+  vat_amount?: number;
   product?: ProductBrief;
 }
 
@@ -167,6 +173,18 @@ function pickOrder(order: Order): OrderBase {
     created_at: order.created_at,
     updated_at: order.updated_at,
   };
+}
+
+/** ADR-12 — removes every money field of an order (the caller sees no money). */
+function stripOrderMoney<T extends OrderBase>(base: T): T {
+  delete base.payment_status;
+  delete base.subtotal;
+  delete base.discount;
+  delete base.total_amount;
+  delete base.paid_amount;
+  delete base.due_date;
+  delete base.vat_total;
+  return base;
 }
 
 interface PreparedLine {
@@ -267,7 +285,16 @@ export class OrdersService {
       .leftJoinAndSelect('o.delivery_user', 'delivery_user')
       // MT-02/MT-03 — `storeId` FAQAT tokendan.
       .where('o.store_id = :storeId', { storeId: currentUser.storeId });
-    this.applyFilters(qb, query);
+    // ADR-12 — OMBORCHI sees only the orders of the warehouses he manages and no money.
+    const scope = await resolveOwnWarehouseIds(this.dataSource.manager, currentUser);
+    // An order assigned to him for delivery stays visible whatever its warehouse.
+    if (scope !== null) {
+      qb.andWhere(`(${warehouseScopeSql('o.warehouse_id', scope)} OR o.delivery_user_id = :scopeUserId)`, {
+        scopeUserId: currentUser.id,
+      });
+    }
+    const withMoney = canSeeMoney(role);
+    this.applyFilters(qb, query, withMoney);
 
     const total = await qb.getCount();
 
@@ -282,7 +309,7 @@ export class OrdersService {
     // hatto shu buyurtma unga tayinlangan bo'lsa ham. Istisno faqat
     // `findOne`/`loadDetail` orqali BITTA buyurtma tafsilotida ishlaydi.
     const data: OrderListItem[] = rows.map((order) => ({
-      ...pickOrder(order),
+      ...(withMoney ? pickOrder(order) : stripOrderMoney(pickOrder(order))),
       customer: order.customer ? this.pickCustomer(order.customer, role, currentUser.permissions) : undefined,
       warehouse: order.warehouse ? this.pickWarehouse(order.warehouse) : undefined,
       user: order.user ? this.pickUser(order.user) : undefined,
@@ -300,7 +327,13 @@ export class OrdersService {
    * tayinlangan sotuvni ko'rayotganini aniqlash uchun).
    */
   async findOne(id: number, currentUser: AuthUser): Promise<OrderDetail> {
-    return this.loadDetail(this.dataSource.manager, id, currentUser);
+    const detail = await this.loadDetail(this.dataSource.manager, id, currentUser);
+    // ADR-12 — an order of a foreign warehouse does not exist for the keeper (404).
+    const scope = await resolveOwnWarehouseIds(this.dataSource.manager, currentUser);
+    if (!isWarehouseInScope(scope, detail.warehouse_id) && detail.delivery_user_id !== currentUser.id) {
+      throw new NotFoundException('Sotuv topilmadi');
+    }
+    return detail;
   }
 
   /** `POST /orders` — brief 5-bo'lim, 1-9 qoidalar. Hammasi bitta tranzaksiyada. */
@@ -975,7 +1008,8 @@ export class OrdersService {
       }
 
       // Allow-list: `orders.delivery.complete` can be granted to any role, so
-      // everyone except ADMIN/MENEJER is limited to their own delivery.
+      // everyone except ADMIN/MENEJER is limited to their own delivery. The assignment itself is
+      // the access grant (ADR-12): an assigned keeper may deliver an order of any warehouse.
       const mayCompleteAny = currentUser.role === UserRole.ADMIN || currentUser.role === UserRole.MENEJER;
       if (!mayCompleteAny && order.delivery_user_id !== currentUser.id) {
         throw new ForbiddenException(
@@ -1064,8 +1098,9 @@ export class OrdersService {
   }
 
   private toDetail(order: Order, currentUser: AuthUser): OrderDetail {
-    return {
-      ...pickOrder(order),
+    const withMoney = canSeeMoney(currentUser.role);
+    const detail: OrderDetail = {
+      ...(withMoney ? pickOrder(order) : stripOrderMoney(pickOrder(order))),
       customer: order.customer ? this.pickCustomerDetail(order.customer, order, currentUser) : undefined,
       warehouse: order.warehouse ? this.pickWarehouse(order.warehouse) : undefined,
       user: order.user ? this.pickUser(order.user) : undefined,
@@ -1107,6 +1142,16 @@ export class OrdersService {
         user: payment.user ? this.pickUser(payment.user) : undefined,
       })),
     };
+    if (!withMoney) {
+      delete detail.payments;
+      for (const item of detail.items ?? []) {
+        delete item.unit_price;
+        delete item.list_price;
+        delete item.total_price;
+        delete item.vat_amount;
+      }
+    }
+    return detail;
   }
 
   private async itemCountsFor(orderIds: number[]): Promise<Map<number, number>> {
@@ -1121,9 +1166,10 @@ export class OrdersService {
     return new Map(rows.map((row) => [Number(row.order_id), Number(row.count)]));
   }
 
-  private applyFilters(qb: SelectQueryBuilder<Order>, query: OrderQueryDto): void {
+  private applyFilters(qb: SelectQueryBuilder<Order>, query: OrderQueryDto, withMoney: boolean): void {
     if (query.status) qb.andWhere('o.status = :status', { status: query.status });
-    if (query.paymentStatus) qb.andWhere('o.payment_status = :paymentStatus', { paymentStatus: query.paymentStatus });
+    // ADR-12 — filtering by payment status would reveal it to a role that must not see it.
+    if (query.paymentStatus && withMoney) qb.andWhere('o.payment_status = :paymentStatus', { paymentStatus: query.paymentStatus });
     if (query.warehouseId) qb.andWhere('o.warehouse_id = :warehouseId', { warehouseId: query.warehouseId });
     if (query.userId) qb.andWhere('o.user_id = :userId', { userId: query.userId });
     if (query.customerId) qb.andWhere('o.customer_id = :customerId', { customerId: query.customerId });
@@ -1161,8 +1207,8 @@ export class OrdersService {
    * Umumiy qoida (`canSeeCustomerContact`) bo'shashtirilmaydi — bu funksiya
    * `pickCustomer`dan ALOHIDA, faqat shu kontekstda chaqiriladi.
    *
-   * Without `customers.read` the contact stays hidden even for an assigned
-   * delivery: the exception widens role masking, not a revoked permission.
+   * For other roles a revoked `customers.read` still hides the contact; OMBORCHI
+   * (which has no `customers.read` by design) keeps the exception for its own delivery.
    */
   private pickCustomerDetail(customer: Customer, order: Order, currentUser: AuthUser): CustomerDetailBrief {
     const brief: CustomerDetailBrief = {
@@ -1174,9 +1220,15 @@ export class OrdersService {
     };
     const isAssignedUnfinishedDelivery =
       order.delivery_user_id === currentUser.id && order.delivery_status !== DeliveryStatus.YETKAZILDI;
+    // OMBORCHI no longer holds `customers.read` (ADR-12), so the delivery exception must not
+    // depend on it: it applies to this one order only (the order is already warehouse-scoped).
+    const deliveryException = isAssignedUnfinishedDelivery && !canSeeCustomerContact(currentUser.role);
     if (
-      !holdsCustomersRead(currentUser.permissions)
-      || !canSeeCustomerContactForDelivery(currentUser.role, isAssignedUnfinishedDelivery)
+      !deliveryException
+      && (
+        !holdsCustomersRead(currentUser.permissions)
+        || !canSeeCustomerContactForDelivery(currentUser.role, isAssignedUnfinishedDelivery)
+      )
     ) {
       delete brief.phone;
       delete brief.address;

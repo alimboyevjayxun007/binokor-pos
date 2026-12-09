@@ -4,7 +4,9 @@ import { DataSource, MoreThan, Repository } from 'typeorm';
 import {
   Order, Product, Stock, StockMovement, User, UserStore, Warehouse,
 } from '../../database/entities/index.js';
-import { addStableOrder, paginated, type AuthUser, type ListMeta } from '../../common/index.js';
+import {
+  addStableOrder, isWarehouseInScope, paginated, resolveOwnWarehouseIds, warehouseScopeSql, type AuthUser, type ListMeta,
+} from '../../common/index.js';
 import type { CreateWarehouseDto, UpdateWarehouseDto, WarehouseQueryDto } from './dto/warehouse.dto.js';
 
 /** API javobida ko'rinadigan ombor shakli — `manager` faqat id + full_name. */
@@ -35,6 +37,10 @@ export class WarehousesService {
       .createQueryBuilder('warehouse')
       .leftJoinAndSelect('warehouse.manager', 'manager')
       .where('warehouse.store_id = :storeId', { storeId: currentUser.storeId });
+
+    // ADR-12 — OMBORCHI sees only the warehouses he manages.
+    const scope = await resolveOwnWarehouseIds(this.dataSource.manager, currentUser);
+    if (scope !== null) qb.andWhere(warehouseScopeSql('warehouse.id', scope));
 
     if (query.search) {
       qb.andWhere('(warehouse.name ILIKE :q OR warehouse.address ILIKE :q)', { q: `%${query.search}%` });
@@ -68,6 +74,9 @@ export class WarehousesService {
       relations: { manager: true },
     });
     if (!warehouse) throw new NotFoundException('Ombor topilmadi');
+    // ADR-12 — a warehouse outside the keeper's own does not exist for him (404).
+    const scope = await resolveOwnWarehouseIds(this.dataSource.manager, currentUser);
+    if (!isWarehouseInScope(scope, warehouse.id)) throw new NotFoundException('Ombor topilmadi');
     return toResponse(warehouse);
   }
 

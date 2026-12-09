@@ -26,7 +26,8 @@ export interface StockRow {
   per_warehouse: StockPerWarehouse[];
   total: number;
   level: StockLevel;
-  value: number;
+  /** Omitted for OMBORCHI (ADR-12). */
+  value?: number;
 }
 
 /** `/stock/summary` dagi bitta ombor qatori. */
@@ -35,13 +36,13 @@ export interface StockSummaryWarehouse {
   name: string;
   address: string | null;
   product_count: number;
-  value: number;
+  value?: number;
 }
 
 /** `/stock/summary` javobi. */
 export interface StockSummary {
   warehouses: StockSummaryWarehouse[];
-  total_value: number;
+  total_value?: number;
   product_count: number;
   levels: Record<StockLevel, number>;
 }

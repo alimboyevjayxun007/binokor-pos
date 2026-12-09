@@ -16,7 +16,7 @@ import {
 import { createAllRoleSessions, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
 import {
   addStock, createCategory, createCustomer, createOrder, createProduct, createUnit, createWarehouse,
-  resolveMainStoreId,
+  resolveMainStoreId, setWarehouseManager,
 } from './helpers/fixtures.js';
 import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
 
@@ -190,9 +190,38 @@ describe('GET /reports/top-products (e2e)', () => {
       expect(res.body.data).not.toHaveProperty('unpaid_amount');
       expect(res.body.data).not.toHaveProperty('unpaid_delta');
       // Moliyaviy bo'lmagan qismlar OMBORCHI uchun ham ishlashda davom etadi.
-      expect(res.body.data).toHaveProperty('active_customers');
       expect(res.body.data).toHaveProperty('low_stock_count');
       expect(res.body.data).toHaveProperty('recent_orders');
+      // ADR-12 — customers are not the keeper's business: no customer KPIs.
+      expect(res.body.data).not.toHaveProperty('active_customers');
+      expect(res.body.data).not.toHaveProperty('active_customers_delta');
+    });
+
+    it('ADR-12 — the keeper recent_orders carry no money and only own-warehouse orders; ADMIN keeps the amounts', async () => {
+      const keeper = await authedGet('/api/v1/reports/dashboard', UserRole.OMBORCHI).expect(200);
+      // The keeper of this suite manages no warehouse: nothing of the store is visible to him.
+      expect(keeper.body.data.recent_orders).toEqual([]);
+      expect(keeper.body.data.low_stock_items).toEqual([]);
+      expect(keeper.body.data.low_stock_count).toBe(0);
+
+      await setWarehouseManager(dataSource, warehouseId, sessions[UserRole.OMBORCHI].id);
+      try {
+        const own = await authedGet('/api/v1/reports/dashboard', UserRole.OMBORCHI).expect(200);
+        const rows = own.body.data.recent_orders as Record<string, unknown>[];
+        expect(rows.length).toBeGreaterThan(0);
+        for (const row of rows) {
+          expect(row.warehouse_id).toBe(warehouseId);
+          for (const field of ['payment_status', 'subtotal', 'discount', 'total_amount', 'paid_amount']) {
+            expect(row, field).not.toHaveProperty(field);
+          }
+        }
+      } finally {
+        await setWarehouseManager(dataSource, warehouseId, null);
+      }
+
+      const admin = await authedGet('/api/v1/reports/dashboard', UserRole.ADMIN).expect(200);
+      const mine = (admin.body.data.recent_orders as { id: number; total_amount?: number }[]).find((o) => o.id === orderId);
+      expect(mine?.total_amount).toBe(EXPECTED_REVENUE);
     });
 
     it('ADMIN/MENEJER javobida barcha moliyaviy maydon bor', async () => {

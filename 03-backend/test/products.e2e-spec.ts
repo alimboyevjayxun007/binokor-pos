@@ -11,9 +11,11 @@ import { DataSource, In } from 'typeorm';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
-import { Category, Product, StockMovement, Supplier, Unit, UserRole, Warehouse } from '../src/database/entities/index.js';
+import { Category, Product, Stock, StockMovement, Supplier, Unit, UserRole, Warehouse } from '../src/database/entities/index.js';
 import { createAllRoleSessions, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
-import { addStock, createCategory, createSupplier, createWarehouse, createUnit, resolveMainStoreId } from './helpers/fixtures.js';
+import {
+  addStock, createCategory, createSupplier, createWarehouse, createUnit, resolveMainStoreId, setWarehouseManager,
+} from './helpers/fixtures.js';
 import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
 
 const SUFFIX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -49,6 +51,8 @@ describe("SEC-02 — tannarx niqoblash (e2e)", () => {
     categoryId = await createCategory(app, adminToken, SUFFIX);
     unitId = await createUnit(dataSource, SUFFIX);
     warehouseId = await createWarehouse(dataSource, SUFFIX);
+    // ADR-12 — the OMBORCHI of this suite manages the warehouse that holds the stock.
+    await setWarehouseManager(dataSource, warehouseId, sessions[UserRole.OMBORCHI].id);
     supplierId = await createSupplier(app, adminToken, SUFFIX);
 
     const productRes = await request(app.getHttpServer())
@@ -104,8 +108,13 @@ describe("SEC-02 — tannarx niqoblash (e2e)", () => {
         const item = res.body.data.find((p: { id: number }) => p.id === productId);
         expect(item).toBeDefined();
         expect(item).not.toHaveProperty('purchase_price');
-        // sale_price niqoblanmaydi — ACCEPTANCE.md chekka holati
-        expect(item).toHaveProperty('sale_price', 65000);
+        // sale_price SOTUVCHI uchun ochiq (kassa), OMBORCHI uchun yo'q (ADR-12: pul ko'rinmaydi)
+        if (role === UserRole.OMBORCHI) {
+          expect(item).not.toHaveProperty('sale_price');
+          expect(item).not.toHaveProperty('prices');
+        } else {
+          expect(item).toHaveProperty('sale_price', 65000);
+        }
       });
     }
   });
@@ -231,6 +240,7 @@ describe('GET /products — warehouseId -> warehouse_stock (DAT-04, e2e)', () =>
     unitId = await createUnit(dataSource, SUFFIX2);
     warehouseAId = await createWarehouse(dataSource, `${SUFFIX2}-A`);
     warehouseBId = await createWarehouse(dataSource, `${SUFFIX2}-B`);
+    await setWarehouseManager(dataSource, warehouseAId, sessions[UserRole.OMBORCHI].id);
 
     const productRes = await request(app.getHttpServer())
       .post('/api/v1/products')
@@ -437,7 +447,13 @@ describe('GET /products — stock_level: umumiy vs aniq ombor (UX-2-FIX, e2e)', 
     expect(itemB.stock_level).toBe('KRITIK');
   });
 
-  it('Dashboard "Kritik qoldiq" soni (low_stock_count) ro\'yxatdagi ta\'rif bilan mos keladi', async () => {
+  /**
+   * ADR-12 — the dashboard card counts DISTINCT active products that have at
+   * least one critical stock ROW (the brief's rule 7, same predicate as the
+   * "Kritik qoldiqlar" list). The products page deliberately keeps judging a
+   * product by its TOTAL stock, so the two numbers differ by design.
+   */
+  it('Dashboard "Kritik qoldiq" soni — ombor qatori bo\'yicha, mahsulotlar sahifasi esa umumiy qoldiq bo\'yicha', async () => {
     const before = await authed3('/api/v1/reports/dashboard').expect(200);
     const baseline = before.body.data.low_stock_count as number;
 
@@ -456,25 +472,37 @@ describe('GET /products — stock_level: umumiy vs aniq ombor (UX-2-FIX, e2e)', 
       })
       .expect(201);
     const extraProductId = extraRes.body.data.id;
+    // Critical in warehouse A (10 <= 100) AND in warehouse B (0 <= 100): still ONE product.
     await addStock(app, sessions[UserRole.ADMIN].token, { productId: extraProductId, warehouseId: warehouseAId, quantity: 10 });
 
     try {
       const after = await authed3('/api/v1/reports/dashboard').expect(200);
       expect(after.body.data.low_stock_count).toBe(baseline + 1);
 
-      // `/products/low-stock` dagi son bilan ham bir xil ta'rif ishlatilishi
-      // (ProductsPage.tsx sarlavhasi shu endpointdan keladi).
-      const lowStock = await authed3('/api/v1/products/low-stock?limit=1').expect(200);
-      expect(lowStock.body.meta.total).toBe(after.body.data.low_stock_count);
+      // The healthy-by-total product has an EMPTY row in warehouse B: the card counts it
+      // (row basis), the products page does not list it (total basis).
+      const lowStock = await authed3('/api/v1/products/low-stock?limit=200').expect(200);
+      const lowIds = lowStock.body.data.map((p: { id: number }) => p.id);
+      expect(lowIds).toContain(criticalProductId);
+      expect(lowIds).not.toContain(healthyProductId);
+
+      // Warehouse B is fresh, so a keeper managing only B counts exactly the critical rows in it:
+      // the healthy product (0 <= 50), the critical one (20 <= 100) and the extra one (0 <= 100).
+      await setWarehouseManager(dataSource, warehouseBId, sessions[UserRole.OMBORCHI].id);
+      const keeper = await authed3('/api/v1/reports/dashboard', UserRole.OMBORCHI).expect(200);
+      expect(keeper.body.data.low_stock_count).toBe(3);
+
+      // Topping warehouse B up removes the healthy product from the card.
+      await addStock(app, sessions[UserRole.ADMIN].token, { productId: healthyProductId, warehouseId: warehouseBId, quantity: 100 });
+      const toppedUp = await authed3('/api/v1/reports/dashboard', UserRole.OMBORCHI).expect(200);
+      expect(toppedUp.body.data.low_stock_count).toBe(2);
     } finally {
       await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
         await dataSource.getRepository(StockMovement).delete({ product_id: extraProductId });
+        await dataSource.getRepository(Stock).delete({ product_id: extraProductId });
         await dataSource.getRepository(Product).delete(extraProductId);
       });
     }
-
-    const restored = await authed3('/api/v1/reports/dashboard').expect(200);
-    expect(restored.body.data.low_stock_count).toBe(baseline);
   });
 });
 
@@ -913,4 +941,148 @@ describe('POS-04 — MXIK/IKPU kodi va QQS (e2e)', () => {
       expect(res.body.data.vat_percent).toBe(12);
     },
   );
+});
+
+/**
+ * ADR-12 — an OMBORCHI sees the product catalogue, but the stock numbers
+ * (`total_stock`, the per-warehouse breakdown, `stock_level`) cover only the
+ * warehouses he manages, and no money: `sale_price` and `prices` are omitted
+ * (the purchase price already was). ADMIN/MENEJER/SOTUVCHI are unchanged.
+ */
+describe('ADR-12 — products for an OMBORCHI: own-warehouse stock, no money (e2e)', () => {
+  const SFX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-a12`;
+  const BARCODE = `4781${Date.now()}`.slice(0, 13);
+  let app: INestApplication;
+  let dataSource: DataSource;
+  let sessions: Record<UserRole, RoleSession>;
+  let mainStoreId: number;
+  let categoryId: number;
+  let unitId: number;
+  let ownWarehouseId: number;
+  let foreignWarehouseId: number;
+  let productId: number;
+
+  beforeAll(async () => {
+    const moduleRef: TestingModule = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication();
+    app.setGlobalPrefix('api/v1', { exclude: ['api/docs'] });
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    app.useGlobalInterceptors(new ClassSerializerInterceptor(app.get(Reflector)));
+    await app.init();
+    dataSource = app.get(DataSource);
+
+    mainStoreId = await resolveMainStoreId(dataSource);
+    sessions = await createAllRoleSessions(app, dataSource, SFX);
+    const adminToken = sessions[UserRole.ADMIN].token;
+    categoryId = await createCategory(app, adminToken, SFX);
+    unitId = await createUnit(dataSource, SFX);
+    ownWarehouseId = await createWarehouse(dataSource, `${SFX}-own`);
+    foreignWarehouseId = await createWarehouse(dataSource, `${SFX}-foreign`);
+    await setWarehouseManager(dataSource, ownWarehouseId, sessions[UserRole.OMBORCHI].id);
+
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/products')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        sku: `E2E-A12-${SFX}`, name: `E2E ADR12 mahsulot ${SFX}`, category_id: categoryId, unit_id: unitId,
+        purchase_price: 1000, sale_price: 2000, min_stock: 50, barcode: BARCODE,
+        prices: [{ price_type: 'USTA', price: 1800 }],
+      })
+      .expect(201);
+    productId = res.body.data.id;
+    await addStock(app, adminToken, { productId, warehouseId: ownWarehouseId, quantity: 5 });
+    await addStock(app, adminToken, { productId, warehouseId: foreignWarehouseId, quantity: 500 });
+  }, 60_000);
+
+  afterAll(async () => {
+    await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+      await dataSource.getRepository(StockMovement).delete({ product_id: productId });
+      await dataSource.getRepository(Stock).delete({ product_id: productId });
+      await dataSource.getRepository(Product).delete(productId);
+      await dataSource.getRepository(Warehouse).delete([ownWarehouseId, foreignWarehouseId]);
+      await dataSource.getRepository(Category).delete(categoryId);
+    });
+    await dataSource.getRepository(Unit).delete(unitId);
+    await deleteRoleSessions(dataSource, sessions);
+    await app.close();
+  });
+
+  const get = (role: UserRole, path: string) =>
+    request(app.getHttpServer()).get(`/api/v1${path}`).set('Authorization', `Bearer ${sessions[role].token}`);
+
+  it('GET /products — the keeper sees the product, but stock and level cover his warehouse only', async () => {
+    const res = await get(UserRole.OMBORCHI, `/products?search=E2E-A12-${SFX}`).expect(200);
+    const item = res.body.data.find((p: { id: number }) => p.id === productId);
+    expect(item.total_stock).toBe(5);
+    expect(item.stock_level).toBe('KRITIK');
+
+    const admin = await get(UserRole.ADMIN, `/products?search=E2E-A12-${SFX}`).expect(200);
+    const adminItem = admin.body.data.find((p: { id: number }) => p.id === productId);
+    expect(adminItem.total_stock).toBe(505);
+    expect(adminItem.stock_level).toBe('YETARLI');
+  });
+
+  it('GET /products?warehouseId=<foreign> — a foreign warehouse reads as empty for the keeper', async () => {
+    const res = await get(UserRole.OMBORCHI, `/products?search=E2E-A12-${SFX}&warehouseId=${foreignWarehouseId}`).expect(200);
+    const item = res.body.data.find((p: { id: number }) => p.id === productId);
+    expect(item.warehouse_stock).toBe(0);
+  });
+
+  it('GET /products/:id — the breakdown lists only the own warehouse', async () => {
+    const res = await get(UserRole.OMBORCHI, `/products/${productId}`).expect(200);
+    expect(res.body.data.stock.map((row: { warehouse_id: number }) => row.warehouse_id)).toEqual([ownWarehouseId]);
+    expect(res.body.data.total_stock).toBe(5);
+    expect(res.body.data.stock_level).toBe('KRITIK');
+
+    const admin = await get(UserRole.ADMIN, `/products/${productId}`).expect(200);
+    expect(admin.body.data.stock.map((row: { warehouse_id: number }) => row.warehouse_id))
+      .toEqual(expect.arrayContaining([ownWarehouseId, foreignWarehouseId]));
+  });
+
+  it('GET /products/low-stock — the keeper gets it by his own stock, an ADMIN does not (total is high)', async () => {
+    const keeper = await get(UserRole.OMBORCHI, '/products/low-stock?limit=200').expect(200);
+    expect(keeper.body.data.map((p: { id: number }) => p.id)).toContain(productId);
+    const admin = await get(UserRole.ADMIN, '/products/low-stock?limit=200').expect(200);
+    expect(admin.body.data.map((p: { id: number }) => p.id)).not.toContain(productId);
+  });
+
+  it('GET /products/barcode/:code — the stock number covers the keeper warehouses only', async () => {
+    const res = await get(UserRole.OMBORCHI, `/products/barcode/${BARCODE}`).expect(200);
+    expect(res.body.data.total_stock).toBe(5);
+  });
+
+  it('no money for the keeper: sale_price, prices and purchase_price are omitted on every product endpoint', async () => {
+    const paths = [
+      `/products?search=E2E-A12-${SFX}`, `/products/${productId}`, '/products/low-stock?limit=200',
+      `/products/barcode/${BARCODE}`,
+    ];
+    for (const path of paths) {
+      const body = (await get(UserRole.OMBORCHI, path).expect(200)).body.data;
+      const item = Array.isArray(body) ? body.find((p: { id: number }) => p.id === productId) : body;
+      expect(item, path).toBeDefined();
+      for (const field of ['sale_price', 'prices', 'purchase_price']) expect(item, `${path} ${field}`).not.toHaveProperty(field);
+    }
+  });
+
+  it('sortBy=sale_price is ignored for the keeper (it would leak the price order)', async () => {
+    const res = await get(UserRole.OMBORCHI, '/products?sortBy=sale_price&sortOrder=ASC&limit=5').expect(200);
+    expect(Array.isArray(res.body.data)).toBe(true);
+    for (const item of res.body.data) expect(item).not.toHaveProperty('sale_price');
+  });
+
+  it.each([UserRole.ADMIN, UserRole.MENEJER, UserRole.SOTUVCHI])('%s keeps sale_price and the price tiers', async (role) => {
+    const body = (await get(role, `/products/${productId}`).expect(200)).body.data;
+    expect(body.sale_price).toBe(2000);
+    expect(body.prices).toEqual({ USTA: 1800 });
+  });
+
+  it('GET /stock and /stock/summary — own warehouse only for the keeper', async () => {
+    const stock = await get(UserRole.OMBORCHI, `/stock?search=E2E-A12-${SFX}`).expect(200);
+    const row = stock.body.data.find((r: { product_id: number }) => r.product_id === productId);
+    expect(row.per_warehouse.map((w: { warehouse_id: number }) => w.warehouse_id)).toEqual([ownWarehouseId]);
+    expect(row.total).toBe(5);
+
+    const summary = await get(UserRole.OMBORCHI, '/stock/summary').expect(200);
+    expect(summary.body.data.warehouses.map((w: { warehouse_id: number }) => w.warehouse_id)).toEqual([ownWarehouseId]);
+  });
 });

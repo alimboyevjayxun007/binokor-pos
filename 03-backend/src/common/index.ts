@@ -14,3 +14,4 @@ export * from './guards/roles.guard.js';
 export * from './guards/permissions.guard.js';
 export * from './interceptors/response.interceptor.js';
 export * from './filters/http-exception.filter.js';
+export * from './warehouse-scope.util.js';

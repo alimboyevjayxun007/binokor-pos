@@ -1,11 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
-  canSeeCustomerContact, canSeeFinancialKpi, CRITICAL_STOCK_SQL, holdsCustomersRead,
+  canSeeCustomerContact, canSeeFinancialKpi, canSeeMoney, CRITICAL_STOCK_SQL, holdsCustomersRead,
+  resolveOwnWarehouseIds, warehouseScopeSql,
 } from '../../common/index.js';
-import { Not, Repository } from 'typeorm';
+import { In, Not, Repository } from 'typeorm';
 import {
-  Category, Order, OrderItem, OrderStatus, Payment, Product, Stock, UserRole,
+  Category, Order, OrderItem, OrderStatus, Payment, Stock, UserRole,
 } from '../../database/entities/index.js';
 import { averageCheck, netProfit, percentDelta, sharePercent } from './report-math.util.js';
 import type { SalesQueryDto } from './dto/sales-query.dto.js';
@@ -85,6 +86,8 @@ export class ReportsService {
     const nextMonthStart = addMonths(now, 1);
     const prevMonthStart = addMonths(now, -1);
     const salesOwnerId = role === UserRole.SOTUVCHI ? userId : undefined;
+    // ADR-12 — OMBORCHI: stock figures and recent orders cover his own warehouses only.
+    const scope = await resolveOwnWarehouseIds(this.stockRepo.manager, { id: userId, role, storeId });
 
     const [
       currentSales, previousSales,
@@ -99,8 +102,8 @@ export class ReportsService {
       this.countDistinctCustomers(storeId),
       this.countDistinctCustomers(storeId, monthStart, nextMonthStart),
       this.countDistinctCustomers(storeId, prevMonthStart, monthStart),
-      this.countCriticalProducts(storeId),
-      this.listLowStockItems(5, storeId),
+      this.countCriticalProducts(storeId, scope),
+      this.listLowStockItems(5, storeId, scope),
       // UX-FIX (2026-11-14) — `unpaid_amount` ilgari `salesOwnerId`siz
       // chaqirilardi: `monthly_sales` SOTUVCHI uchun to'g'ri `o.user_id`
       // bo'yicha chegaralangan bo'lsa-da, `unpaid_amount` BUTUN do'konning
@@ -112,9 +115,13 @@ export class ReportsService {
       this.sumUnpaid(storeId, salesOwnerId),
       this.buildSalesChart(now, storeId, salesOwnerId),
       this.buildCategoryShare(storeId, salesOwnerId),
-      canReadOrders
+      canReadOrders && (scope === null || scope.length > 0)
         ? this.orders.find({
-            where: { status: Not(OrderStatus.BEKOR_QILINGAN), store_id: storeId ?? -1 },
+            where: {
+              status: Not(OrderStatus.BEKOR_QILINGAN),
+              store_id: storeId ?? -1,
+              ...(scope !== null ? { warehouse_id: In(scope) } : {}),
+            },
             relations: { customer: true, warehouse: true, user: true },
             order: { created_at: 'DESC' },
             take: 5,
@@ -139,7 +146,7 @@ export class ReportsService {
       unpaid_delta: 0,
       sales_chart: salesChart,
       category_share: categoryShare,
-      recent_orders: recentOrders.map((order) => this.toRecentOrder(order, canSeeContact)),
+      recent_orders: recentOrders.map((order) => this.toRecentOrder(order, canSeeContact, canSeeMoney(role))),
       low_stock_items: lowStockItems,
     };
 
@@ -162,6 +169,12 @@ export class ReportsService {
       delete report.category_share;
     }
 
+    // ADR-12 — customers are not the warehouse keeper's business: no customer KPIs.
+    if (!canSeeMoney(role)) {
+      delete report.active_customers;
+      delete report.active_customers_delta;
+    }
+
     return report;
   }
 
@@ -173,8 +186,8 @@ export class ReportsService {
    * qoida — `canSeeCustomerContact` — qo'llanadi, qolgan bog'lanishlar esa
    * `orders.service.ts` dagi kabi qisqartiriladi.
    */
-  private toRecentOrder(order: Order, canSeeContact: boolean): DashboardRecentOrder {
-    return {
+  private toRecentOrder(order: Order, canSeeContact: boolean, withMoney: boolean): DashboardRecentOrder {
+    const item: DashboardRecentOrder = {
       id: order.id,
       order_number: order.order_number,
       customer_id: order.customer_id,
@@ -193,6 +206,15 @@ export class ReportsService {
       warehouse: order.warehouse ? { id: order.warehouse.id, name: order.warehouse.name } : undefined,
       user: order.user ? { id: order.user.id, full_name: order.user.full_name } : undefined,
     };
+    // ADR-12 — OMBORCHI sees no money: the amounts and the payment status are omitted.
+    if (!withMoney) {
+      delete item.payment_status;
+      delete item.subtotal;
+      delete item.discount;
+      delete item.total_amount;
+      delete item.paid_amount;
+    }
+    return item;
   }
 
   /**
@@ -237,54 +259,51 @@ export class ReportsService {
   }
 
   /**
-   * `low_stock_count` — Dashboard "Kritik qoldiq" KPI kartasi.
+   * `low_stock_count` — Dashboard "Kritik qoldiq" KPI card.
    *
-   * UX-2-FIX (🔴 2-band) GACHA bu yerda `CRITICAL_STOCK_SQL` (bitta omborda
-   * `quantity <= min_stock` bo'lsa kritik — "eng yomon ombor" mantig'i)
-   * ishlatilardi. `ProductsService.findAll()`dagi GLOBAL ro'yxat esa AYNAN
-   * shu auditda total (umumiy) qoldiqqa o'tkazildi — ikkisi mos kelmasa,
-   * `/products` sahifasida va Dashboardda KO'RSATILGAN "kritik" soni farq
-   * qilib qolardi. Endi bu yerda ham UMUMIY qoldiq (`SUM(quantity)` har bir
-   * mahsulot bo'yicha) `min_stock` bilan solishtiriladi — `ProductsService`
-   * dagi `levelSqlFor(undefined)` (`sa.total` asosida) bilan BIR XIL qoida.
-   * `p.is_active = true` filtri ham `ProductsService.findLowStock()` bilan
-   * BIR XIL — aks holda nofaol mahsulot ikki joyda ikki xil son berardi.
+   * ADR-12: the card counts DISTINCT active products that have at least one
+   * stock row (in scope) satisfying `CRITICAL_STOCK_SQL` — the brief's rule 7,
+   * `stock.quantity <= products.min_stock` per warehouse row, with
+   * `min_stock > 0`. This is the same predicate (and the same `is_active`
+   * filter) as the "Kritik qoldiqlar" list below, so the card and the list
+   * cannot disagree (the card used to compare the TOTAL stock and said 0 while
+   * the list showed rows).
+   *
+   * Deliberately NOT the basis of the products page: `ProductsService.findLowStock`
+   * and `levelSqlFor` keep judging a product by its total stock.
+   * `scope` limits the rows to the warehouses of an OMBORCHI (`null` = all).
    */
-  private async countCriticalProducts(storeId: number | null): Promise<number> {
-    const row = await this.stockRepo.manager
-      .createQueryBuilder()
-      .select('COUNT(*)', 'count')
-      .from(Product, 'p')
-      .leftJoin(
-        '(SELECT product_id, SUM(quantity) AS total FROM stock WHERE store_id = :storeId GROUP BY product_id)',
-        'sa',
-        'sa.product_id = p.id',
-      )
-      .where('p.store_id = :storeId', { storeId })
+  private async countCriticalProducts(storeId: number | null, scope: readonly number[] | null): Promise<number> {
+    const row = await this.stockRepo
+      .createQueryBuilder('s')
+      .innerJoin('s.product', 'p')
+      .select('COUNT(DISTINCT s.product_id)', 'count')
+      .where('s.store_id = :storeId', { storeId })
       .andWhere('p.is_active = true')
-      .andWhere('p.min_stock > 0')
-      .andWhere('COALESCE(sa.total, 0) <= p.min_stock')
-      .setParameter('storeId', storeId)
+      .andWhere(CRITICAL_STOCK_SQL)
+      .andWhere(warehouseScopeSql('s.warehouse_id', scope))
       .getRawOne<{ count: string }>();
     return num(row?.count);
   }
 
   /**
-   * Dashboard pastidagi "Kritik qoldiqlar" RO'YXATI (misollar) — ATAYLAB
-   * `countCriticalProducts()`dan FARQLI, PER-WAREHOUSE (`warehouse_name`
-   * maydoni buni talab qiladi — qaysi filialda tugaganini ko'rsatadi).
-   * KPI sondan (global/umumiy qoldiq asosida) farqli bo'lishi normal —
-   * bu yerda maqsad "qaysi filialda harakat kerak" degan amaliy signal,
-   * headline "N ta mahsulot kritik" soni emas.
+   * Dashboard "Kritik qoldiqlar" LIST (examples) — one row per warehouse
+   * (`warehouse_name` shows where it ran out). It uses the same predicate as
+   * `countCriticalProducts()` (`CRITICAL_STOCK_SQL`, active products), so the
+   * KPI number is the count of distinct products behind these rows.
    */
-  private async listLowStockItems(limit: number, storeId: number | null): Promise<DashboardReport['low_stock_items']> {
+  private async listLowStockItems(
+    limit: number, storeId: number | null, scope: readonly number[] | null,
+  ): Promise<DashboardReport['low_stock_items']> {
     const rows = await this.stockRepo
       .createQueryBuilder('s')
       .innerJoin('s.product', 'p')
       .innerJoin('s.warehouse', 'w')
       .innerJoin('p.unit', 'unit')
       .where('s.store_id = :storeId', { storeId })
+      .andWhere('p.is_active = true')
       .andWhere(CRITICAL_STOCK_SQL)
+      .andWhere(warehouseScopeSql('s.warehouse_id', scope))
       .select('s.product_id', 'product_id')
       .addSelect('p.name', 'product_name')
       .addSelect('w.name', 'warehouse_name')

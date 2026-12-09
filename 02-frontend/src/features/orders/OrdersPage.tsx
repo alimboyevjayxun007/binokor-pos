@@ -46,8 +46,11 @@ const ORDER_CSV: CsvColumn<Order>[] = [
   { header: 'Jami summa', value: (o) => o.total_amount },
   { header: "To'langan", value: (o) => o.paid_amount },
   { header: 'Holat', value: (o) => ORDER_STATUS_LABEL[o.status] },
-  { header: "To'lov holati", value: (o) => PAYMENT_STATUS_LABEL[o.payment_status] },
+  { header: "To'lov holati", value: (o) => (o.payment_status ? PAYMENT_STATUS_LABEL[o.payment_status] : undefined) },
 ];
+
+/** Money columns of the CSV; dropped when the backend omits the money fields (OMBORCHI). */
+const ORDER_CSV_MONEY_HEADERS = new Set(['Oraliq summa', 'Chegirma', 'Jami summa', "To'langan", "To'lov holati"]);
 
 export default function OrdersPage() {
   // SEC-05 — permissions are always read from `useAuth()` at render time.
@@ -147,8 +150,8 @@ export default function OrdersPage() {
     [summaryRows, statusTab],
   );
 
-  const jamiSumma = filteredSummaryRows.reduce((sum, o) => sum + o.total_amount, 0);
-  const toLanganSumma = filteredSummaryRows.reduce((sum, o) => sum + o.paid_amount, 0);
+  const jamiSumma = filteredSummaryRows.reduce((sum, o) => sum + (o.total_amount ?? 0), 0);
+  const toLanganSumma = filteredSummaryRows.reduce((sum, o) => sum + (o.paid_amount ?? 0), 0);
   const toLanmaganSumma = jamiSumma - toLanganSumma;
   const orderCount = mainQuery.data?.meta.total ?? filteredSummaryRows.length;
   const avgCheck = orderCount > 0 ? jamiSumma / orderCount : 0;
@@ -165,6 +168,9 @@ export default function OrdersPage() {
 
   const rows = mainQuery.data?.data ?? [];
   const meta = mainQuery.data?.meta;
+  // ADR-12: the backend omits money fields for OMBORCHI; hide the columns then.
+  const showMoney = rows.length === 0 || rows.some((o) => o.total_amount !== undefined);
+  const csvColumns = showMoney ? ORDER_CSV : ORDER_CSV.filter((c) => !ORDER_CSV_MONEY_HEADERS.has(c.header));
 
   usePageClamp(page, meta, setPage);
 
@@ -184,7 +190,7 @@ export default function OrdersPage() {
             <Button
               variant="secondary"
               icon={<Download size={16} />}
-              onClick={() => downloadCsv(csvFileName('sotuvlar'), rows, ORDER_CSV)}
+              onClick={() => downloadCsv(csvFileName('sotuvlar'), rows, csvColumns)}
             >
               Eksport
             </Button>
@@ -227,16 +233,18 @@ export default function OrdersPage() {
                 <option key={w.id} value={w.id}>{w.name}</option>
               ))}
             </Select>
-            <Select
-              value={paymentStatus}
-              onChange={(e) => updateFilter(() => setPaymentStatus(e.target.value as PaymentStatus | ''))}
-              style={{ width: 180 }}
-            >
-              <option value="">Barcha to'lovlar</option>
-              {PAYMENT_STATUSES.map((s) => (
-                <option key={s} value={s}>{PAYMENT_STATUS_LABEL[s]}</option>
-              ))}
-            </Select>
+            {showMoney ? (
+              <Select
+                value={paymentStatus}
+                onChange={(e) => updateFilter(() => setPaymentStatus(e.target.value as PaymentStatus | ''))}
+                style={{ width: 180 }}
+              >
+                <option value="">Barcha to'lovlar</option>
+                {PAYMENT_STATUSES.map((s) => (
+                  <option key={s} value={s}>{PAYMENT_STATUS_LABEL[s]}</option>
+                ))}
+              </Select>
+            ) : null}
             <Input
               type="date"
               value={dateFrom}
@@ -264,15 +272,15 @@ export default function OrdersPage() {
               <th>Mijoz</th>
               <th>Ombor</th>
               <th>Mahsulot</th>
-              <th className="table__num">Jami summa</th>
-              <th className="table__num">To'landi</th>
+              {showMoney ? <th className="table__num">Jami summa</th> : null}
+              {showMoney ? <th className="table__num">To'landi</th> : null}
               <th>Holat</th>
-              <th>To'lov</th>
+              {showMoney ? <th>To'lov</th> : null}
               <th />
             </tr>
           </thead>
           {mainQuery.isLoading ? (
-            <TableSkeleton rows={PAGE_SIZE} cols={10} />
+            <TableSkeleton rows={PAGE_SIZE} cols={showMoney ? 10 : 7} />
           ) : (
             <tbody>
               {rows.map((o) => {
@@ -302,10 +310,16 @@ export default function OrdersPage() {
                     </td>
                     <td>{o.warehouse?.name ?? '—'}</td>
                     <td>{o.item_count ?? 0} ta</td>
-                    <td className="table__num"><Num>{formatMoney(o.total_amount)}</Num></td>
-                    <td className="table__num"><Num>{formatMoney(o.paid_amount)}</Num></td>
+                    {o.total_amount !== undefined ? (
+                      <td className="table__num"><Num>{formatMoney(o.total_amount)}</Num></td>
+                    ) : null}
+                    {o.paid_amount !== undefined ? (
+                      <td className="table__num"><Num>{formatMoney(o.paid_amount)}</Num></td>
+                    ) : null}
                     <td><OrderStatusBadge value={o.status} /></td>
-                    <td><PaymentStatusBadge value={o.payment_status} /></td>
+                    {o.payment_status !== undefined ? (
+                      <td><PaymentStatusBadge value={o.payment_status} /></td>
+                    ) : null}
                     <td>
                       <RowActions>
                         <Link to={`/orders/${o.id}`} className="icon-btn" aria-label="Tafsilotlar">

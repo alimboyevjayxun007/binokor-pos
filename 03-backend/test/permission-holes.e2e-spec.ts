@@ -20,7 +20,7 @@ import {
 } from './helpers/roles.js';
 import {
   addStock, createCategory, createCustomer, createOrder, createProduct, createUnit, createWarehouse,
-  resolveMainStoreId,
+  resolveMainStoreId, setWarehouseManager,
 } from './helpers/fixtures.js';
 import { createStore } from './fixtures/two-store.fixture.js';
 
@@ -136,7 +136,10 @@ describe('PRM — limits that survive a permission grant (e2e)', () => {
 
       const res = await as(sessions[UserRole.SOTUVCHI]).patch(`/orders/${order.id}/delivery/complete`).expect(403);
       expect(res.body.message).toContain('tayinlanmagan');
+      // ADR-12 — the keepers must manage the order's warehouse to reach the order at all.
+      await setWarehouseManager(dataSource, warehouseIds[0]!, secondOmborchi.id);
       await as(secondOmborchi).patch(`/orders/${order.id}/delivery/complete`).expect(403);
+      await setWarehouseManager(dataSource, warehouseIds[0]!, sessions[UserRole.OMBORCHI].id);
       await as(sessions[UserRole.OMBORCHI]).patch(`/orders/${order.id}/delivery/complete`).expect(200);
     });
   });
@@ -203,6 +206,8 @@ describe('PRM — limits that survive a permission grant (e2e)', () => {
   describe('customer search does not match masked contact fields', () => {
     it('OMBORCHI finds customers by name only, ADMIN also by contact', async () => {
       const admin = sessions[UserRole.ADMIN];
+      // ADR-12: OMBORCHI has no `customers.read` by default; the masking must hold once it is granted.
+      await grant(sessions[UserRole.OMBORCHI], 'customers.read');
       const contact = { phone: '+998935557788', email: `${SUFFIX}@search.test`, inn: '987654321' };
       const created = await as(admin)
         .post('/customers', { full_name: `Qidiruv ${SUFFIX}`, ...contact })

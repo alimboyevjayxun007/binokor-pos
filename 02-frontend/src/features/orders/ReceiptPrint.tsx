@@ -27,7 +27,7 @@ interface ReceiptPrintProps {
 }
 
 export function ReceiptPrint({ order, fiscalReceipt }: ReceiptPrintProps) {
-  const remaining = Math.max(0, order.total_amount - order.paid_amount);
+  const remaining = Math.max(0, (order.total_amount ?? 0) - (order.paid_amount ?? 0));
   const isFiscalConfirmed = order.fiscal_status === 'MUVAFFAQIYATLI' && Boolean(fiscalReceipt?.qr_url);
 
   // DE-FIX band 1 (POS-02, soha mutaxassisi qabul auditi) — do'kon
@@ -80,10 +80,10 @@ export function ReceiptPrint({ order, fiscalReceipt }: ReceiptPrintProps) {
             {/* DE-FIX band 1 — qator darajasida QQS stavkasi (ilgari faqat
                 sotuv darajasidagi umumiy summa ko'rsatilardi). */}
             <span>
-              {formatQuantity(item.quantity, item.unit?.short_name ?? item.product?.unit?.short_name)} × {formatMoney(item.unit_price)}
+              {formatQuantity(item.quantity, item.unit?.short_name ?? item.product?.unit?.short_name)} × {formatMoney(item.unit_price ?? 0)}
               {' · QQS '}{item.vat_percent ?? 0}%
             </span>
-            <span>{formatMoney(item.total_price)}</span>
+            <span>{formatMoney(item.total_price ?? 0)}</span>
           </div>
           {/* DE-FIX band 1 — mahsulot MXIK kodi va shtrix-kodi, faqat
               to'ldirilgan bo'lsa (soxta/bo'sh qiymat ko'rsatilmaydi). */}
@@ -100,12 +100,12 @@ export function ReceiptPrint({ order, fiscalReceipt }: ReceiptPrintProps) {
 
       <div className="receipt-print__row">
         <span>Oraliq summa</span>
-        <span>{formatMoney(order.subtotal)}</span>
+        <span>{formatMoney(order.subtotal ?? 0)}</span>
       </div>
-      {order.discount > 0 ? (
+      {(order.discount ?? 0) > 0 ? (
         <div className="receipt-print__row">
           <span>Chegirma</span>
-          <span>-{formatMoney(order.discount)}</span>
+          <span>-{formatMoney(order.discount ?? 0)}</span>
         </div>
       ) : null}
       {/* POS-04 — soliq hisoboti uchun QQS summasi majburiy ko'rsatiladi. */}
@@ -115,7 +115,7 @@ export function ReceiptPrint({ order, fiscalReceipt }: ReceiptPrintProps) {
       </div>
       <div className="receipt-print__row receipt-print__strong">
         <span>JAMI</span>
-        <span>{formatMoney(order.total_amount)}</span>
+        <span>{formatMoney(order.total_amount ?? 0)}</span>
       </div>
 
       <div className="receipt-print__hr" />

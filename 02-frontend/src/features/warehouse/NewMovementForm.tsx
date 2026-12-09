@@ -48,6 +48,8 @@ export function NewMovementForm({
   const queryClient = useQueryClient();
   const user = useAuth((s) => s.user);
   const canViewStock = can(user, 'stock.read');
+  // ADR-12: the warehouse keeper works with quantities only; prices and sums are not his to see or enter.
+  const showPrice = user?.role !== 'OMBORCHI';
 
   // RET-07 — faqat `type==='KORREKSIYA'` da ko'rsatiladi/yuboriladi.
   const [isIncrease, setIsIncrease] = useState(false);
@@ -104,7 +106,7 @@ export function NewMovementForm({
       warehouse_id: values.warehouse_id,
       type,
       quantity: values.quantity,
-      unit_price: values.unit_price,
+      ...(showPrice ? { unit_price: values.unit_price } : {}),
       reference_type: 'MANUAL',
       note: values.note?.trim() || null,
       ...(type === 'KORREKSIYA' ? { is_increase: isIncrease } : {}),
@@ -236,15 +238,17 @@ export function NewMovementForm({
           />
         </Field>
 
-        <Field label="Birlik narxi" error={errors.unit_price?.message}>
-          <Input
-            type="number"
-            step="any"
-            suffix="so'm"
-            invalid={Boolean(errors.unit_price)}
-            {...register('unit_price', { valueAsNumber: true })}
-          />
-        </Field>
+        {showPrice ? (
+          <Field label="Birlik narxi" error={errors.unit_price?.message}>
+            <Input
+              type="number"
+              step="any"
+              suffix="so'm"
+              invalid={Boolean(errors.unit_price)}
+              {...register('unit_price', { valueAsNumber: true })}
+            />
+          </Field>
+        ) : null}
 
         <Field label="Izoh" optional>
           <Textarea rows={2} placeholder="Qo'shimcha izoh..." {...register('note')} />
@@ -258,6 +262,8 @@ export function NewMovementForm({
               {unitLabel ? ` ${unitLabel}` : ''}
             </span>
           </div>
+          {showPrice ? (
+            <>
           <div className="flex items-center justify-between">
             <span className="t-small muted">Birlik narxi</span>
             <span className="t-small strong">{formatMoney(unitPrice || 0)}</span>
@@ -267,6 +273,8 @@ export function NewMovementForm({
             <span className="t-h3">Jami summa</span>
             <span className="t-h3">{formatMoney((quantity || 0) * (unitPrice || 0))}</span>
           </div>
+            </>
+          ) : null}
         </div>
 
         {showStockHint ? (

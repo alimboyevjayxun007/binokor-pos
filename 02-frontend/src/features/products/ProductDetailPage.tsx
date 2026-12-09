@@ -45,7 +45,8 @@ export default function ProductDetailPage() {
     const since = now.getTime() - 30 * 24 * 60 * 60 * 1000;
     const recent = rows.filter((m) => new Date(m.created_at).getTime() >= since);
     const quantity = recent.reduce((sum, m) => sum + m.quantity, 0);
-    const revenue = product ? quantity * product.sale_price : 0;
+    // `sale_price` is omitted for OMBORCHI (ADR-12): no revenue then.
+    const revenue = product?.sale_price !== undefined ? quantity * product.sale_price : undefined;
     const count = recent.length;
     const avgBatch = count > 0 ? quantity / count : 0;
     return { quantity, revenue, count, avgBatch };
@@ -91,8 +92,9 @@ export default function ProductDetailPage() {
   // olib tashlaydi (undefined), shu sababli "Narxlar" blokini ko'rsatishdan
   // oldin aniq tekshiramiz — `NaN` chiqib ketmasligi uchun.
   const hasPurchasePrice = canSeePrices && product.purchase_price != null;
-  const profit = hasPurchasePrice ? product.sale_price - product.purchase_price : 0;
-  const margin = hasPurchasePrice && product.sale_price > 0 ? (profit / product.sale_price) * 100 : 0;
+  const salePrice = product.sale_price;
+  const profit = hasPurchasePrice && salePrice !== undefined ? salePrice - product.purchase_price : 0;
+  const margin = hasPurchasePrice && salePrice !== undefined && salePrice > 0 ? (profit / salePrice) * 100 : 0;
 
   const criticalWarehouse = stockRow?.per_warehouse.find(
     (w) => computeStockLevel(w.quantity, product.min_stock) === 'KRITIK',
@@ -300,12 +302,14 @@ export default function ProductDetailPage() {
                     {hasPurchasePrice ? formatMoney(product.purchase_price) : '—'}
                   </span>
                 </div>
-                <div className="row flex-between">
-                  <span className="t-small muted">Sotuv narxi</span>
-                  <span className="strong" style={{ fontSize: 'var(--fs-h2)', fontWeight: 700 }}>
-                    {formatMoney(product.sale_price)}
-                  </span>
-                </div>
+                {salePrice !== undefined ? (
+                  <div className="row flex-between">
+                    <span className="t-small muted">Sotuv narxi</span>
+                    <span className="strong" style={{ fontSize: 'var(--fs-h2)', fontWeight: 700 }}>
+                      {formatMoney(salePrice)}
+                    </span>
+                  </div>
+                ) : null}
                 <div className="row flex-between">
                   <span className="t-small muted">Foyda</span>
                   <span className="t-small strong">{hasPurchasePrice ? formatMoney(profit) : '—'}</span>
@@ -328,10 +332,12 @@ export default function ProductDetailPage() {
                   <span className="t-small muted">Sotilgan</span>
                   <span className="t-small strong">{formatQuantity(stats30d.quantity, product.unit?.short_name)}</span>
                 </div>
-                <div className="row flex-between">
-                  <span className="t-small muted">Tushum</span>
-                  <span className="t-small strong">{formatMoney(stats30d.revenue)}</span>
-                </div>
+                {stats30d.revenue !== undefined ? (
+                  <div className="row flex-between">
+                    <span className="t-small muted">Tushum</span>
+                    <span className="t-small strong">{formatMoney(stats30d.revenue)}</span>
+                  </div>
+                ) : null}
                 <div className="row flex-between">
                   <span className="t-small muted">Sotuvlar soni</span>
                   <span className="t-small strong">{stats30d.count} ta</span>

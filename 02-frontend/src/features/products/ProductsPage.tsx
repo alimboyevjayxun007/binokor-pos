@@ -276,6 +276,8 @@ export default function ProductsPage() {
 
   const saving = createMutation.isPending || updateMutation.isPending;
   const rows = data?.data ?? [];
+  // ADR-12: `sale_price` is omitted for OMBORCHI; hide the whole column then.
+  const showPrice = rows.length === 0 || rows.some((p) => p.sale_price !== undefined);
   const meta = data?.meta;
   const errors = form.formState.errors;
 
@@ -360,14 +362,14 @@ export default function ProductsPage() {
                   <th>Mahsulot</th>
                   <th>Kategoriya</th>
                   <th>Birlik</th>
-                  <th className="table__num">Sotuv narxi</th>
+                  {showPrice ? <th className="table__num">Sotuv narxi</th> : null}
                   <th className="table__num">Qoldiq</th>
                   <th>Holat</th>
                   <th style={{ width: 112 }}>{canUpdate || canDelete ? 'Amallar' : "Ko'rish"}</th>
                 </tr>
               </thead>
               {isLoading ? (
-                <TableSkeleton rows={10} cols={9} />
+                <TableSkeleton rows={10} cols={showPrice ? 9 : 8} />
               ) : (
                 <tbody>
                   {rows.map((p) => (
@@ -381,7 +383,7 @@ export default function ProductsPage() {
                           {/* E1 — MXIK to'ldirilmagan mahsulotlar uchun vizual belgi
                               (soliq hisoboti uchun muhim — qaysi tovarlar hali
                               kodlanmagani shu yerda darhol ko'rinadi). */}
-                          {!p.mxik_code ? (
+                          {canUpdate && !p.mxik_code ? (
                             <span title="MXIK kodi kiritilmagan — soliq hisoboti uchun to'ldirish kerak">
                               <AlertTriangle
                                 size={13}
@@ -411,7 +413,9 @@ export default function ProductsPage() {
                       </td>
                       <td>{p.category?.name ?? '—'}</td>
                       <td>{p.unit?.short_name ?? '—'}</td>
-                      <td className="table__num"><Num>{formatMoney(p.sale_price)}</Num></td>
+                      {p.sale_price !== undefined ? (
+                        <td className="table__num"><Num>{formatMoney(p.sale_price)}</Num></td>
+                      ) : null}
                       <td className="table__num">
                         <span className="row items-center gap-1" style={{ justifyContent: 'flex-end' }}>
                           <Num value={p.total_stock} suffix={p.unit?.short_name} tone={p.stock_level === 'KRITIK' ? 'danger' : undefined} />

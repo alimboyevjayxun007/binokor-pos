@@ -32,6 +32,8 @@ Ikki qatlam: servisdagi `store_id` filtri va PostgreSQL RLS.
 
 Rol standart ruxsatlarni beradi (`role_permissions`), superadmin bitta xodimga qo'shadi yoki olib qo'yadi (`user_permissions`). Effektiv ro'yxat har so'rovda hisoblanadi. Xarita: `common/permissions/route-permission-map.ts`, standart matritsa: `default-role-matrix.ts`.
 
+`OMBORCHI` faqat o'zi boshqaradigan omborlarni (`warehouses.manager_id`) ko'radi, pul ko'rmaydi va mijozlar bo'limi yo'q (ADR-12). Qoida: `common/warehouse-scope.util.ts`, `canSeeMoney`.
+
 ## Frontend
 - `src/features/<domen>/` sahifalar; `src/shared/{ui,lib,hooks,types}` umumiy qism; `src/app/` router, layout, guardlar.
 - Server holati — TanStack Query (`shared/lib/queryKeys.ts`), sessiya — Zustand (`auth.store.ts`).
@@ -40,7 +42,7 @@ Rol standart ruxsatlarni beradi (`role_permissions`), superadmin bitta xodimga q
 
 ## Ma'lumotlar bazasi
 - Toza o'rnatish: `01-schema.sql` → `02-indexes.sql` → `03-views.sql`.
-- `04..29` fayllar faqat mavjud o'rnatishni yangilash uchun. TypeORM `synchronize` o'chirilgan.
+- `04..30` fayllar faqat mavjud o'rnatishni yangilash uchun. TypeORM `synchronize` o'chirilgan.
 - Yangi o'zgarish: raqamli migratsiya **va** `01/02/03` ga ham.
 - `binokor_db` — haqiqiy ma'lumot; testlar `binokor_test` da (darvoza uni har yurishda qayta yaratadi).
 

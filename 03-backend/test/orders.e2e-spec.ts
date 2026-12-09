@@ -12,13 +12,13 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import {
-  AuditLog, Category, Customer, Order, OrderItem, Payment, Product, StockMovement, Store, Unit, User,
-  UserRole, Warehouse,
+  AuditLog, Category, Customer, Order, OrderItem, Payment, Product, Stock, StockMovement, Store, Unit, User,
+  UserPermission, UserRole, Warehouse,
 } from '../src/database/entities/index.js';
 import { createAllRoleSessions, createRoleSession, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
 import {
   addStock, createCategory, createCustomer, createOrder as createOrderFixture, createProduct, createUnit,
-  createWarehouse, resolveMainStoreId,
+  createWarehouse, resolveMainStoreId, setWarehouseManager,
 } from './helpers/fixtures.js';
 // MT-04 (ACCEPTANCE-2.md) — "boshqa do'kon xodimi" testi uchun mustaqil
 // ikkinchi do'kon va unga biriktirilgan sessiya kerak, bu allaqachon
@@ -58,6 +58,8 @@ describe("SEC-04 — OMBORCHI kassa/sotuv qila olmaydi (e2e)", () => {
     categoryId = await createCategory(app, adminToken, SUFFIX);
     unitId = await createUnit(dataSource, SUFFIX);
     warehouseId = await createWarehouse(dataSource, SUFFIX);
+    // ADR-12 — the OMBORCHI of this suite manages the warehouse of the orders.
+    await setWarehouseManager(dataSource, warehouseId, sessions[UserRole.OMBORCHI].id);
     customerId = await createCustomer(app, adminToken, SUFFIX);
 
     const productRes = await request(app.getHttpServer())
@@ -312,9 +314,21 @@ describe("SEC-04 — OMBORCHI kassa/sotuv qila olmaydi (e2e)", () => {
 
     beforeAll(async () => {
       omborchi2 = await createRoleSession(app, dataSource, UserRole.OMBORCHI, `${SUFFIX}-d3`);
+      // ADR-12 removed `customers.read` from the OMBORCHI defaults, and the delivery
+      // exception widens role masking only for a caller who holds it (ADR-11), so the
+      // keeper of these tests is granted it explicitly.
+      await runWithTenantContext({ storeId: null, bypass: true }, () =>
+        dataSource.getRepository(UserPermission).save(dataSource.getRepository(UserPermission).create({
+          user_id: sessions[UserRole.OMBORCHI].id, store_id: mainStoreId,
+          permission_code: 'customers.read', granted: true, granted_by: null,
+        })),
+      );
     }, 30_000);
 
     afterAll(async () => {
+      await runWithTenantContext({ storeId: null, bypass: true }, () =>
+        dataSource.getRepository(UserPermission).delete({ user_id: sessions[UserRole.OMBORCHI].id }),
+      );
       await dataSource.getRepository(User).delete(omborchi2.id);
     });
 
@@ -395,13 +409,18 @@ describe("SEC-04 — OMBORCHI kassa/sotuv qila olmaydi (e2e)", () => {
         .expect(200);
 
       // omborchi2ga tayinlanMAGAN -- tayinlangan `sessions[OMBORCHI]`dan
-      // FARQLI xodim so'raydi.
-      const res = await request(app.getHttpServer())
-        .get(`/api/v1/orders/${orderId}`)
-        .set('Authorization', `Bearer ${omborchi2.token}`)
-        .expect(200);
-      expect(res.body.data.customer).not.toHaveProperty('phone');
-      expect(res.body.data.customer).not.toHaveProperty('address');
+      // FARQLI xodim so'raydi (the warehouse is his for this test, ADR-12).
+      await setWarehouseManager(dataSource, warehouseId, omborchi2.id);
+      try {
+        const res = await request(app.getHttpServer())
+          .get(`/api/v1/orders/${orderId}`)
+          .set('Authorization', `Bearer ${omborchi2.token}`)
+          .expect(200);
+        expect(res.body.data.customer).not.toHaveProperty('phone');
+        expect(res.body.data.customer).not.toHaveProperty('address');
+      } finally {
+        await setWarehouseManager(dataSource, warehouseId, sessions[UserRole.OMBORCHI].id);
+      }
     });
 
     it('(e) OMBORCHI boshqaning buyurtmasini "yetkazildi" deb belgilay olmaydi -> 403', async () => {
@@ -412,11 +431,16 @@ describe("SEC-04 — OMBORCHI kassa/sotuv qila olmaydi (e2e)", () => {
         .send({ delivery_user_id: sessions[UserRole.OMBORCHI].id })
         .expect(200);
 
-      const res = await request(app.getHttpServer())
-        .patch(`/api/v1/orders/${orderId}/delivery/complete`)
-        .set('Authorization', `Bearer ${omborchi2.token}`)
-        .expect(403);
-      expect(res.body.message).toContain('tayinlanmagan');
+      await setWarehouseManager(dataSource, warehouseId, omborchi2.id);
+      try {
+        const res = await request(app.getHttpServer())
+          .patch(`/api/v1/orders/${orderId}/delivery/complete`)
+          .set('Authorization', `Bearer ${omborchi2.token}`)
+          .expect(403);
+        expect(res.body.message).toContain('tayinlanmagan');
+      } finally {
+        await setWarehouseManager(dataSource, warehouseId, sessions[UserRole.OMBORCHI].id);
+      }
     });
 
     it("(f) ro'yxatda (GET /orders) tayinlangan OMBORCHI uchun ham phone/address YO'Q", async () => {
@@ -591,6 +615,158 @@ describe("SEC-04 — OMBORCHI kassa/sotuv qila olmaydi (e2e)", () => {
         .get('/api/v1/orders/delivery-candidates')
         .set('Authorization', `Bearer ${tokenFor(UserRole.OMBORCHI)}`)
         .expect(403);
+    });
+  });
+
+  /**
+   * ADR-12 — an OMBORCHI sees only the orders of the warehouses he manages
+   * (a foreign order is a 404, like any cross-scope lookup) and no money at all:
+   * the amounts, the payment fields, the payments and the item prices are
+   * OMITTED from his responses while ADMIN/MENEJER/SOTUVCHI keep them.
+   */
+  describe('ADR-12 — OMBORCHI own-warehouse scope and no money', () => {
+    const MONEY_FIELDS = ['payment_status', 'subtotal', 'discount', 'total_amount', 'paid_amount', 'due_date', 'vat_total'];
+    const ITEM_MONEY_FIELDS = ['unit_price', 'list_price', 'total_price', 'vat_amount'];
+    let foreignWarehouseId: number;
+    let ownOrderId: number;
+    let foreignOrderId: number;
+    let lonely: RoleSession;
+
+    beforeAll(async () => {
+      const adminToken = tokenFor(UserRole.ADMIN);
+      foreignWarehouseId = await createWarehouse(dataSource, `${SUFFIX}-a12`);
+      await addStock(app, adminToken, { productId, warehouseId: foreignWarehouseId, quantity: 50 });
+      lonely = await createRoleSession(app, dataSource, UserRole.OMBORCHI, `${SUFFIX}-a12-lonely`);
+      const own = await createOrderFixture(app, adminToken, {
+        customer_id: customerId,
+        warehouse_id: warehouseId,
+        items: [{ product_id: productId, quantity: 1 }],
+        payment: { amount: 3_000, method: 'NAQD' },
+      });
+      const foreign = await createOrderFixture(app, adminToken, {
+        customer_id: customerId,
+        warehouse_id: foreignWarehouseId,
+        items: [{ product_id: productId, quantity: 1 }],
+      });
+      ownOrderId = own.id;
+      foreignOrderId = foreign.id;
+      createdOrderIds.push(ownOrderId, foreignOrderId);
+    }, 60_000);
+
+    afterAll(async () => {
+      await dataSource.getRepository(User).delete(lonely.id);
+      // The foreign order and warehouse are removed here; the suite afterAll cleans the rest.
+      await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
+        await dataSource.getRepository(OrderItem).delete({ order_id: foreignOrderId });
+        await dataSource.getRepository(Order).delete(foreignOrderId);
+        await dataSource.getRepository(StockMovement).delete({ warehouse_id: foreignWarehouseId });
+        await dataSource.getRepository(Stock).delete({ warehouse_id: foreignWarehouseId });
+        await dataSource.getRepository(Warehouse).delete(foreignWarehouseId);
+      });
+    });
+
+    const get = (role: UserRole, path: string) =>
+      request(app.getHttpServer()).get(`/api/v1${path}`).set('Authorization', `Bearer ${tokenFor(role)}`);
+
+    it('GET /orders — the keeper lists only orders of his warehouse; an ADMIN sees both', async () => {
+      const asKeeper = await get(UserRole.OMBORCHI, `/orders?customerId=${customerId}&limit=100`).expect(200);
+      const keeperIds = asKeeper.body.data.map((o: { id: number }) => o.id);
+      expect(keeperIds).toContain(ownOrderId);
+      expect(keeperIds).not.toContain(foreignOrderId);
+      expect(asKeeper.body.data.every((o: { warehouse_id: number }) => o.warehouse_id === warehouseId)).toBe(true);
+
+      const asAdmin = await get(UserRole.ADMIN, `/orders?customerId=${customerId}&limit=100`).expect(200);
+      const adminIds = asAdmin.body.data.map((o: { id: number }) => o.id);
+      expect(adminIds).toEqual(expect.arrayContaining([ownOrderId, foreignOrderId]));
+    });
+
+    it('GET /orders?warehouseId=<foreign> — an explicit foreign filter does not widen the scope', async () => {
+      const res = await get(UserRole.OMBORCHI, `/orders?warehouseId=${foreignWarehouseId}`).expect(200);
+      expect(res.body.data).toEqual([]);
+    });
+
+    it('GET /orders/:id — a foreign warehouse order is 404 for the keeper, 200 for an ADMIN', async () => {
+      await get(UserRole.OMBORCHI, `/orders/${foreignOrderId}`).expect(404);
+      await get(UserRole.ADMIN, `/orders/${foreignOrderId}`).expect(200);
+      await get(UserRole.OMBORCHI, `/orders/${ownOrderId}`).expect(200);
+    });
+
+    it('a foreign warehouse order assigned to the keeper is visible and completable by him only', async () => {
+      await get(UserRole.OMBORCHI, `/orders/${foreignOrderId}`).expect(404);
+      await request(app.getHttpServer())
+        .patch(`/api/v1/orders/${foreignOrderId}/delivery`)
+        .set('Authorization', `Bearer ${tokenFor(UserRole.ADMIN)}`)
+        .send({ delivery_user_id: sessions[UserRole.OMBORCHI].id })
+        .expect(200);
+      await get(UserRole.OMBORCHI, `/orders/${foreignOrderId}`).expect(200);
+      const list = await get(UserRole.OMBORCHI, '/orders').expect(200);
+      expect(list.body.data.map((row: { id: number }) => row.id)).toContain(foreignOrderId);
+      await request(app.getHttpServer())
+        .patch(`/api/v1/orders/${foreignOrderId}/delivery/complete`)
+        .set('Authorization', `Bearer ${tokenFor(UserRole.OMBORCHI)}`)
+        .expect(200);
+    });
+
+    it('GET /warehouses — the keeper lists and opens only the warehouses he manages', async () => {
+      const list = await get(UserRole.OMBORCHI, '/warehouses?limit=100').expect(200);
+      const ids = list.body.data.map((w: { id: number }) => w.id);
+      expect(ids).toContain(warehouseId);
+      expect(ids).not.toContain(foreignWarehouseId);
+      await get(UserRole.OMBORCHI, `/warehouses/${warehouseId}`).expect(200);
+      await get(UserRole.OMBORCHI, `/warehouses/${foreignWarehouseId}`).expect(404);
+      const admin = await get(UserRole.ADMIN, '/warehouses?limit=100').expect(200);
+      expect(admin.body.data.map((w: { id: number }) => w.id)).toContain(foreignWarehouseId);
+    });
+
+    it('GET /warehouses — a keeper who manages none gets an empty list', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/api/v1/warehouses?limit=100')
+        .set('Authorization', `Bearer ${lonely.token}`)
+        .expect(200);
+      expect(res.body.data).toEqual([]);
+    });
+
+    it('a keeper who manages no warehouse sees no orders (never all of them)', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/api/v1/orders')
+        .set('Authorization', `Bearer ${lonely.token}`)
+        .expect(200);
+      expect(res.body.data).toEqual([]);
+      await request(app.getHttpServer())
+        .get(`/api/v1/orders/${ownOrderId}`)
+        .set('Authorization', `Bearer ${lonely.token}`)
+        .expect(404);
+    });
+
+    it('GET /orders and /orders/:id — the keeper gets no money fields, no payments, no item prices', async () => {
+      const list = await get(UserRole.OMBORCHI, `/orders?customerId=${customerId}`).expect(200);
+      const row = list.body.data.find((o: { id: number }) => o.id === ownOrderId);
+      for (const field of MONEY_FIELDS) expect(row, field).not.toHaveProperty(field);
+      expect(row).toHaveProperty('order_number');
+      expect(row.customer).toEqual(expect.objectContaining({ id: customerId, full_name: expect.any(String) }));
+
+      const detail = (await get(UserRole.OMBORCHI, `/orders/${ownOrderId}`).expect(200)).body.data;
+      for (const field of MONEY_FIELDS) expect(detail, field).not.toHaveProperty(field);
+      expect(detail).not.toHaveProperty('payments');
+      expect(detail.items.length).toBeGreaterThan(0);
+      for (const item of detail.items) {
+        for (const field of ITEM_MONEY_FIELDS) expect(item, field).not.toHaveProperty(field);
+        expect(item).toHaveProperty('quantity');
+      }
+    });
+
+    it('GET /orders?paymentStatus= — the keeper cannot probe the payment status through the filter', async () => {
+      const res = await get(UserRole.OMBORCHI, `/orders?customerId=${customerId}&paymentStatus=TOLANGAN`).expect(200);
+      expect(res.body.data.map((o: { id: number }) => o.id)).toContain(ownOrderId);
+    });
+
+    it.each([UserRole.ADMIN, UserRole.MENEJER, UserRole.SOTUVCHI])('%s keeps every money field', async (role) => {
+      const detail = (await get(role, `/orders/${ownOrderId}`).expect(200)).body.data;
+      for (const field of MONEY_FIELDS) expect(detail, field).toHaveProperty(field);
+      expect(detail.payments.length).toBeGreaterThan(0);
+      for (const item of detail.items) {
+        for (const field of ITEM_MONEY_FIELDS) expect(item, field).toHaveProperty(field);
+      }
     });
   });
 });

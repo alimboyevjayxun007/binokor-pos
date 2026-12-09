@@ -13,7 +13,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import {
-  AuditLog, Category, Customer, Order, OrderItem, Payment, Product, StockMovement, Unit, UserRole, Warehouse,
+  AuditLog, Category, Customer, Order, OrderItem, Payment, Product, StockMovement, Unit, UserPermission, UserRole, Warehouse,
 } from '../src/database/entities/index.js';
 import { createAllRoleSessions, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
 import {
@@ -95,14 +95,41 @@ describe('PII niqoblash va anonimlashtirish — mijozlar (e2e)', () => {
     };
   }
 
-  describe('PII niqoblash — OMBORCHI', () => {
+  /**
+   * ADR-12 — the default OMBORCHI has no `customers.read`: `/customers` is a 403 for him.
+   * The masking below still matters for an OMBORCHI who was granted the permission
+   * explicitly, so the block grants it (and removes it afterwards).
+   */
+  describe('ADR-12 — OMBORCHI has no customers section by default', () => {
+    it('GET /customers and /customers/:id -> 403 for the default OMBORCHI', async () => {
+      await authed(UserRole.OMBORCHI).get('/api/v1/customers').expect(403);
+      await authed(UserRole.OMBORCHI).get('/api/v1/customers/1').expect(403);
+    });
+
+    it('ADMIN/MENEJER/SOTUVCHI still read customers', async () => {
+      for (const role of [UserRole.ADMIN, UserRole.MENEJER, UserRole.SOTUVCHI]) {
+        await authed(role).get('/api/v1/customers').expect(200);
+      }
+    });
+  });
+
+  describe('PII niqoblash — OMBORCHI (customers.read berilgan)', () => {
     let customerId: number;
 
     beforeAll(async () => {
       customerId = await createCustomer(app, sessions[UserRole.ADMIN].token, `pii-${SUFFIX}`);
+      await runWithTenantContext({ storeId: null, bypass: true }, () =>
+        dataSource.getRepository(UserPermission).save(dataSource.getRepository(UserPermission).create({
+          user_id: sessions[UserRole.OMBORCHI].id, store_id: mainStoreId,
+          permission_code: 'customers.read', granted: true, granted_by: null,
+        })),
+      );
     });
 
     afterAll(async () => {
+      await runWithTenantContext({ storeId: null, bypass: true }, () =>
+        dataSource.getRepository(UserPermission).delete({ user_id: sessions[UserRole.OMBORCHI].id }),
+      );
       await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
         dataSource.getRepository(Customer).delete(customerId),
       );

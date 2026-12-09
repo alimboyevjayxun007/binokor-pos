@@ -6,7 +6,10 @@ import {
   Category, OrderItem, PriceType, Product, ProductPrice, Stock, StockMovement, Supplier, Unit,
   UnitConversion, UserRole, Warehouse,
 } from '../../database/entities/index.js';
-import { addStableOrder, canSeePurchasePrice, paginated, type AuthUser, type PaginationDto } from '../../common/index.js';
+import {
+  addStableOrder, canSeeMoney, canSeePurchasePrice, isWarehouseInScope, paginated, resolveOwnWarehouseIds,
+  warehouseScopeSql, type AuthUser, type PaginationDto,
+} from '../../common/index.js';
 import type { CreateProductDto } from './dto/create-product.dto.js';
 import type { UpdateProductDto } from './dto/update-product.dto.js';
 import type { QueryProductDto } from './dto/query-product.dto.js';
@@ -15,6 +18,13 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service.js';
 
 /** `sortBy` orqali qabul qilinadigan ustunlar — ixtiyoriy SQL in'ektsiyasining oldini oladi. */
 const SORTABLE_COLUMNS = new Set(['id', 'name', 'sku', 'sale_price', 'purchase_price', 'created_at']);
+
+/** Sort columns that would reveal the relative order of a price the role may not see. */
+function isSortAllowed(sortBy: string | undefined, role: UserRole): boolean {
+  if (sortBy === 'purchase_price') return canSeePurchasePrice(role);
+  if (sortBy === 'sale_price') return canSeeMoney(role);
+  return true;
+}
 
 /**
  * Har bir mahsulot uchun omborlar bo'yicha yig'indi.
@@ -27,10 +37,12 @@ const SORTABLE_COLUMNS = new Set(['id', 'name', 'sku', 'sale_price', 'purchase_p
  * ko'rinishda `sa.total`, `warehouseId` berilganda esa o'sha ombordagi aniq
  * qoldiq asosida hisoblanadi, shuning uchun bu yerda `worst` kerak emas.
  */
-const STOCK_AGG_SQL = `
+function stockAggSql(scope: readonly number[] | null): string {
+  return `
   SELECT product_id, SUM(quantity) AS total
-  FROM stock GROUP BY product_id
+  FROM stock WHERE ${warehouseScopeSql('warehouse_id', scope)} GROUP BY product_id
 `;
+}
 
 const TOTAL_SQL = 'COALESCE(sa.total, 0)';
 
@@ -58,7 +70,8 @@ export interface ProductListItem {
    * (`mapToListItem` dagi `delete`ga qarang).
    */
   purchase_price?: number;
-  sale_price: number;
+  /** ADR-12 — omitted for OMBORCHI (no money), like `prices`. */
+  sale_price?: number;
   min_stock: number;
   /** POS-04 — 17 raqamli MXIK/IKPU kodi. `null` — "to'ldirilmagan" (UI shunday ko'rsatadi). */
   mxik_code: string | null;
@@ -94,7 +107,7 @@ export interface ProductListItem {
    * Yozuvi yo'q toifa xaritada YO'Q (frontend/`resolveTierPrice` `sale_price`ga
    * fallback qiladi) — `undefined`/`null` bilan to'ldirilmaydi.
    */
-  prices: Partial<Record<PriceType, number>>;
+  prices?: Partial<Record<PriceType, number>>;
 }
 
 /** `getRawAndEntities()` qaytaradigan hisoblangan ustunlar. */
@@ -151,13 +164,14 @@ export class ProductsService {
    */
   async findLowStock(dto: PaginationDto, currentUser: AuthUser) {
     const levelExpr = this.levelSqlFor(undefined);
+    const scope = await resolveOwnWarehouseIds(this.dataSource.manager, currentUser);
     const qb = this.productRepo
       .createQueryBuilder('p')
       .leftJoinAndSelect('p.category', 'category')
       .leftJoinAndSelect('p.unit', 'unit')
       .leftJoinAndSelect('p.base_unit', 'base_unit')
       .leftJoinAndSelect('p.supplier', 'supplier')
-      .leftJoin(`(${STOCK_AGG_SQL})`, 'sa', 'sa.product_id = p.id')
+      .leftJoin(`(${stockAggSql(scope)})`, 'sa', 'sa.product_id = p.id')
       .addSelect(TOTAL_SQL, 'total_stock')
       .addSelect(levelExpr, 'stock_level')
       .where('p.store_id = :storeId', { storeId: currentUser.storeId })
@@ -180,8 +194,10 @@ export class ProductsService {
     });
     if (!product) throw new NotFoundException('Mahsulot topilmadi');
     const role = currentUser.role;
+    // ADR-12 — OMBORCHI sees the stock of the warehouses he manages only.
+    const scope = await resolveOwnWarehouseIds(this.dataSource.manager, currentUser);
 
-    const [stockRows, conversions, prices] = await Promise.all([
+    const [allStockRows, conversions, prices] = await Promise.all([
       this.stockRepo.find({ where: { product_id: id }, relations: { warehouse: true } }),
       this.unitConversionRepo.find({ where: { product_id: id }, relations: { unit: true } }),
       this.productPriceRepo.find({ where: { product_id: id } }),
@@ -189,6 +205,7 @@ export class ProductsService {
 
     // Bitta mahsulot uchun qoldiqlar baribir yuklanadi (omborlar kesimi
     // kerak), shuning uchun daraja shu yerda sof funksiya bilan hisoblanadi
+    const stockRows = allStockRows.filter((row) => isWarehouseInScope(scope, row.warehouse_id));
     const quantities = stockRows.map((row) => row.quantity);
     const totalStock = quantities.reduce((sum, quantity) => sum + quantity, 0);
 
@@ -222,19 +239,20 @@ export class ProductsService {
     warehouseId?: number,
   ): Promise<ProductListItem> {
     const role = currentUser.role;
+    const scope = await resolveOwnWarehouseIds(this.dataSource.manager, currentUser);
     const qb = this.productRepo
       .createQueryBuilder('p')
       .leftJoinAndSelect('p.category', 'category')
       .leftJoinAndSelect('p.unit', 'unit')
       .leftJoinAndSelect('p.base_unit', 'base_unit')
       .leftJoinAndSelect('p.supplier', 'supplier')
-      .leftJoin(`(${STOCK_AGG_SQL})`, 'sa', 'sa.product_id = p.id')
+      .leftJoin(`(${stockAggSql(scope)})`, 'sa', 'sa.product_id = p.id')
       .addSelect(TOTAL_SQL, 'total_stock')
       .where('p.store_id = :storeId', { storeId: currentUser.storeId })
       .andWhere('p.barcode = :barcode', { barcode });
 
     if (warehouseId !== undefined) {
-      qb.leftJoin('p.stock', 'ws', 'ws.warehouse_id = :warehouseId', { warehouseId })
+      qb.leftJoin('p.stock', 'ws', `ws.warehouse_id = :warehouseId AND ${warehouseScopeSql('ws.warehouse_id', scope)}`, { warehouseId })
         .addSelect('COALESCE(ws.quantity, 0)', 'warehouse_stock');
     }
     qb.addSelect(this.levelSqlFor(warehouseId), 'stock_level');
@@ -480,6 +498,7 @@ export class ProductsService {
 
   private async buildBaseQuery(dto: QueryProductDto, currentUser: AuthUser) {
     const role = currentUser.role;
+    const scope = await resolveOwnWarehouseIds(this.dataSource.manager, currentUser);
     const qb = this.productRepo
       .createQueryBuilder('p')
       .where('p.store_id = :storeId', { storeId: currentUser.storeId })
@@ -495,7 +514,7 @@ export class ProductsService {
       .leftJoinAndSelect('p.supplier', 'supplier')
       // Qoldiq yig'indisi — SQL da hisoblanadi, shuning uchun filtrlash ham,
       // sahifalash ham bazada bajariladi.
-      .leftJoin(`(${STOCK_AGG_SQL})`, 'sa', 'sa.product_id = p.id')
+      .leftJoin(`(${stockAggSql(scope)})`, 'sa', 'sa.product_id = p.id')
       .addSelect(TOTAL_SQL, 'total_stock');
 
     // DAT-04 — `warehouseId` berilsa, SHU OMBORDAGI qoldiq (`ws.quantity`)
@@ -504,7 +523,9 @@ export class ProductsService {
     // uchun BIR qator (`stock.UNIQUE(product_id, warehouse_id)`), shuning
     // uchun bu JOIN natijalar sonini ko'paytirmaydi.
     if (dto.warehouseId !== undefined) {
-      qb.leftJoin('p.stock', 'ws', 'ws.warehouse_id = :warehouseId', { warehouseId: dto.warehouseId })
+      qb.leftJoin('p.stock', 'ws', `ws.warehouse_id = :warehouseId AND ${warehouseScopeSql('ws.warehouse_id', scope)}`, {
+        warehouseId: dto.warehouseId,
+      })
         .addSelect('COALESCE(ws.quantity, 0)', 'warehouse_stock');
     }
     // UX-2-FIX (🔴 2-band) — `stock_level` displeyda ko'rsatiladigan
@@ -526,7 +547,8 @@ export class ProductsService {
     // saralash TARTIBI orqali nisbiy tannarx tartibini xulosa qilib olishi
     // mumkin edi. Ruxsatsiz holatda standart ustunga qaytiladi (400 emas —
     // mavjud `SORTABLE_COLUMNS` tekshiruvi bilan BIR XIL uslub).
-    const sortByAllowed = dto.sortBy === 'purchase_price' ? canSeePurchasePrice(role) : true;
+    // ADR-12: `sale_price` is closed to a role that sees no money, for the same reason.
+    const sortByAllowed = isSortAllowed(dto.sortBy, role);
     const sortColumn = dto.sortBy && sortByAllowed && SORTABLE_COLUMNS.has(dto.sortBy) ? dto.sortBy : 'created_at';
     const sortOrder = dto.sortOrder ?? 'DESC';
     qb.orderBy(`p.${sortColumn}`, sortOrder);
@@ -686,6 +708,11 @@ export class ProductsService {
     };
     if (warehouseStock !== undefined) item.warehouse_stock = warehouseStock;
     if (!canSeePurchasePrice(role)) delete item.purchase_price;
+    // ADR-12 — OMBORCHI sees no money: the sale price and the price tiers go too.
+    if (!canSeeMoney(role)) {
+      delete item.sale_price;
+      delete item.prices;
+    }
     return item;
   }
 

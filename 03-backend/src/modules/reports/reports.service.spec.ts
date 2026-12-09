@@ -12,7 +12,7 @@
  * `purchase_price` snapshot qo'lda nazorat qilinadi.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { DataSource, Repository } from 'typeorm';
+import { In, type DataSource, type Repository } from 'typeorm';
 import {
   Category, Customer, CustomerType, Order, OrderItem, OrderStatus, Payment, PaymentStatus,
   Product, Stock, Store, Unit, User, UserRole, Warehouse,
@@ -369,8 +369,10 @@ describe('ReportsService.dashboard — SOTUVCHI faqat o\'z sotuvini ko\'radi (qo
     expect(report).not.toHaveProperty('monthly_sales_delta');
     expect(report).not.toHaveProperty('unpaid_amount');
     expect(report).not.toHaveProperty('unpaid_delta');
+    // ADR-12 — customers are not the keeper's business either.
+    expect(report).not.toHaveProperty('active_customers');
+    expect(report).not.toHaveProperty('active_customers_delta');
     // Moliyaviy bo'lmagan qismlar buzilmasin.
-    expect(report).toHaveProperty('active_customers');
     expect(report).toHaveProperty('low_stock_count');
     expect(report).toHaveProperty('recent_orders');
   });
@@ -398,6 +400,155 @@ describe('ReportsService.dashboard — SOTUVCHI faqat o\'z sotuvini ko\'radi (qo
       const report = await service.dashboard(role, adminUserId, storeId, defaultsOf(role));
       expect(report).toHaveProperty('monthly_sales');
       expect(report).toHaveProperty('unpaid_amount');
+    }
+  });
+});
+
+/**
+ * ADR-12 — dashboard KPI basis and the warehouse keeper's view.
+ *
+ * `low_stock_count` is the number of DISTINCT active products with at least one
+ * critical stock ROW (`quantity <= min_stock`), the same predicate as the
+ * "Kritik qoldiqlar" list, so the card cannot say 0 while the list shows rows.
+ * An OMBORCHI sees the figures and the recent orders of his own warehouses only,
+ * and none of the money / customer fields.
+ */
+describe('ReportsService.dashboard — ADR-12 (critical KPI basis, OMBORCHI scope)', () => {
+  let dataSource: DataSource;
+  let service: ReportsService;
+  let storeId: number;
+  const created = {
+    categoryId: 0, unitId: 0, customerId: 0, keeperId: 0, lonelyKeeperId: 0, sellerId: 0,
+    warehouseIds: [] as number[], productIds: [] as number[], orderIds: [] as number[],
+  };
+  const SFX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const SHORT = SFX.slice(-8);
+
+  beforeAll(async () => {
+    dataSource = await createTestDataSource();
+    storeId = await resolveMainStoreId(dataSource);
+    service = new ReportsService(
+      dataSource.getRepository(Order), dataSource.getRepository(OrderItem), dataSource.getRepository(Stock),
+      dataSource.getRepository(Category), dataSource.getRepository(Payment),
+    );
+    const categoryRepo = dataSource.getRepository(Category);
+    const unitRepo = dataSource.getRepository(Unit);
+    const warehouseRepo = dataSource.getRepository(Warehouse);
+    const productRepo = dataSource.getRepository(Product);
+    const stockRepo = dataSource.getRepository(Stock);
+    const userRepo = dataSource.getRepository(User);
+    const orderRepo = dataSource.getRepository(Order);
+
+    created.categoryId = (await categoryRepo.save(categoryRepo.create({ store_id: storeId, name: `A12 kat ${SFX}`, slug: `a12-${SFX}` }))).id;
+    created.unitId = (await unitRepo.save(unitRepo.create({ name: `A12 birlik ${SFX}`, short_name: `a${SFX}`.slice(0, 12) }))).id;
+    created.customerId = (await dataSource.getRepository(Customer).save(
+      dataSource.getRepository(Customer).create({ store_id: storeId, full_name: `A12 mijoz ${SFX}`, type: CustomerType.JISMONIY }),
+    )).id;
+
+    const [keeper, lonely, seller] = await userRepo.save([
+      userRepo.create({ full_name: `A12 omborchi ${SFX}`, email: `a12-k-${SFX}@binokor.uz`, password_hash: 'x', role: UserRole.OMBORCHI }),
+      userRepo.create({ full_name: `A12 yolg'iz ${SFX}`, email: `a12-l-${SFX}@binokor.uz`, password_hash: 'x', role: UserRole.OMBORCHI }),
+      userRepo.create({ full_name: `A12 sotuvchi ${SFX}`, email: `a12-s-${SFX}@binokor.uz`, password_hash: 'x', role: UserRole.SOTUVCHI }),
+    ]);
+    created.keeperId = keeper.id;
+    created.lonelyKeeperId = lonely.id;
+    created.sellerId = seller.id;
+
+    // W1 and W2 are managed by the keeper, W3 by nobody.
+    const [w1, w2, w3] = await warehouseRepo.save([
+      warehouseRepo.create({ store_id: storeId, name: `A12 W1 ${SFX}`, manager_id: keeper.id }),
+      warehouseRepo.create({ store_id: storeId, name: `A12 W2 ${SFX}`, manager_id: keeper.id }),
+      warehouseRepo.create({ store_id: storeId, name: `A12 W3 ${SFX}` }),
+    ]);
+    created.warehouseIds.push(w1.id, w2.id, w3.id);
+
+    const mk = (n: string, minStock: number, isActive = true) => productRepo.create({
+      store_id: storeId, sku: `A12-${n}-${SFX}`, name: `A12 ${n} ${SFX}`, category_id: created.categoryId,
+      unit_id: created.unitId, base_unit_id: created.unitId, purchase_price: 100, sale_price: 200,
+      min_stock: minStock, is_active: isActive,
+    });
+    // P1 critical in W1 AND W2 (counts once), P2 critical in W2 only, P3 healthy,
+    // P4 inactive and critical (not counted), P5 critical in W1, P6 critical in the foreign W3 only.
+    const [p1, p2, p3, p4, p5, p6] = await productRepo.save([
+      mk('P1', 10), mk('P2', 10), mk('P3', 10), mk('P4', 10, false), mk('P5', 10), mk('P6', 10),
+    ]);
+    created.productIds.push(p1.id, p2.id, p3.id, p4.id, p5.id, p6.id);
+    const row = (productId: number, warehouseId: number, quantity: number) =>
+      stockRepo.create({ store_id: storeId, product_id: productId, warehouse_id: warehouseId, quantity });
+    await stockRepo.save([
+      row(p1.id, w1.id, 3), row(p1.id, w2.id, 4),
+      row(p2.id, w1.id, 50), row(p2.id, w2.id, 5),
+      row(p3.id, w1.id, 50), row(p3.id, w2.id, 50),
+      row(p4.id, w1.id, 1), row(p4.id, w3.id, 1),
+      row(p5.id, w1.id, 2), row(p5.id, w3.id, 99),
+      row(p6.id, w1.id, 50), row(p6.id, w3.id, 0),
+    ]);
+
+    const order = (n: string, warehouseId: number) => orderRepo.create({
+      store_id: storeId, order_number: `A${n}${SHORT}`, customer_id: created.customerId, warehouse_id: warehouseId,
+      user_id: seller.id, status: OrderStatus.YANGI, payment_status: PaymentStatus.TOLANMAGAN,
+      subtotal: 5000, discount: 0, total_amount: 5000, paid_amount: 0,
+    });
+    const [o1, o2] = await orderRepo.save([order('1', w1.id), order('2', w3.id)]);
+    created.orderIds.push(o1.id, o2.id);
+  }, 60_000);
+
+  afterAll(async () => {
+    await dataSource.getRepository(Order).delete(created.orderIds);
+    await dataSource.getRepository(Stock).delete({ product_id: In(created.productIds) });
+    await dataSource.getRepository(Product).delete(created.productIds);
+    await dataSource.getRepository(Warehouse).delete(created.warehouseIds);
+    await dataSource.getRepository(Customer).delete(created.customerId);
+    await dataSource.getRepository(User).delete([created.keeperId, created.lonelyKeeperId, created.sellerId]);
+    await dataSource.getRepository(Category).delete(created.categoryId);
+    await dataSource.getRepository(Unit).delete(created.unitId);
+    await dataSource.destroy();
+  }, 60_000);
+
+  it('ADMIN — low_stock_count counts DISTINCT active products, not stock rows', async () => {
+    const report = await service.dashboard(UserRole.ADMIN, created.sellerId, storeId, defaultsOf(UserRole.ADMIN));
+    // P1 (two critical rows), P2, P5 and P6 count once each; the inactive P4 does not.
+    // The store holds other data too, hence a lower bound.
+    expect(report.low_stock_count).toBeGreaterThanOrEqual(4);
+  });
+
+  it('OMBORCHI — low_stock_count (distinct products) agrees with the critical rows of his warehouses', async () => {
+    const report = await service.dashboard(UserRole.OMBORCHI, created.keeperId, storeId, defaultsOf(UserRole.OMBORCHI));
+    // Critical rows in W1+W2: P1/W1, P1/W2, P2/W2, P5/W1 -> 4 rows, 3 distinct products.
+    // P4 is inactive and P6 is critical only in the foreign W3.
+    expect(report.low_stock_count).toBe(3);
+    expect(report.low_stock_items).toHaveLength(4);
+    expect(new Set(report.low_stock_items.map((item) => item.product_id))).toEqual(
+      new Set([created.productIds[0], created.productIds[1], created.productIds[4]]),
+    );
+    expect(report.low_stock_items.some((item) => item.warehouse_name === `A12 W3 ${SFX}`)).toBe(false);
+  });
+
+  it('OMBORCHI without a managed warehouse sees nothing (never everything)', async () => {
+    const report = await service.dashboard(UserRole.OMBORCHI, created.lonelyKeeperId, storeId, defaultsOf(UserRole.OMBORCHI));
+    expect(report.low_stock_count).toBe(0);
+    expect(report.low_stock_items).toEqual([]);
+    expect(report.recent_orders).toEqual([]);
+  });
+
+  it('OMBORCHI — recent_orders hold only orders of his warehouses and carry no money', async () => {
+    const report = await service.dashboard(UserRole.OMBORCHI, created.keeperId, storeId, defaultsOf(UserRole.OMBORCHI));
+    expect(report.recent_orders?.map((o) => o.id)).toEqual([created.orderIds[0]]);
+    const [recent] = report.recent_orders ?? [];
+    for (const field of ['payment_status', 'subtotal', 'discount', 'total_amount', 'paid_amount']) {
+      expect(recent).not.toHaveProperty(field);
+    }
+    expect(report).not.toHaveProperty('active_customers');
+    expect(report).not.toHaveProperty('active_customers_delta');
+  });
+
+  it('ADMIN/MENEJER/SOTUVCHI — recent_orders keep the money and the customer KPIs stay', async () => {
+    for (const role of [UserRole.ADMIN, UserRole.MENEJER, UserRole.SOTUVCHI]) {
+      const report = await service.dashboard(role, created.sellerId, storeId, defaultsOf(role));
+      const mine = report.recent_orders?.filter((o) => created.orderIds.includes(o.id)) ?? [];
+      expect(mine.length).toBe(2);
+      for (const o of mine) expect(o.total_amount).toBe(5000);
+      expect(report).toHaveProperty('active_customers');
     }
   });
 });

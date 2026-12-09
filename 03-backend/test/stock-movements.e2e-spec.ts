@@ -13,9 +13,11 @@ import { DataSource } from 'typeorm';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
-import { Category, Product, StockMovement, Unit, UserRole, Warehouse } from '../src/database/entities/index.js';
+import { Category, Product, Stock, StockMovement, Unit, UserRole, Warehouse } from '../src/database/entities/index.js';
 import { createAllRoleSessions, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
-import { createCategory, createUnit, createWarehouse, resolveMainStoreId } from './helpers/fixtures.js';
+import {
+  createCategory, createUnit, createWarehouse, resolveMainStoreId, setWarehouseManager,
+} from './helpers/fixtures.js';
 import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
 
 const SUFFIX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -29,6 +31,7 @@ describe('SEC-02 — stock-movements.product tannarxni oshkor qilmaydi (e2e)', (
   let categoryId: number;
   let unitId: number;
   let warehouseId: number;
+  let foreignWarehouseId: number;
   let productId: number;
   let mainStoreId: number;
 
@@ -48,6 +51,9 @@ describe('SEC-02 — stock-movements.product tannarxni oshkor qilmaydi (e2e)', (
     categoryId = await createCategory(app, adminToken, SUFFIX);
     unitId = await createUnit(dataSource, SUFFIX);
     warehouseId = await createWarehouse(dataSource, SUFFIX);
+    foreignWarehouseId = await createWarehouse(dataSource, `${SUFFIX}-foreign`);
+    // ADR-12 — the OMBORCHI of this suite manages `warehouseId` only.
+    await setWarehouseManager(dataSource, warehouseId, sessions[UserRole.OMBORCHI].id);
 
     const productRes = await request(app.getHttpServer())
       .post('/api/v1/products')
@@ -71,7 +77,8 @@ describe('SEC-02 — stock-movements.product tannarxni oshkor qilmaydi (e2e)', (
     await runWithTenantContext({ storeId: mainStoreId, bypass: false }, async () => {
       await dataSource.getRepository(StockMovement).delete({ product_id: productId });
       await dataSource.getRepository(Product).delete(productId);
-      await dataSource.getRepository(Warehouse).delete(warehouseId);
+      await dataSource.getRepository(Stock).delete({ product_id: productId });
+      await dataSource.getRepository(Warehouse).delete([warehouseId, foreignWarehouseId]);
       await dataSource.getRepository(Category).delete(categoryId);
     });
     await dataSource.getRepository(Unit).delete(unitId);
@@ -127,5 +134,62 @@ describe('SEC-02 — stock-movements.product tannarxni oshkor qilmaydi (e2e)', (
         }
       });
     }
+  });
+
+  /**
+   * ADR-12 — an OMBORCHI reads and writes the movements of the warehouses he
+   * manages only (a foreign warehouse is 403 on write), and sees no price.
+   */
+  describe('ADR-12 — OMBORCHI own-warehouse scope and no unit_price', () => {
+    const post = (role: UserRole, warehouse: number) =>
+      request(app.getHttpServer())
+        .post('/api/v1/stock-movements')
+        .set('Authorization', `Bearer ${tokenFor(role)}`)
+        .send({
+          product_id: productId, warehouse_id: warehouse, type: 'KIRIM', quantity: 1,
+          unit_price: 33000, reference_type: 'MANUAL',
+        });
+
+    it('POST to a foreign warehouse -> 403 for the keeper, nothing is written; the same call is 201 for an ADMIN', async () => {
+      const before = await dataSource.getRepository(StockMovement).count({ where: { warehouse_id: foreignWarehouseId } });
+      const res = await post(UserRole.OMBORCHI, foreignWarehouseId).expect(403);
+      expect(res.body.message).toContain('ombor');
+      expect(await dataSource.getRepository(StockMovement).count({ where: { warehouse_id: foreignWarehouseId } })).toBe(before);
+      await post(UserRole.ADMIN, foreignWarehouseId).expect(201);
+    });
+
+    it('POST to his own warehouse -> 201 and the response has no unit_price (ADMIN keeps it)', async () => {
+      const keeper = await post(UserRole.OMBORCHI, warehouseId).expect(201);
+      expect(keeper.body.data).not.toHaveProperty('unit_price');
+      const admin = await post(UserRole.ADMIN, warehouseId).expect(201);
+      expect(admin.body.data.unit_price).toBe(33000);
+    });
+
+    it('GET /stock-movements — the keeper sees only own-warehouse rows and no unit_price; ADMIN sees both warehouses', async () => {
+      const keeper = await request(app.getHttpServer())
+        .get(`/api/v1/stock-movements?productId=${productId}&limit=100`)
+        .set('Authorization', `Bearer ${tokenFor(UserRole.OMBORCHI)}`)
+        .expect(200);
+      expect(keeper.body.data.length).toBeGreaterThan(0);
+      for (const row of keeper.body.data) {
+        expect(row.warehouse_id).toBe(warehouseId);
+        expect(row).not.toHaveProperty('unit_price');
+      }
+      const admin = await request(app.getHttpServer())
+        .get(`/api/v1/stock-movements?productId=${productId}&limit=100`)
+        .set('Authorization', `Bearer ${tokenFor(UserRole.ADMIN)}`)
+        .expect(200);
+      const warehouses = new Set(admin.body.data.map((row: { warehouse_id: number }) => row.warehouse_id));
+      expect(warehouses).toEqual(new Set([warehouseId, foreignWarehouseId]));
+      for (const row of admin.body.data) expect(row).toHaveProperty('unit_price');
+    });
+
+    it('GET ?warehouseId=<foreign> — an explicit foreign filter returns nothing for the keeper', async () => {
+      const res = await request(app.getHttpServer())
+        .get(`/api/v1/stock-movements?warehouseId=${foreignWarehouseId}`)
+        .set('Authorization', `Bearer ${tokenFor(UserRole.OMBORCHI)}`)
+        .expect(200);
+      expect(res.body.data).toEqual([]);
+    });
   });
 });

@@ -48,7 +48,7 @@ export function resolveBasePrice(product: Product, priceType: PriceType | undefi
   if (priceType && product.prices && product.prices[priceType] !== undefined) {
     return product.prices[priceType]!;
   }
-  return product.sale_price;
+  return product.sale_price ?? 0;
 }
 
 /**

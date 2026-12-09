@@ -235,19 +235,17 @@ describe('PRM — a revoked permission takes effect everywhere (e2e)', () => {
       for (const row of list.body.data) expectNoContact(row.customer);
     });
 
-    it('the assigned delivery exception still opens contact, but not without customers.read', async () => {
+    it('the assigned delivery exception opens contact for OMBORCHI without customers.read, and only for his own delivery', async () => {
       const orderId = await newOrder();
       const omborchi = sessions[UserRole.OMBORCHI];
+      // ADR-12: OMBORCHI has no `customers.read`; the exception does not depend on it.
+      await as(omborchi).get(`/orders/${orderId}`).expect(404); // foreign warehouse, not assigned
       await as(sessions[UserRole.ADMIN])
         .patch(`/orders/${orderId}/delivery`, { delivery_user_id: omborchi.id })
         .expect(200);
 
       const assigned = await as(omborchi).get(`/orders/${orderId}`).expect(200);
       expect(assigned.body.data.customer).toMatchObject({ phone: '+998907776655', address: 'Maxfiy mijoz manzili' });
-
-      await revoke(omborchi, 'customers.read');
-      const res = await as(omborchi).get(`/orders/${orderId}`).expect(200);
-      expectNoContact(res.body.data.customer);
     });
   });
 

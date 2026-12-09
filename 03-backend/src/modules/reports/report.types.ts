@@ -17,11 +17,12 @@ export interface DashboardRecentOrder {
   warehouse_id: number;
   user_id: number;
   status: Order['status'];
-  payment_status: Order['payment_status'];
-  subtotal: number;
-  discount: number;
-  total_amount: number;
-  paid_amount: number;
+  /** ADR-12 — the five fields below are omitted for OMBORCHI (no money). */
+  payment_status?: Order['payment_status'];
+  subtotal?: number;
+  discount?: number;
+  total_amount?: number;
+  paid_amount?: number;
   note: string | null;
   created_at: Date;
   updated_at: Date;
@@ -44,8 +45,9 @@ export interface DashboardRecentOrder {
 export interface DashboardReport {
   monthly_sales?: number;
   monthly_sales_delta?: number;
-  active_customers: number;
-  active_customers_delta: number;
+  /** Omitted for OMBORCHI (ADR-12): customers are not his business. */
+  active_customers?: number;
+  active_customers_delta?: number;
   low_stock_count: number;
   low_stock_delta: number;
   unpaid_amount?: number;

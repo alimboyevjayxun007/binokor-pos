@@ -94,6 +94,10 @@ export default function StockPage() {
     setPage(1);
   }
 
+  // ADR-12: money values are omitted for OMBORCHI; hide them rather than show 0.
+  const totalValue = summary?.total_value;
+  const showValue = rows.length === 0 || rows.some((r) => r.value !== undefined);
+
   return (
     <>
       <Breadcrumb items={[{ label: 'Bosh sahifa', to: '/' }, { label: 'Ombor qoldiqlari' }]} />
@@ -102,7 +106,7 @@ export default function StockPage() {
         title="Ombor qoldiqlari"
         subtitle={
           summary
-            ? `${formatDate(today)} holatiga · ${summary.product_count} ta mahsulot · umumiy qiymat ${formatMoney(summary.total_value)}`
+            ? `${formatDate(today)} holatiga · ${summary.product_count} ta mahsulot${totalValue !== undefined ? ` · umumiy qiymat ${formatMoney(totalValue)}` : ''}`
             : `${formatDate(today)} holatiga`
         }
         actions={
@@ -111,7 +115,7 @@ export default function StockPage() {
             <Button
               variant="secondary"
               icon={<Download size={16} />}
-              onClick={() => downloadCsv(csvFileName('ombor-qoldiqlari'), rows, STOCK_CSV)}
+              onClick={() => downloadCsv(csvFileName('ombor-qoldiqlari'), rows, showValue ? STOCK_CSV : STOCK_CSV.filter((c) => c.header !== 'Qiymat'))}
             >
               Eksport
             </Button>
@@ -142,16 +146,18 @@ export default function StockPage() {
                 <span className="t-caption muted">Mahsulot</span>
                 <span className="t-body-strong">{summary ? `${summary.product_count} ta` : '—'}</span>
               </div>
-              <div className="flex flex-col text-right">
-                <span className="t-caption muted">Qiymat</span>
-                <span
-                  className="t-body-strong"
-                  title={summary ? formatMoney(summary.total_value) : undefined}
-                  aria-label={summary ? `Qiymat: ${formatMoney(summary.total_value)}` : undefined}
-                >
-                  {summary ? formatMoneyShort(summary.total_value) : '—'}
-                </span>
-              </div>
+              {!summary || totalValue !== undefined ? (
+                <div className="flex flex-col text-right">
+                  <span className="t-caption muted">Qiymat</span>
+                  <span
+                    className="t-body-strong"
+                    title={totalValue !== undefined ? formatMoney(totalValue) : undefined}
+                    aria-label={totalValue !== undefined ? `Qiymat: ${formatMoney(totalValue)}` : undefined}
+                  >
+                    {totalValue !== undefined ? formatMoneyShort(totalValue) : '—'}
+                  </span>
+                </div>
+              ) : null}
             </div>
           </button>
 
@@ -172,16 +178,18 @@ export default function StockPage() {
                   <span className="t-caption muted">Mahsulot</span>
                   <span className="t-body-strong">{w.product_count} ta</span>
                 </div>
-                <div className="flex flex-col text-right">
-                  <span className="t-caption muted">Qiymat</span>
-                  <span
-                    className="t-body-strong"
-                    title={formatMoney(w.value)}
-                    aria-label={`Qiymat: ${formatMoney(w.value)}`}
-                  >
-                    {formatMoneyShort(w.value)}
-                  </span>
-                </div>
+                {w.value !== undefined ? (
+                  <div className="flex flex-col text-right">
+                    <span className="t-caption muted">Qiymat</span>
+                    <span
+                      className="t-body-strong"
+                      title={formatMoney(w.value)}
+                      aria-label={`Qiymat: ${formatMoney(w.value)}`}
+                    >
+                      {formatMoneyShort(w.value)}
+                    </span>
+                  </div>
+                ) : null}
               </div>
             </button>
           ))}

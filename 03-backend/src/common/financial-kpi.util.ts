@@ -17,3 +17,12 @@ import { UserRole } from '../database/entities/enums.js';
 export function canSeeFinancialKpi(role: UserRole): boolean {
   return role !== UserRole.OMBORCHI;
 }
+
+/**
+ * ADR-12 — OMBORCHI sees no money anywhere (prices, amounts, sums, payments).
+ * Same rule as `canSeeFinancialKpi`, named for the field-level masking so the
+ * call sites read as what they hide. Masked fields are OMITTED, not nulled.
+ */
+export function canSeeMoney(role: UserRole): boolean {
+  return canSeeFinancialKpi(role);
+}

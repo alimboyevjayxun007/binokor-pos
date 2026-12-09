@@ -75,7 +75,7 @@ Manba fayllar: [`erd/erd.mmd`](erd/erd.mmd) (Mermaid) · [`erd/erd.html`](erd/er
 | [`sql/01-schema.sql`](sql/01-schema.sql) | To'liq sxema: jadvallar, ENUM tiplari, cheklovlar, tashqi kalitlar |
 | [`sql/02-indexes.sql`](sql/02-indexes.sql) | Unumdorlik indekslari |
 | [`sql/03-views.sql`](sql/03-views.sql) | Hisobot va nazorat ko'rinishlari |
-| `sql/04-…` — `sql/29-…` | Eski o'rnatishni yangilash migratsiyalari (mazmuni `01–03` da ham bor) |
+| `sql/04-…` — `sql/30-…` | Eski o'rnatishni yangilash migratsiyalari (mazmuni `01–03` da ham bor) |
 | [`reset-test-db.sh`](reset-test-db.sh) | `binokor_test` ni o'chirib qayta yaratadi (nom qattiq yozilgan) |
 
 **Yangilash:** avval `pg_dump` bilan zaxira oling, so'ng faqat hali qo'llanmagan fayllarni

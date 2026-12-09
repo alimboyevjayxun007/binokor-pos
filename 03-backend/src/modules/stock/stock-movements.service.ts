@@ -1,8 +1,11 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import type { AuthUser } from '../../common/index.js';
-import { addStableOrder, paginated, type ListMeta } from '../../common/index.js';
+import {
+  addStableOrder, canSeeMoney, isWarehouseInScope, paginated, resolveOwnWarehouseIds, warehouseScopeSql,
+  type ListMeta,
+} from '../../common/index.js';
 import {
   Product, Stock, StockMovement, Unit, User, Warehouse,
 } from '../../database/entities/index.js';
@@ -34,7 +37,8 @@ export interface StockMovementListItem {
   warehouse_id: number;
   type: StockMovement['type'];
   quantity: number;
-  unit_price: number;
+  /** ADR-12 — omitted for OMBORCHI (no money). */
+  unit_price?: number;
   reference_type: StockMovement['reference_type'];
   reference_id: number | null;
   note: string | null;
@@ -67,8 +71,8 @@ function pickMovementUser(user: User): MovementUserBrief {
   return { id: user.id, full_name: user.full_name };
 }
 
-function toMovementListItem(movement: StockMovement): StockMovementListItem {
-  return {
+function toMovementListItem(movement: StockMovement, withMoney: boolean): StockMovementListItem {
+  const item: StockMovementListItem = {
     id: movement.id,
     product_id: movement.product_id,
     warehouse_id: movement.warehouse_id,
@@ -85,6 +89,8 @@ function toMovementListItem(movement: StockMovement): StockMovementListItem {
     warehouse: movement.warehouse ? pickMovementWarehouse(movement.warehouse) : undefined,
     user: movement.user ? pickMovementUser(movement.user) : undefined,
   };
+  if (!withMoney) delete item.unit_price;
+  return item;
 }
 
 @Injectable()
@@ -104,6 +110,10 @@ export class StockMovementsService {
       // MT-02/MT-03 — `storeId` FAQAT tokendan.
       .where('movement.store_id = :storeId', { storeId: currentUser.storeId });
 
+    // ADR-12 — OMBORCHI sees only the movements of the warehouses he manages.
+    const scope = await resolveOwnWarehouseIds(this.dataSource.manager, currentUser);
+    if (scope !== null) qb.andWhere(warehouseScopeSql('movement.warehouse_id', scope));
+
     if (query.type) qb.andWhere('movement.type = :type', { type: query.type });
     if (query.warehouseId !== undefined) qb.andWhere('movement.warehouse_id = :warehouseId', { warehouseId: query.warehouseId });
     if (query.productId !== undefined) qb.andWhere('movement.product_id = :productId', { productId: query.productId });
@@ -118,7 +128,8 @@ export class StockMovementsService {
     qb.skip(query.skip).take(query.limit ?? 20);
 
     const [rows, total] = await qb.getManyAndCount();
-    return paginated(rows.map(toMovementListItem), total, query);
+    const withMoney = canSeeMoney(currentUser.role);
+    return paginated(rows.map((row) => toMovementListItem(row, withMoney)), total, query);
   }
 
   /**
@@ -140,6 +151,12 @@ export class StockMovementsService {
 
       const warehouse = await manager.findOne(Warehouse, { where: { id: dto.warehouse_id, store_id: storeId } });
       if (!warehouse) throw new NotFoundException('Ombor topilmadi');
+
+      // ADR-12 — OMBORCHI may only move stock of a warehouse he manages.
+      const scope = await resolveOwnWarehouseIds(manager, actor);
+      if (!isWarehouseInScope(scope, warehouse.id)) {
+        throw new ForbiddenException('Bu ombor sizga biriktirilmagan');
+      }
 
       let stock = await manager
         .createQueryBuilder(Stock, 'stock')
@@ -197,6 +214,6 @@ export class StockMovementsService {
     // Yangi saqlangan yozuv — topilmasligi mumkin emas, lekin `NotFoundException`
     // bilan (shovqinli `!` o'rniga) aniqroq xato berish uchun tekshiriladi.
     if (!saved) throw new NotFoundException('Ombor harakati topilmadi');
-    return toMovementListItem(saved);
+    return toMovementListItem(saved, canSeeMoney(actor.role));
   }
 }

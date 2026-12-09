@@ -37,7 +37,7 @@ export const DEFAULT_ROLE_MATRIX: Readonly<Record<string, readonly UserRole[]>> 
   'stock_movements.read': ALL_STORE_ROLES,
   'stock_movements.create': WAREHOUSE,
   'warehouse_transfers.manage': WAREHOUSE,
-  'customers.read': ALL_STORE_ROLES,
+  'customers.read': SALES,
   'customers.create': SALES,
   'customers.update': SALES,
   'customers.delete': MANAGEMENT,

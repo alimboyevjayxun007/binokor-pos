@@ -271,9 +271,15 @@ d = r["data"]
 # soni (63) 20dan OSHIB ketganda bu solishtirish HAR DOIM ✗ berardi (haqiqiy
 # nuqson EMAS — ikki son oddiygina IKKI XIL narsani o'lchardi: to'liq KPI
 # va QIRQILGAN ro'yxat). `limit=200` (DTO maksimumi) — butun ro'yxatni oladi.
-st2, r2 = api("GET", "/products/low-stock?limit=200")
-check("KPI va ro'yxat bir xil sonni beradi", d["low_stock_count"] == len(r2["data"]),
-      f"low_stock_count={d['low_stock_count']}", f"ro'yxat={len(r2['data'])}")
+# ADR-12: the dashboard KPI counts active products with at least one stock row at or below
+# its minimum (per warehouse row, brief rule 7), and `low_stock_items` lists the worst 5 such
+# rows. `/products/low-stock` is total-stock based and is a different measure, so it is not
+# compared here: the KPI must agree with ITS OWN list instead.
+items = d["low_stock_items"]
+product_ids = {item["product_id"] for item in items}
+check("KPI va ro'yxat bir xil sonni beradi",
+      (d["low_stock_count"] > 0) == bool(items) and d["low_stock_count"] >= len(product_ids),
+      f"low_stock_count={d['low_stock_count']}", f"dashboard ro'yxati={len(items)} qator, {len(product_ids)} mahsulot")
 st, r = api("GET", "/reports/sales")
 s = r["data"]
 top_mahsulot = sum(p["revenue"] for p in s["top_products"])
@@ -306,10 +312,7 @@ for nom, tok in [("ADMIN", admin_tok), ("MENEJER", menejer_tok)]:
     check(f"{nom}: GET /suppliers -> 200", st == 200, "200", str(st))
 
 st, r = api("GET", "/customers?limit=10", token=omborchi_tok)
-pii_maydonlar = ("phone", "email", "address", "inn")
-omborchi_pii_yoq = all(not any(m in item for m in pii_maydonlar) for item in r.get("data", []))
-check("OMBORCHI: /customers da phone/email/address/inn yo'q", st == 200 and omborchi_pii_yoq,
-      "yo'q", "bor" if not omborchi_pii_yoq else "yo'q")
+check("OMBORCHI: /customers -> 403 (ADR-12, mijozlar bo'limi yo'q)", st == 403, "403", str(st))
 st, r = api("GET", "/customers?limit=10", token=sotuvchi_tok2)
 sotuvchi_pii_bor = any("phone" in item for item in r.get("data", []))
 check("SOTUVCHI: /customers da phone bor (to'liq)", st == 200 and sotuvchi_pii_bor, "bor", str(st))

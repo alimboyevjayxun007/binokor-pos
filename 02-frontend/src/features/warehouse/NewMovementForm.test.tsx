@@ -99,7 +99,7 @@ describe("NewMovementForm — RET-07 (KORREKSIYA yo'nalishi)", () => {
 
     await selectWarehouseAndProduct();
     const inputs = screen.getAllByRole('spinbutton');
-    // Tartib: Miqdor, Birlik narxi.
+    // OMBORCHI: faqat Miqdor (narx maydoni yo'q).
     fireEvent.change(inputs[0]!, { target: { value: '10' } });
 
     await waitFor(() => expect(screen.getByText(/amaldan keyin/)).toBeInTheDocument());
@@ -122,5 +122,25 @@ describe("NewMovementForm — RET-07 (KORREKSIYA yo'nalishi)", () => {
     const [url, body] = postItemMock.mock.calls[0]!;
     expect(url).toBe('/stock-movements');
     expect(body).toMatchObject({ type: 'KORREKSIYA', quantity: 10, is_increase: true });
+    expect(body).not.toHaveProperty('unit_price');
+  });
+
+  it('OMBORCHI narx va summani ko\'rmaydi, ADMIN ko\'radi (ADR-12)', async () => {
+    renderForm();
+    await selectWarehouseAndProduct();
+    expect(screen.queryByText('Birlik narxi')).not.toBeInTheDocument();
+    expect(screen.queryByText('Jami summa')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('spinbutton')).toHaveLength(1);
+  });
+
+  it('ADMIN narx maydoni va jami summani ko\'radi', async () => {
+    useAuth.setState({
+      user: { id: 2, full_name: 'Admin', email: 'a@binokor.uz', role: 'ADMIN', permissions: rolePermissions('ADMIN'), phone: null, is_active: true, created_at: '', updated_at: '' },
+      initialized: true,
+    });
+    renderForm();
+    await selectWarehouseAndProduct();
+    expect(screen.getAllByText('Birlik narxi').length).toBeGreaterThan(0);
+    expect(screen.getByText('Jami summa')).toBeInTheDocument();
   });
 });

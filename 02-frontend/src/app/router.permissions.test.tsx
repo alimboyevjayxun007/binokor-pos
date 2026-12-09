@@ -81,7 +81,7 @@ const ROUTES: RouteCase[] = [
   { path: '/orders', page: 'orders', roles: EVERY, codes: ['orders.read'], nav: 'Sotuvlar' },
   { path: '/orders/new', page: 'new-order', roles: SELLERS, codes: ['orders.create'] },
   { path: '/orders/1', page: 'order', roles: EVERY, codes: ['orders.read'] },
-  { path: '/customers', page: 'customers', roles: EVERY, codes: ['customers.read'], nav: 'Mijozlar' },
+  { path: '/customers', page: 'customers', roles: SELLERS, codes: ['customers.read'], nav: 'Mijozlar' },
   { path: '/categories', page: 'categories', roles: MANAGERS, codes: ['categories.manage', 'categories.read'], nav: 'Kategoriyalar' },
   { path: '/suppliers', page: 'suppliers', roles: MANAGERS, codes: ['suppliers.read'], nav: 'Yetkazib beruvchilar' },
   { path: '/suppliers/1', page: 'supplier', roles: MANAGERS, codes: ['suppliers.read'] },

@@ -81,6 +81,22 @@ export async function createWarehouse(dataSource: DataSource, suffix: string): P
   return warehouse.id;
 }
 
+/**
+ * ADR-12 — an OMBORCHI sees and moves only the warehouses he manages
+ * (`warehouses.manager_id`). Tests that act as a keeper call this first;
+ * `null` clears the manager.
+ */
+export async function setWarehouseManager(
+  dataSource: DataSource,
+  warehouseId: number,
+  userId: number | null,
+): Promise<void> {
+  const storeId = await resolveMainStoreId(dataSource);
+  await runWithTenantContext({ storeId, bypass: false }, () =>
+    dataSource.getRepository(Warehouse).update(warehouseId, { manager_id: userId }),
+  );
+}
+
 export async function createSupplier(app: INestApplication, adminToken: string, suffix: string): Promise<number> {
   const data = await post(app, adminToken, '/suppliers', {
     name: `E2E ta'minotchi ${suffix}`,

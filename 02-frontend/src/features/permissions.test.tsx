@@ -54,6 +54,8 @@ const { fake, getListMock, getItemMock, postItemMock, patchItemMock } = vi.hoist
     sales: sales as Record<string, unknown>,
     openShift: true,
     shiftOwner: 1,
+    /** Stock answers without `value`/`total_value`, like the backend does for OMBORCHI. */
+    stockMasked: false,
     initial: { product, customer, order, dashboard, sales },
   };
 
@@ -68,7 +70,7 @@ const { fake, getListMock, getItemMock, postItemMock, patchItemMock } = vi.hoist
       case '/orders': return [state.order];
       case '/stock': return [{
         product_id: 1, sku: 'SM-001', name: 'Sement M400', unit: 'qop', min_stock: 5, total: 50, level: 'YETARLI',
-        value: 1000, per_warehouse: [{ warehouse_id: 1, warehouse_name: 'Markaziy ombor', quantity: 50 }],
+        ...(state.stockMasked ? {} : { value: 1000 }), per_warehouse: [{ warehouse_id: 1, warehouse_name: 'Markaziy ombor', quantity: 50 }],
       }];
       case '/stock-movements': return [{
         id: 1, product_id: 1, warehouse_id: 1, user_id: 1, type: 'KIRIM', quantity: 3, unit_price: 1,
@@ -103,7 +105,10 @@ const { fake, getListMock, getItemMock, postItemMock, patchItemMock } = vi.hoist
         supplier: { id: 1, name: 'Qizilqum AJ' }, from: null, to: null, opening_balance: 0, lines: [], closing_balance: 0,
       };
       case '/stock/summary': return {
-        product_count: 1, total_value: 1, warehouses: [], levels: { YETARLI: 1, KAM: 0, KRITIK: 0 },
+        product_count: 1,
+        ...(state.stockMasked ? {} : { total_value: 1 }),
+        warehouses: [{ warehouse_id: 1, name: 'Markaziy ombor', address: null, product_count: 1, ...(state.stockMasked ? {} : { value: 1000 }) }],
+        levels: { YETARLI: 1, KAM: 0, KRITIK: 0 },
       };
       case '/cash-shifts/current':
         if (!state.openShift) throw Object.assign(new Error('not found'), { response: { status: 404 } });
@@ -294,6 +299,7 @@ beforeEach(() => {
   fake.sales = fake.initial.sales;
   fake.openShift = true;
   fake.shiftOwner = 1;
+  fake.stockMasked = false;
 });
 
 afterEach(() => {
@@ -673,5 +679,140 @@ describe('fields the backend omits without the permission', () => {
     pages.order();
     expect(await screen.findByText('+998901112233')).toBeInTheDocument();
     expect(screen.getByText('Chilonzor')).toBeInTheDocument();
+  });
+});
+
+describe('money fields omitted for OMBORCHI (ADR-12)', () => {
+  const omitKeys = (source: Record<string, unknown>, keys: string[]) =>
+    Object.fromEntries(Object.entries(source).filter(([name]) => !keys.includes(name)));
+  const ORDER_MONEY = ['payment_status', 'subtotal', 'discount', 'total_amount', 'paid_amount', 'due_date', 'vat_total', 'payments'];
+
+  it('dashboard hides the active customers card and recent-order money when omitted', async () => {
+    const order = omitKeys(fake.initial.order, ORDER_MONEY);
+    fake.dashboard = {
+      ...omitKeys(fake.initial.dashboard, ['active_customers', 'active_customers_delta']),
+      recent_orders: [order],
+    };
+    signIn('OMBORCHI');
+    pages.dashboard();
+    expect(await screen.findByText('SOT-2026-000001')).toBeInTheDocument();
+    expect(text('Faol mijozlar')).not.toBeInTheDocument();
+    expect(text('Summa')).not.toBeInTheDocument();
+    expect(text('Kritik qoldiq (omborlarda)')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('undefined');
+  });
+
+  it('dashboard keeps the active customers card and the sum column when present', async () => {
+    signIn('ADMIN');
+    pages.dashboard();
+    expect(await screen.findByText('Faol mijozlar')).toBeInTheDocument();
+    expect(await screen.findByText('Summa')).toBeInTheDocument();
+  });
+
+  it('orders list hides the money columns and the payment filter when omitted', async () => {
+    fake.order = omitKeys(fake.initial.order, ORDER_MONEY);
+    signIn('OMBORCHI');
+    pages.orders();
+    expect(await screen.findByText('SOT-2026-000001')).toBeInTheDocument();
+    for (const header of ['Jami summa', "To'landi", "To'lov"]) {
+      expect(text(header), header).not.toBeInTheDocument();
+    }
+    expect(screen.queryByText("Barcha to'lovlar")).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('undefined');
+    expect(document.body.textContent).not.toContain('NaN');
+  });
+
+  it('orders list shows the money columns when present', async () => {
+    signIn('ADMIN');
+    pages.orders();
+    expect(await screen.findByText('SOT-2026-000001')).toBeInTheDocument();
+    for (const header of ['Jami summa', "To'landi", "To'lov"]) {
+      expect(text(header), header).toBeInTheDocument();
+    }
+  });
+
+  it('order detail hides the money sections when omitted', async () => {
+    fake.order = {
+      ...omitKeys(fake.initial.order, ORDER_MONEY),
+      items: [{ id: 1, order_id: 1, product_id: 1, quantity: 2, product: { id: 1, name: 'Sement M400', sku: 'SM-001' } }],
+    };
+    signIn('OMBORCHI');
+    pages.order();
+    expect(await screen.findByText('Sotuv tarkibi')).toBeInTheDocument();
+    await settled();
+    for (const label of ["To'lovlar tarixi", "To'lov", "To'lov holati", 'Jami', 'Oraliq summa', 'Narx']) {
+      expect(text(label), label).not.toBeInTheDocument();
+    }
+    expect(text("To'lov qo'shish")).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('NaN');
+  });
+
+  it('order detail keeps the money sections when present', async () => {
+    signIn('ADMIN');
+    pages.order();
+    expect(await screen.findByText("To'lovlar tarixi")).toBeInTheDocument();
+    expect(text('Jami')).toBeInTheDocument();
+    expect(text("To'lov holati")).toBeInTheDocument();
+  });
+
+  it('products list hides the sale price column when omitted', async () => {
+    fake.product = omitKeys(fake.initial.product, ['sale_price', 'prices']);
+    signIn('OMBORCHI');
+    pages.products();
+    expect(await screen.findByText('Sement M400')).toBeInTheDocument();
+    expect(text('Sotuv narxi')).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('NaN');
+  });
+
+  it('products list shows the sale price column when present', async () => {
+    signIn('ADMIN');
+    pages.products();
+    expect(await screen.findByText('Sement M400')).toBeInTheDocument();
+    expect(text('Sotuv narxi')).toBeInTheDocument();
+  });
+
+  it('MXIK warning icon needs products.update', async () => {
+    signIn('OMBORCHI');
+    pages.products();
+    expect(await screen.findByText('Sement M400')).toBeInTheDocument();
+    expect(screen.queryByLabelText('MXIK kodi kiritilmagan')).not.toBeInTheDocument();
+  });
+
+  it('MXIK warning icon is shown with products.update', async () => {
+    signIn('MENEJER');
+    pages.products();
+    expect(await screen.findByLabelText('MXIK kodi kiritilmagan')).toBeInTheDocument();
+  });
+
+  it('product detail hides the sale price and revenue when omitted', async () => {
+    fake.product = omitKeys(fake.initial.product, ['sale_price', 'prices', 'purchase_price']);
+    signIn('OMBORCHI');
+    pages.product();
+    expect(await screen.findByText('Statistika (30 kun)')).toBeInTheDocument();
+    expect(text('Tushum')).not.toBeInTheDocument();
+    expect(text('Sotuv narxi')).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('NaN');
+  });
+
+  it('stock page hides the values when omitted and shows them when present', async () => {
+    fake.stockMasked = true;
+    signIn('OMBORCHI');
+    const view = pages.stock();
+    expect(await screen.findByText('Markaziy ombor', { selector: 'span' })).toBeInTheDocument();
+    await settled();
+    expect(text('Qiymat')).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('umumiy qiymat');
+    view.unmount();
+
+    fake.stockMasked = false;
+    signIn('ADMIN');
+    pages.stock();
+    expect((await screen.findAllByText('Qiymat')).length).toBeGreaterThan(0);
+    await waitFor(() => expect(document.body.textContent).toContain('umumiy qiymat'));
+  });
+
+  it('customers nav and search follow customers.read', () => {
+    expect(rolePermissions('OMBORCHI')).not.toContain('customers.read');
+    expect(rolePermissions('SOTUVCHI')).toContain('customers.read');
   });
 });

@@ -21,12 +21,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DataSource, Repository } from 'typeorm';
 import {
-  Category, Product, Stock, Store, Unit, UserRole, Warehouse,
+  Category, Product, Stock, Store, Unit, User, UserRole, Warehouse,
 } from '../../database/entities/index.js';
 import type { AuthUser } from '../../common/index.js';
 import { productStockLevel, warehouseStockLevel, type StockLevel } from '../../common/index.js';
 import { createTestDataSource } from '../../../test/helpers/test-datasource.js';
 import { StockService } from './stock.service.js';
+import { StockQueryDto } from './dto/stock-query.dto.js';
 
 const SUFFIX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -354,5 +355,126 @@ describe('StockService.summary — DAT-01 (SQL vs oracle)', () => {
       console.log(`[DAT-01 perf] StockService.summary() ${elapsedMs.toFixed(1)}ms`);
       expect(elapsedMs).toBeLessThan(200);
     });
+  });
+});
+
+/**
+ * ADR-12 — an OMBORCHI sees the stock of the warehouses he manages only: the
+ * per-warehouse breakdown, the totals, the levels and the summary all cover
+ * the own warehouses; a keeper without a managed warehouse sees none.
+ */
+describe('StockService — ADR-12 (OMBORCHI warehouse scope)', () => {
+  const SFX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  let dataSource: DataSource;
+  let service: StockService;
+  let storeId: number;
+  let categoryId: number;
+  let unitId: number;
+  let productId: number;
+  let keeper: AuthUser;
+  let lonelyKeeper: AuthUser;
+  let ownWarehouseId: number;
+  let foreignWarehouseId: number;
+  const userIds: number[] = [];
+
+  beforeAll(async () => {
+    dataSource = await createTestDataSource();
+    storeId = await resolveMainStoreId(dataSource);
+    service = new StockService(
+      dataSource.getRepository(Stock), dataSource.getRepository(Product), dataSource.getRepository(Warehouse),
+    );
+    const category = await dataSource.getRepository(Category).save(
+      dataSource.getRepository(Category).create({ store_id: storeId, name: `A12 kat ${SFX}`, slug: `a12s-${SFX}` }),
+    );
+    categoryId = category.id;
+    const unit = await dataSource.getRepository(Unit).save(
+      dataSource.getRepository(Unit).create({ name: `A12 birlik ${SFX}`, short_name: `s${SFX}`.slice(0, 12) }),
+    );
+    unitId = unit.id;
+    const userRepo = dataSource.getRepository(User);
+    const [k, l] = await userRepo.save([
+      userRepo.create({ full_name: 'A12 keeper', email: `a12s-k-${SFX}@binokor.uz`, password_hash: 'x', role: UserRole.OMBORCHI }),
+      userRepo.create({ full_name: 'A12 lonely', email: `a12s-l-${SFX}@binokor.uz`, password_hash: 'x', role: UserRole.OMBORCHI }),
+    ]);
+    userIds.push(k.id, l.id);
+    keeper = { id: k.id, email: k.email, role: UserRole.OMBORCHI, storeId };
+    lonelyKeeper = { id: l.id, email: l.email, role: UserRole.OMBORCHI, storeId };
+
+    const warehouseRepo = dataSource.getRepository(Warehouse);
+    const [own, foreign] = await warehouseRepo.save([
+      warehouseRepo.create({ store_id: storeId, name: `A12 own ${SFX}`, manager_id: k.id }),
+      warehouseRepo.create({ store_id: storeId, name: `A12 foreign ${SFX}` }),
+    ]);
+    ownWarehouseId = own.id;
+    foreignWarehouseId = foreign.id;
+
+    const product = await dataSource.getRepository(Product).save(dataSource.getRepository(Product).create({
+      store_id: storeId, sku: `A12S-${SFX}`, name: `A12 stock product ${SFX}`, category_id: categoryId, unit_id: unitId,
+      base_unit_id: unitId, purchase_price: 100, sale_price: 200, min_stock: 10,
+    }));
+    productId = product.id;
+    const stockRepo = dataSource.getRepository(Stock);
+    await stockRepo.save([
+      stockRepo.create({ store_id: storeId, product_id: productId, warehouse_id: ownWarehouseId, quantity: 4 }),
+      stockRepo.create({ store_id: storeId, product_id: productId, warehouse_id: foreignWarehouseId, quantity: 100 }),
+    ]);
+  }, 60_000);
+
+  afterAll(async () => {
+    await dataSource.getRepository(Stock).delete({ product_id: productId });
+    await dataSource.getRepository(Product).delete(productId);
+    await dataSource.getRepository(Warehouse).delete([ownWarehouseId, foreignWarehouseId]);
+    await dataSource.getRepository(User).delete(userIds);
+    await dataSource.getRepository(Category).delete(categoryId);
+    await dataSource.getRepository(Unit).delete(unitId);
+    await dataSource.destroy();
+  }, 60_000);
+
+  async function rowFor(user: AuthUser) {
+    const result = await service.findAll(Object.assign(new StockQueryDto(), { search: `A12 stock product ${SFX}`, limit: 20 }), user);
+    return result.data.find((row) => row.product_id === productId);
+  }
+
+  it('findAll — an OMBORCHI gets only his warehouse in the breakdown, the total and the level', async () => {
+    const row = await rowFor(keeper);
+    expect(row?.per_warehouse.map((w) => w.warehouse_id)).toEqual([ownWarehouseId]);
+    expect(row?.total).toBe(4);
+    expect(row?.level).toBe('KRITIK');
+    expect(row).not.toHaveProperty('value');
+  });
+
+  it('findAll — an ADMIN still sees every warehouse and the whole total', async () => {
+    const row = await rowFor({ ...keeper, role: UserRole.ADMIN });
+    expect(row?.per_warehouse.map((w) => w.warehouse_id)).toEqual(expect.arrayContaining([ownWarehouseId, foreignWarehouseId]));
+    expect(row?.total).toBe(104);
+    expect(row).toHaveProperty('value');
+  });
+
+  it('findAll — asking an OMBORCHI for a foreign warehouse yields zero, not the foreign quantity', async () => {
+    const result = await service.findAll(
+      Object.assign(new StockQueryDto(), { search: `A12 stock product ${SFX}`, warehouseId: foreignWarehouseId, limit: 20 }),
+      keeper,
+    );
+    expect(result.data.find((r) => r.product_id === productId)?.total).toBe(0);
+  });
+
+  it('findAll — an OMBORCHI managing nothing sees no stock at all', async () => {
+    const row = await rowFor(lonelyKeeper);
+    expect(row?.per_warehouse).toEqual([]);
+    expect(row?.total).toBe(0);
+  });
+
+  it('summary — an OMBORCHI gets only his warehouses and no values', async () => {
+    const summary = await service.summary({}, keeper);
+    expect(summary.warehouses.map((w) => w.warehouse_id)).toEqual([ownWarehouseId]);
+    expect(summary.warehouses[0]).not.toHaveProperty('value');
+    expect(summary).not.toHaveProperty('total_value');
+    expect((await service.summary({}, lonelyKeeper)).warehouses).toEqual([]);
+  });
+
+  it('summary — an ADMIN keeps all warehouses and the values', async () => {
+    const summary = await service.summary({}, { ...keeper, role: UserRole.ADMIN });
+    expect(summary.warehouses.map((w) => w.warehouse_id)).toEqual(expect.arrayContaining([ownWarehouseId, foreignWarehouseId]));
+    expect(summary).toHaveProperty('total_value');
   });
 });

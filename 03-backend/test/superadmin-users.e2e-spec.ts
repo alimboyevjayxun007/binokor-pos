@@ -24,7 +24,9 @@ import {
   createAllRoleSessions, createRoleSession, createSuperadminSession, deleteRoleSessions, deleteSuperadminSession,
   TEST_PASSWORD, type RoleSession,
 } from './helpers/roles.js';
-import { addStock, createCategory, createProduct, createUnit, createWarehouse, resolveMainStoreId } from './helpers/fixtures.js';
+import {
+  addStock, createCategory, createProduct, createUnit, createWarehouse, resolveMainStoreId, setWarehouseManager,
+} from './helpers/fixtures.js';
 import { createStore } from './fixtures/two-store.fixture.js';
 import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
 
@@ -594,6 +596,8 @@ describe("SA-03/SA-04/SA-07 — Superadmin foydalanuvchi provisioning (e2e)", ()
       it("ombor harakati tarixida ishtirok etgan -> 409", async () => {
         const movementUser = await createRoleSession(app, dataSource, UserRole.OMBORCHI, `sadel-mv-${SUFFIX}`);
         const warehouseId = await createWarehouse(dataSource, `sadel-mv-${SUFFIX}`);
+        // ADR-12 — an OMBORCHI moves stock only in a warehouse he manages.
+        await setWarehouseManager(dataSource, warehouseId, movementUser.id);
         const product = await createProduct(app, roles[UserRole.ADMIN].token, {
           suffix: `SADEL-MV-${SUFFIX}`, categoryId, unitId, purchasePrice: 1000, salePrice: 2000,
         });

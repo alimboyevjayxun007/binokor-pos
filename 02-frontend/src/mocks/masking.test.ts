@@ -7,8 +7,12 @@ import { setupServer } from 'msw/node';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEMO_PASSWORD } from './db';
 import { handlers } from './handlers';
-import { canPayCustomerDebt, maskDashboard, maskOrderCustomer, maskSalesReport } from './masking';
+import {
+  canPayCustomerDebt, maskDashboard, maskMovementMoney, maskOrderCustomer, maskOrderMoney, maskProductMoney,
+  maskSalesReport, maskStockRow, maskStockSummary,
+} from './masking';
 import { rolePermissions } from './permissions';
+import type { StockRow } from '@/features/warehouse/warehouse.types';
 import type { AuthResponse, DashboardReport, Order, SalesReport } from '@/shared/types/domain';
 import type { PermissionCode } from '@/shared/types/permissions';
 
@@ -43,8 +47,16 @@ describe('maskOrderCustomer', () => {
 });
 
 describe('maskDashboard', () => {
-  it.each(['ADMIN', 'MENEJER', 'OMBORCHI', 'SOTUVCHI'] as const)('leaves the default %s report as is', (role) => {
-    expect(maskDashboard(dashboard, rolePermissions(role))).toEqual(dashboard);
+  it.each(['ADMIN', 'MENEJER', 'SOTUVCHI'] as const)('leaves the default %s report as is', (role) => {
+    expect(maskDashboard(dashboard, rolePermissions(role), role)).toEqual(dashboard);
+  });
+
+  it('omits active customers and recent-order money for OMBORCHI', () => {
+    const masked = maskDashboard(dashboard, rolePermissions('OMBORCHI'), 'OMBORCHI');
+    expect(masked).not.toHaveProperty('active_customers');
+    expect(masked).not.toHaveProperty('active_customers_delta');
+    expect(masked.recent_orders?.[0]).not.toHaveProperty('total_amount');
+    expect(masked.recent_orders?.[0]).toHaveProperty('order_number');
   });
 
   it('omits recent_orders without orders.read', () => {
@@ -54,6 +66,50 @@ describe('maskDashboard', () => {
   it('omits the customer phone without customers.read', () => {
     const masked = maskDashboard(dashboard, without('customers.read'));
     expect(masked.recent_orders?.[0]?.customer).toEqual({ id: 1, full_name: 'Mijoz', type: 'JISMONIY' });
+  });
+});
+
+describe('OMBORCHI money masking (ADR-12)', () => {
+  const full: Order = {
+    ...order, vat_total: 1, due_date: null, payments: [],
+    items: [{
+      id: 1, order_id: 1, product_id: 1, quantity: 1, unit_price: 5, list_price: 5, total_price: 5, vat_amount: 1,
+    }],
+  };
+
+  it('keeps everything for other roles', () => {
+    expect(maskOrderMoney(full, 'MENEJER')).toEqual(full);
+  });
+
+  it('drops order, item and payment money', () => {
+    const masked = maskOrderMoney(full, 'OMBORCHI');
+    for (const key of ['payment_status', 'subtotal', 'discount', 'total_amount', 'paid_amount', 'due_date', 'vat_total', 'payments']) {
+      expect(masked, key).not.toHaveProperty(key);
+    }
+    expect(masked.items?.[0]).not.toHaveProperty('unit_price');
+    expect(masked.items?.[0]).not.toHaveProperty('total_price');
+    expect(masked.items?.[0]?.quantity).toBe(1);
+  });
+
+  it('drops product prices, stock values and movement prices', () => {
+    const product = { id: 1, sale_price: 5, prices: { CHAKANA: 5 }, name: 'x' } as unknown as Parameters<typeof maskProductMoney>[0];
+    expect(maskProductMoney(product, 'OMBORCHI')).not.toHaveProperty('sale_price');
+    expect(maskProductMoney(product, 'OMBORCHI')).not.toHaveProperty('prices');
+    expect(maskProductMoney(product, 'ADMIN')).toHaveProperty('sale_price');
+
+    const row: StockRow = { product_id: 1, sku: 's', name: 'n', unit: 'kg', min_stock: 1, per_warehouse: [], total: 1, level: 'YETARLI', value: 9 };
+    expect(maskStockRow(row, 'OMBORCHI')).not.toHaveProperty('value');
+
+    const summary = {
+      warehouses: [{ warehouse_id: 1, name: 'A', address: null, product_count: 1, value: 9 }],
+      total_value: 9, product_count: 1, levels: { KRITIK: 0, KAM: 0, YETARLI: 1 },
+    };
+    const maskedSummary = maskStockSummary(summary, 'OMBORCHI');
+    expect(maskedSummary).not.toHaveProperty('total_value');
+    expect(maskedSummary.warehouses[0]).not.toHaveProperty('value');
+
+    const movement = { id: 1, unit_price: 3, quantity: 1 } as unknown as Parameters<typeof maskMovementMoney>[0];
+    expect(maskMovementMoney(movement, 'OMBORCHI')).not.toHaveProperty('unit_price');
   });
 });
 
@@ -98,6 +154,25 @@ describe('mock handlers with the default role permissions', () => {
 
     const salesRes = await client.get<{ data: SalesReport }>('/reports/sales', { headers });
     expect(salesRes.data.data).toHaveProperty('top_customers');
+  });
+
+  it('OMBORCHI gets no money fields from orders, products and stock, and 403 on customers', async () => {
+    const headers = await tokenOf('omborchi@binokor.uz');
+    const orders = await client.get<{ data: Order[] }>('/orders', { headers });
+    expect(orders.data.data.length).toBeGreaterThan(0);
+    expect(orders.data.data.every((o) => !('total_amount' in o) && !('payment_status' in o))).toBe(true);
+
+    const products = await client.get<{ data: Record<string, unknown>[] }>('/products', { headers });
+    expect(products.data.data.every((p) => !('sale_price' in p))).toBe(true);
+
+    const summary = await client.get<{ data: Record<string, unknown> }>('/stock/summary', { headers });
+    expect(summary.data.data).not.toHaveProperty('total_value');
+
+    const dashboardRes = await client.get<{ data: DashboardReport }>('/reports/dashboard', { headers });
+    expect(dashboardRes.data.data).not.toHaveProperty('active_customers');
+
+    expect((await client.get('/customers', { headers })).status).toBe(403);
+    expect((await client.get('/customers/1', { headers })).status).toBe(403);
   });
 
   it('OMBORCHI (no payment codes) is refused the customer debt payment', async () => {

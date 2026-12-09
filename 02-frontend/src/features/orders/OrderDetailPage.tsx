@@ -171,7 +171,12 @@ export default function OrderDetailPage() {
   }
 
   const order = query.data;
-  const remaining = Math.max(0, order.total_amount - order.paid_amount);
+  // ADR-12: the backend omits every money field for OMBORCHI; sections are
+  // hidden (not zeroed) when the field is absent.
+  const showOrderMoney = order.total_amount !== undefined;
+  const showPayments = order.payments !== undefined;
+  const showItemMoney = (order.items ?? []).some((item) => item.unit_price !== undefined);
+  const remaining = Math.max(0, (order.total_amount ?? 0) - (order.paid_amount ?? 0));
   const isCancelled = order.status === 'BEKOR_QILINGAN';
   // D3 -- delivery_status eski yozuvlarda/mockda yo'q bo'lishi mumkin
   // (ixtiyoriy maydon) -> yo'q bo'lsa hali tayinlanmagan deb qabul qilinadi.
@@ -310,8 +315,8 @@ export default function OrderDetailPage() {
                     <th>№</th>
                     <th>Mahsulot</th>
                     <th className="table__num">Miqdor</th>
-                    <th className="table__num">Narx</th>
-                    <th className="table__num">Summa</th>
+                    {showItemMoney ? <th className="table__num">Narx</th> : null}
+                    {showItemMoney ? <th className="table__num">Summa</th> : null}
                   </tr>
                 </thead>
                 <tbody>
@@ -332,6 +337,7 @@ export default function OrderDetailPage() {
                           {item.product?.sku ? <span className="t-caption muted"> · {item.product.sku}</span> : null}
                         </td>
                         <td className="table__num">{formatQuantity(item.quantity, item.product?.unit?.short_name)}</td>
+                        {item.unit_price !== undefined ? (
                         <td className="table__num">
                           {isOverridden ? (
                             <div className="col items-end">
@@ -345,7 +351,10 @@ export default function OrderDetailPage() {
                             <Num>{formatMoney(item.unit_price)}</Num>
                           )}
                         </td>
-                        <td className="table__num"><Num>{formatMoney(item.total_price)}</Num></td>
+                        ) : null}
+                        {item.total_price !== undefined ? (
+                          <td className="table__num"><Num>{formatMoney(item.total_price)}</Num></td>
+                        ) : null}
                       </tr>
                     );
                   })}
@@ -353,15 +362,18 @@ export default function OrderDetailPage() {
               </Table>
               </TableWrap>
 
-              <div className="col gap-2" style={{ alignSelf: 'flex-end', width: 260 }}>
-                <DetailRow label="Oraliq summa" value={<Num>{formatMoney(order.subtotal)}</Num>} />
-                <DetailRow label="Chegirma" value={<Num tone={order.discount > 0 ? 'danger' : undefined}>{formatMoney(order.discount)}</Num>} />
-                <div style={{ height: 1, background: 'var(--border)' }} />
-                <DetailRow label="Jami" value={<span className="t-h2">{formatMoney(order.total_amount)}</span>} />
-              </div>
+              {showOrderMoney ? (
+                <div className="col gap-2" style={{ alignSelf: 'flex-end', width: 260 }}>
+                  <DetailRow label="Oraliq summa" value={<Num>{formatMoney(order.subtotal ?? 0)}</Num>} />
+                  <DetailRow label="Chegirma" value={<Num tone={(order.discount ?? 0) > 0 ? 'danger' : undefined}>{formatMoney(order.discount ?? 0)}</Num>} />
+                  <div style={{ height: 1, background: 'var(--border)' }} />
+                  <DetailRow label="Jami" value={<span className="t-h2">{formatMoney(order.total_amount ?? 0)}</span>} />
+                </div>
+              ) : null}
             </CardBody>
           </Card>
 
+          {showPayments ? (
           <Card>
             <CardHeader title="To'lovlar tarixi" />
             <CardBody>
@@ -400,6 +412,7 @@ export default function OrderDetailPage() {
               )}
             </CardBody>
           </Card>
+          ) : null}
         </div>
 
         {/* ===== O'NG ===== */}
@@ -408,7 +421,9 @@ export default function OrderDetailPage() {
             <CardHeader title="Holat" />
             <CardBody className="col gap-3">
               <DetailRow label="Sotuv holati" value={<OrderStatusBadge value={order.status} />} />
-              <DetailRow label="To'lov holati" value={<PaymentStatusBadge value={order.payment_status} />} />
+              {order.payment_status !== undefined ? (
+                <DetailRow label="To'lov holati" value={<PaymentStatusBadge value={order.payment_status} />} />
+              ) : null}
               <DetailRow label="Sotuvchi" value={<span className="t-body-strong">{order.user?.full_name ?? '—'}</span>} />
               <DetailRow label="Ombor" value={<span className="t-body-strong">{order.warehouse?.name ?? '—'}</span>} />
               <DetailRow label="Yaratilgan" value={<span className="t-small">{formatDateTime(order.created_at)}</span>} />
@@ -525,11 +540,12 @@ export default function OrderDetailPage() {
             </CardBody>
           </Card>
 
+          {showOrderMoney ? (
           <Card>
             <CardHeader title="To'lov" />
             <CardBody className="col gap-3">
-              <DetailRow label="Jami summa" value={<Num>{formatMoney(order.total_amount)}</Num>} />
-              <DetailRow label="To'langan" value={<Num tone="success">{formatMoney(order.paid_amount)}</Num>} />
+              <DetailRow label="Jami summa" value={<Num>{formatMoney(order.total_amount ?? 0)}</Num>} />
+              <DetailRow label="To'langan" value={<Num tone="success">{formatMoney(order.paid_amount ?? 0)}</Num>} />
               <DetailRow label="Qolgan" value={<span className="t-h3" style={{ color: 'var(--danger-500)' }}>{formatMoney(remaining)}</span>} />
               {/* SEC-05 — add payment (`orders.payments.create`) */}
               {remaining > 0 && canTakePayment ? (
@@ -537,6 +553,7 @@ export default function OrderDetailPage() {
               ) : null}
             </CardBody>
           </Card>
+          ) : null}
         </div>
       </div>
 
@@ -586,7 +603,8 @@ export default function OrderDetailPage() {
       </Modal>
 
       {/* POS-02 — ekranda ko'rinmaydi (`.receipt-print`), faqat chop etishda. */}
-      <ReceiptPrint order={order} fiscalReceipt={fiscalReceipt ?? null} />
+      {/* No receipt without money fields (OMBORCHI, ADR-12): it would print zeros. */}
+      {showOrderMoney ? <ReceiptPrint order={order} fiscalReceipt={fiscalReceipt ?? null} /> : null}
     </>
   );
 }

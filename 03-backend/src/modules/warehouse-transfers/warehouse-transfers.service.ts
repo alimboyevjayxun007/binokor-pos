@@ -1,10 +1,12 @@
 import {
-  BadRequestException, ConflictException, Injectable, NotFoundException,
+  BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException,
 } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
 import type { AuthUser } from '../../common/index.js';
-import { addStableOrder, paginated, type ListMeta } from '../../common/index.js';
+import {
+  addStableOrder, isWarehouseInScope, paginated, resolveOwnWarehouseIds, warehouseScopeSql, type ListMeta,
+} from '../../common/index.js';
 import {
   MovementReference, MovementType, Product, Stock, StockMovement, TransferStatus, Unit, User,
   Warehouse, WarehouseTransfer, WarehouseTransferItem,
@@ -50,6 +52,13 @@ export interface TransferListItem {
 
 export interface TransferDetail extends Omit<TransferListItem, 'item_count'> {
   items: TransferItemDetail[];
+}
+
+const TRANSFER_NOT_FOUND = "Ko'chirish hujjati topilmadi";
+
+/** ADR-12 — a transfer is visible when the source OR the target warehouse is in scope. */
+function touchesScope(scope: readonly number[] | null, fromId: number, toId: number): boolean {
+  return isWarehouseInScope(scope, fromId) || isWarehouseInScope(scope, toId);
 }
 
 function round3(value: number): number {
@@ -147,6 +156,12 @@ export class WarehouseTransfersService {
       // MT-02/MT-03 — `storeId` FAQAT tokendan.
       .where('t.store_id = :storeId', { storeId: currentUser.storeId });
 
+    // ADR-12 — OMBORCHI sees a transfer when he manages its source OR target warehouse.
+    const scope = await resolveOwnWarehouseIds(this.dataSource.manager, currentUser);
+    if (scope !== null) {
+      qb.andWhere(`(${warehouseScopeSql('t.from_warehouse_id', scope)} OR ${warehouseScopeSql('t.to_warehouse_id', scope)})`);
+    }
+
     if (query.fromWarehouseId !== undefined) qb.andWhere('t.from_warehouse_id = :v', { v: query.fromWarehouseId });
     if (query.toWarehouseId !== undefined) qb.andWhere('t.to_warehouse_id = :v', { v: query.toWarehouseId });
     if (query.status) qb.andWhere('t.status = :status', { status: query.status });
@@ -162,6 +177,11 @@ export class WarehouseTransfersService {
 
   async findOne(id: number, currentUser: AuthUser): Promise<TransferDetail> {
     const transfer = await this.loadDetail(this.dataSource.manager, id, currentUser.storeId);
+    // ADR-12 — a transfer touching none of the keeper's warehouses does not exist for him (404).
+    const scope = await resolveOwnWarehouseIds(this.dataSource.manager, currentUser);
+    if (!touchesScope(scope, transfer.from_warehouse_id, transfer.to_warehouse_id)) {
+      throw new NotFoundException(TRANSFER_NOT_FOUND);
+    }
     return transfer;
   }
 
@@ -185,6 +205,12 @@ export class WarehouseTransfersService {
 
       const toWarehouse = await manager.findOne(Warehouse, { where: { id: dto.to_warehouse_id, store_id: storeId } });
       if (!toWarehouse) throw new NotFoundException('Qabul qiluvchi ombor topilmadi');
+
+      // ADR-12 — OMBORCHI may send only from a warehouse he manages.
+      const scope = await resolveOwnWarehouseIds(manager, actor);
+      if (!isWarehouseInScope(scope, fromWarehouse.id)) {
+        throw new ForbiddenException("Jo'natuvchi ombor sizga biriktirilmagan");
+      }
 
       const prepared: { product: Product; stock: Stock; quantity: number }[] = [];
       for (const item of dto.items) {
@@ -290,7 +316,16 @@ export class WarehouseTransfersService {
         .where('t.id = :id', { id })
         .andWhere('t.store_id = :storeId', { storeId: actor.storeId ?? -1 })
         .getOne();
-      if (!transfer) throw new NotFoundException('Ko\'chirish hujjati topilmadi');
+      if (!transfer) throw new NotFoundException(TRANSFER_NOT_FOUND);
+
+      // ADR-12 — OMBORCHI receives only into a warehouse he manages.
+      const scope = await resolveOwnWarehouseIds(manager, actor);
+      if (!touchesScope(scope, transfer.from_warehouse_id, transfer.to_warehouse_id)) {
+        throw new NotFoundException(TRANSFER_NOT_FOUND);
+      }
+      if (!isWarehouseInScope(scope, transfer.to_warehouse_id)) {
+        throw new ForbiddenException('Qabul qiluvchi ombor sizga biriktirilmagan');
+      }
 
       if (transfer.status !== TransferStatus.YUBORILDI) {
         throw new ConflictException("Bu hujjat allaqachon qabul qilingan yoki bekor qilingan");
@@ -372,7 +407,13 @@ export class WarehouseTransfersService {
         .where('t.id = :id', { id })
         .andWhere('t.store_id = :storeId', { storeId: actor.storeId ?? -1 })
         .getOne();
-      if (!transfer) throw new NotFoundException('Ko\'chirish hujjati topilmadi');
+      if (!transfer) throw new NotFoundException(TRANSFER_NOT_FOUND);
+
+      // ADR-12 — cancelling needs one of the transfer's warehouses to be his.
+      const scope = await resolveOwnWarehouseIds(manager, actor);
+      if (!touchesScope(scope, transfer.from_warehouse_id, transfer.to_warehouse_id)) {
+        throw new NotFoundException(TRANSFER_NOT_FOUND);
+      }
 
       if (transfer.status !== TransferStatus.YUBORILDI) {
         throw new ConflictException("Faqat yo'ldagi (hali qabul qilinmagan) hujjatni bekor qilish mumkin");
@@ -432,7 +473,7 @@ export class WarehouseTransfersService {
         items: { product: { unit: true } },
       },
     });
-    if (!transfer) throw new NotFoundException('Ko\'chirish hujjati topilmadi');
+    if (!transfer) throw new NotFoundException(TRANSFER_NOT_FOUND);
     return toDetail(transfer);
   }
 

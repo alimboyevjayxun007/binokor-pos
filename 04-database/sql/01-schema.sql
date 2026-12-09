@@ -1256,7 +1256,7 @@ SELECT role::users_role_enum, code FROM (VALUES
     -- warehouse_transfers
     ('ADMIN','warehouse_transfers.manage'),('MENEJER','warehouse_transfers.manage'),('OMBORCHI','warehouse_transfers.manage'),
     -- customers
-    ('ADMIN','customers.read'),('MENEJER','customers.read'),('OMBORCHI','customers.read'),('SOTUVCHI','customers.read'),
+    ('ADMIN','customers.read'),('MENEJER','customers.read'),('SOTUVCHI','customers.read'),
     ('ADMIN','customers.create'),('MENEJER','customers.create'),('SOTUVCHI','customers.create'),
     ('ADMIN','customers.update'),('MENEJER','customers.update'),('SOTUVCHI','customers.update'),
     ('ADMIN','customers.delete'),('MENEJER','customers.delete'),

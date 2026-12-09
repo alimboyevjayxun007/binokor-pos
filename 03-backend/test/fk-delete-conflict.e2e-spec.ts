@@ -22,7 +22,9 @@ import {
   Category, Order, OrderItem, Payment, Product, Stock, StockMovement, Unit, User, UserRole, Warehouse,
 } from '../src/database/entities/index.js';
 import { createAllRoleSessions, createRoleSession, deleteRoleSessions, type RoleSession } from './helpers/roles.js';
-import { addStock, createCategory, createOrder, createUnit, createWarehouse, resolveMainStoreId } from './helpers/fixtures.js';
+import {
+  addStock, createCategory, createOrder, createUnit, createWarehouse, resolveMainStoreId, setWarehouseManager,
+} from './helpers/fixtures.js';
 import { runWithTenantContext } from '../src/common/tenancy/tenant-context.js';
 
 const SUFFIX = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -161,6 +163,8 @@ describe('DAT-05 — bog\'liq yozuv bilan DELETE -> 409 (500 emas)', () => {
     beforeAll(async () => {
       movementUser = await createRoleSession(app, dataSource, UserRole.OMBORCHI, `${SUFFIX}-mvuser`);
       warehouseId = await createWarehouse(dataSource, `${SUFFIX}-mvuser`);
+      // ADR-12 — an OMBORCHI moves stock only in a warehouse he manages.
+      await setWarehouseManager(dataSource, warehouseId, movementUser.id);
       const productRes = await request(app.getHttpServer())
         .post('/api/v1/products')
         .set('Authorization', `Bearer ${adminToken}`)

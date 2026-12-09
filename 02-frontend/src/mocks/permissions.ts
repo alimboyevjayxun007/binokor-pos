@@ -32,7 +32,7 @@ const MATRIX: Record<PermissionCode, readonly UserRole[]> = {
   'stock_movements.read': ALL,
   'stock_movements.create': STOCKERS,
   'warehouse_transfers.manage': STOCKERS,
-  'customers.read': ALL,
+  'customers.read': SELLERS,
   'customers.create': SELLERS,
   'customers.update': SELLERS,
   'customers.delete': MANAGERS,

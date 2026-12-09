@@ -293,7 +293,8 @@ export interface Product {
   unit_id: number;
   supplier_id: number | null;
   purchase_price: number;
-  sale_price: number;
+  /** Omitted for OMBORCHI (ADR-12). */
+  sale_price?: number;
   min_stock: number;
   description: string | null;
   image_url: string | null;
@@ -364,7 +365,8 @@ export interface StockMovement {
   warehouse_id: number;
   type: MovementType;
   quantity: number;
-  unit_price: number;
+  /** Omitted for OMBORCHI (ADR-12). */
+  unit_price?: number;
   reference_type: 'ORDER' | 'SUPPLY' | 'MANUAL' | 'TRANSFER' | null;
   reference_id: number | null;
   note: string | null;
@@ -491,7 +493,8 @@ export interface OrderItem {
   /** RET-01 — sotuv paytida tanlangan birlik. Eski yozuvlar/mockda bo'lmasligi mumkin. */
   unit_id?: number;
   unit?: Unit;
-  unit_price: number;
+  /** Money fields of an item are omitted for OMBORCHI (ADR-12). */
+  unit_price?: number;
   /**
    * DE-FIX band 3 (D/E-bo'lim soha mutaxassisi qabul auditi) — mijoz narx
    * toifasi bo'yicha avtomatik hisoblangan "standart" narx. `unit_price !==
@@ -500,7 +503,7 @@ export interface OrderItem {
    * yozuvlar/mockda yo'q bo'lsa `undefined` — farq ko'rsatilmaydi (regress yo'q).
    */
   list_price?: number;
-  total_price: number;
+  total_price?: number;
   /** POS-04 — sotuv paytidagi QQS stavkasi (snapshot). Eski yozuvlar/mockda yo'q bo'lsa 0. */
   vat_percent?: number;
   /** POS-04 — `total_price` ichidagi/ustidagi QQS summasi (snapshot). */
@@ -532,11 +535,12 @@ export interface Order {
   warehouse_id: number;
   user_id: number;
   status: OrderStatus;
-  payment_status: PaymentStatus;
-  subtotal: number;
-  discount: number;
-  total_amount: number;
-  paid_amount: number;
+  /** payment_status..paid_amount are omitted for OMBORCHI (ADR-12). */
+  payment_status?: PaymentStatus;
+  subtotal?: number;
+  discount?: number;
+  total_amount?: number;
+  paid_amount?: number;
   note: string | null;
   /** RET-03 — nasiya to'lov muddati; to'liq to'langan sotuvda `null`. Eski yozuvlarda yo'q bo'lishi mumkin. */
   due_date?: string | null;
@@ -608,8 +612,9 @@ export interface CashShift {
 export interface DashboardReport {
   monthly_sales?: number;
   monthly_sales_delta?: number;
-  active_customers: number;
-  active_customers_delta: number;
+  /** Omitted without `customers.read` (OMBORCHI, ADR-12). */
+  active_customers?: number;
+  active_customers_delta?: number;
   low_stock_count: number;
   low_stock_delta: number;
   unpaid_amount?: number;

@@ -2,7 +2,10 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { Product, Stock, Warehouse } from '../../database/entities/index.js';
-import { addStableOrder, canSeePurchasePrice, paginated, type AuthUser, type ListMeta } from '../../common/index.js';
+import {
+  addStableOrder, canSeeMoney, canSeePurchasePrice, isWarehouseInScope, paginated, resolveOwnWarehouseIds,
+  warehouseScopeSql, type AuthUser, type ListMeta,
+} from '../../common/index.js';
 import type { StockLevel } from '../../common/index.js';
 import type { StockQueryDto, StockSummaryQueryDto } from './dto/stock-query.dto.js';
 
@@ -68,13 +71,17 @@ export class StockService {
     const role = currentUser.role;
     const storeId = currentUser.storeId;
     const canSeeValue = canSeePurchasePrice(role);
-    const warehouses = await this.warehouseRepo.find({ where: { store_id: storeId ?? -1 }, order: { id: 'ASC' } });
+    // ADR-12 — OMBORCHI: only the warehouses he manages (`null` = unrestricted).
+    const scope = await resolveOwnWarehouseIds(this.warehouseRepo.manager, currentUser);
+    const scopeSql = warehouseScopeSql('warehouse_id', scope);
+    const warehouses = (await this.warehouseRepo.find({ where: { store_id: storeId ?? -1 }, order: { id: 'ASC' } }))
+      .filter((warehouse) => isWarehouseInScope(scope, warehouse.id));
 
     // warehouseId berilgan taqdirda, faqat o'sha ombor bo'yicha agregatsiya qilinadi.
     // Berilmagan taqdirda, barcha omborlar bo'yicha yig'indi va eng kichik qoldiq olinadi.
     const stockAggSql = query.warehouseId !== undefined
-      ? `SELECT product_id, SUM(quantity) AS total, MIN(quantity) AS worst FROM stock WHERE warehouse_id = :warehouseId AND store_id = :storeId GROUP BY product_id`
-      : `SELECT product_id, SUM(quantity) AS total, MIN(quantity) AS worst FROM stock WHERE store_id = :storeId GROUP BY product_id`;
+      ? `SELECT product_id, SUM(quantity) AS total, MIN(quantity) AS worst FROM stock WHERE warehouse_id = :warehouseId AND store_id = :storeId AND ${scopeSql} GROUP BY product_id`
+      : `SELECT product_id, SUM(quantity) AS total, MIN(quantity) AS worst FROM stock WHERE store_id = :storeId AND ${scopeSql} GROUP BY product_id`;
 
     const qb = this.productRepo
       .createQueryBuilder('p')
@@ -103,7 +110,9 @@ export class StockService {
     // saralash FAQAT `canSeeValue` (`canSeePurchasePrice(role)`) bo'lganlarga
     // ruxsat etiladi: `value` maydoni javobdan olib tashlansa ham, saralash
     // TARTIBI orqali nisbiy tannarx tartibini xulosa qilish mumkin edi.
-    const sortByAllowed = query.sortBy === 'purchase_price' ? canSeeValue : true;
+    // ADR-12: the same holds for `sale_price` and a role that sees no money.
+    const sortByAllowed = query.sortBy === 'purchase_price' ? canSeeValue
+      : query.sortBy === 'sale_price' ? canSeeMoney(role) : true;
     const isSortable = Boolean(query.sortBy && sortByAllowed && SORTABLE_COLUMNS.has(query.sortBy));
     const sortColumn = isSortable ? query.sortBy! : 'name';
     const sortOrder = isSortable ? (query.sortOrder ?? 'ASC') : 'ASC';
@@ -122,9 +131,9 @@ export class StockService {
 
     // Sahifadagi mahsulotlar uchun per_warehouse qatorlarini to'ldirish
     const productIds = entities.map((p) => p.id);
-    const pageStockRows = await this.stockRepo.find({
+    const pageStockRows = (await this.stockRepo.find({
       where: { product_id: In(productIds), store_id: storeId ?? -1 },
-    });
+    })).filter((row) => isWarehouseInScope(scope, row.warehouse_id));
 
     const stockMap = new Map<string, number>();
     for (const s of pageStockRows) {
@@ -180,7 +189,10 @@ export class StockService {
     const role = currentUser.role;
     const storeId = currentUser.storeId;
     const canSeeValue = canSeePurchasePrice(role);
-    const warehouses = await this.warehouseRepo.find({ where: { store_id: storeId ?? -1 }, order: { id: 'ASC' } });
+    // ADR-12 — OMBORCHI: only the warehouses he manages (`null` = unrestricted).
+    const scope = await resolveOwnWarehouseIds(this.warehouseRepo.manager, currentUser);
+    const warehouses = (await this.warehouseRepo.find({ where: { store_id: storeId ?? -1 }, order: { id: 'ASC' } }))
+      .filter((warehouse) => isWarehouseInScope(scope, warehouse.id));
 
     // 1) Ombor bo'yicha qiymat + mahsulot soni — bitta SQL (GROUP BY + JOIN).
     // MT-02/MT-03 — `storeId` FAQAT tokendan.
@@ -188,6 +200,7 @@ export class StockService {
       .createQueryBuilder('s')
       .innerJoin('s.product', 'p')
       .where('s.store_id = :storeId', { storeId })
+      .andWhere(warehouseScopeSql('s.warehouse_id', scope))
       .select('s.warehouse_id', 'warehouse_id')
       .addSelect('COUNT(DISTINCT s.product_id) FILTER (WHERE s.quantity > 0)', 'product_count')
       .addSelect('COALESCE(SUM(s.quantity * p.purchase_price), 0)', 'value')
@@ -216,9 +229,10 @@ export class StockService {
     // `LEVEL_SQL`/`stockAggSql` naqshi: `warehouseId` berilsa shu ombor
     // bo'yicha (chekka holat — daraja hisobi saqlanadi), aks holda eng
     // yomon ombor bo'yicha.
+    const scopeSql = warehouseScopeSql('warehouse_id', scope);
     const stockAggSql = query.warehouseId !== undefined
-      ? `SELECT product_id, SUM(quantity) AS total, MIN(quantity) AS worst FROM stock WHERE warehouse_id = :warehouseId AND store_id = :storeId GROUP BY product_id`
-      : `SELECT product_id, SUM(quantity) AS total, MIN(quantity) AS worst FROM stock WHERE store_id = :storeId GROUP BY product_id`;
+      ? `SELECT product_id, SUM(quantity) AS total, MIN(quantity) AS worst FROM stock WHERE warehouse_id = :warehouseId AND store_id = :storeId AND ${scopeSql} GROUP BY product_id`
+      : `SELECT product_id, SUM(quantity) AS total, MIN(quantity) AS worst FROM stock WHERE store_id = :storeId AND ${scopeSql} GROUP BY product_id`;
 
     const levelQb = this.productRepo
       .createQueryBuilder('p')
