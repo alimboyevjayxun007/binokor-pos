@@ -307,7 +307,7 @@ export default function UsersPage() {
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="F.I.Sh. yoki email"
-              className="pl-9"
+              className="input--icon-left"
               aria-label="Foydalanuvchilarni qidirish"
             />
           </div>

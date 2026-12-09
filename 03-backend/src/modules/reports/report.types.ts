@@ -50,8 +50,9 @@ export interface DashboardReport {
   low_stock_delta: number;
   unpaid_amount?: number;
   unpaid_delta?: number;
-  sales_chart: { month: string; amount: number }[];
-  category_share: { name: string; amount: number; percent: number }[];
+  /** Omitted for a role without financial KPIs (OMBORCHI); SOTUVCHI gets own sales only. */
+  sales_chart?: { month: string; amount: number }[];
+  category_share?: { name: string; amount: number; percent: number }[];
   /** Absent when the caller lacks `orders.read`. */
   recent_orders?: DashboardRecentOrder[];
   low_stock_items: {

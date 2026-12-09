@@ -156,7 +156,7 @@ export default function CategoriesPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Kategoriya nomi bo'yicha qidirish"
-              className="pl-9"
+              className="input--icon-left"
               aria-label="Kategoriyalarni qidirish"
             />
           </div>

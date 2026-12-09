@@ -614,8 +614,9 @@ export interface DashboardReport {
   low_stock_delta: number;
   unpaid_amount?: number;
   unpaid_delta?: number;
-  sales_chart: { month: string; amount: number }[];
-  category_share: { name: string; amount: number; percent: number }[];
+  /** Omitted for OMBORCHI; for SOTUVCHI it covers own sales only. */
+  sales_chart?: { month: string; amount: number }[];
+  category_share?: { name: string; amount: number; percent: number }[];
   /** Absent without `orders.read`; the customer `phone` is absent without `customers.read`. */
   recent_orders?: Order[];
   low_stock_items: {

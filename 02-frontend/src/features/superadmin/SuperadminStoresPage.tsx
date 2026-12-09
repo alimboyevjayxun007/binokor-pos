@@ -149,7 +149,7 @@ export default function SuperadminStoresPage() {
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Do'kon nomi"
-              className="pl-9"
+              className="input--icon-left"
               aria-label="Do'konlarni qidirish"
             />
           </div>

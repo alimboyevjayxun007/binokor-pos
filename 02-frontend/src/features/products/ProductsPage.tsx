@@ -340,7 +340,7 @@ export default function ProductsPage() {
               value={search}
               onChange={(e) => onFilterChange('search')(e.target.value)}
               placeholder="Mahsulot nomi yoki SKU bo'yicha qidirish"
-              className="pl-9"
+              className="input--icon-left"
               aria-label="Mahsulot nomi yoki SKU bo'yicha qidirish"
             />
           </div>

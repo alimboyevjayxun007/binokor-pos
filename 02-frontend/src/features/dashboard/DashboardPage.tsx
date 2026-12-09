@@ -52,7 +52,10 @@ export default function DashboardPage() {
     queryFn: () => getItem<DashboardReport>('/reports/dashboard'),
   });
 
-  const categoryTotal = data?.category_share.reduce((sum, c) => sum + c.amount, 0) ?? 0;
+  const categoryShare = data?.category_share ?? [];
+  const categoryTotal = categoryShare.reduce((sum, c) => sum + c.amount, 0);
+  // The turnover charts are omitted by the backend for a role without financial KPIs.
+  const showCharts = canSeeRevenueKpi && (!data || data.sales_chart !== undefined);
   // `recent_orders` is omitted by the backend without `orders.read`: the card
   // is hidden rather than rendered as an empty table.
   const showRecentOrders = canViewOrders && (!data || data.recent_orders !== undefined);
@@ -142,6 +145,7 @@ export default function DashboardPage() {
           </div>
 
           {/* O'rta qator: Sotuv dinamikasi + Kategoriyalar ulushi */}
+          {showCharts ? (
           <div className="grid grid-cols-1 xl:grid-cols-[2fr_1fr] gap-5">
             <Card>
               <CardHeader
@@ -153,7 +157,7 @@ export default function DashboardPage() {
               ) : (
                 <div style={{ height: 280 }}>
                   <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={data.sales_chart} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                    <AreaChart data={data.sales_chart ?? []} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                       <defs>
                         <linearGradient id="salesAreaGradient" x1="0" y1="0" x2="0" y2="1">
                           <stop offset="0%" stopColor="var(--brand-500)" stopOpacity={0.25} />
@@ -172,7 +176,7 @@ export default function DashboardPage() {
                         tickFormatter={(value: number) => formatMoneyShort(value)}
                         tickLine={false}
                         axisLine={false}
-                        width={56}
+                        width={76}
                         tick={{ fontSize: 12, fill: 'var(--text-secondary)' }}
                       />
                       <Tooltip
@@ -207,7 +211,7 @@ export default function DashboardPage() {
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart>
                         <Pie
-                          data={data.category_share}
+                          data={categoryShare}
                           dataKey="amount"
                           nameKey="name"
                           innerRadius={62}
@@ -215,7 +219,7 @@ export default function DashboardPage() {
                           paddingAngle={2}
                           stroke="none"
                         >
-                          {data.category_share.map((entry, index) => (
+                          {categoryShare.map((entry, index) => (
                             <Cell key={entry.name} fill={CATEGORY_COLORS[index % CATEGORY_COLORS.length]} />
                           ))}
                         </Pie>
@@ -231,7 +235,7 @@ export default function DashboardPage() {
                     </div>
                   </div>
                   <ul className="flex w-full flex-col gap-2">
-                    {data.category_share.map((item, index) => (
+                    {categoryShare.map((item, index) => (
                       <li key={item.name} className="flex items-center gap-2 t-small">
                         <span
                           className="inline-block flex-shrink-0 rounded-full"
@@ -249,6 +253,7 @@ export default function DashboardPage() {
               )}
             </Card>
           </div>
+          ) : null}
 
           {/* Pastki qator: Oxirgi sotuvlar + Kritik qoldiqlar */}
           <div className={`grid grid-cols-1 gap-5${showRecentOrders ? ' xl:grid-cols-[2fr_1fr]' : ''}`}>

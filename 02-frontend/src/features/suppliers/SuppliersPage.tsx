@@ -187,7 +187,7 @@ export default function SuppliersPage() {
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Nomi, telefon yoki INN"
-              className="pl-9"
+              className="input--icon-left"
               aria-label="Yetkazib beruvchilarni qidirish"
             />
           </div>

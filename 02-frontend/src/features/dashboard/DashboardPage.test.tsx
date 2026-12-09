@@ -13,7 +13,7 @@ import type { UserRole } from '@/shared/types/domain';
 // `useAuth` (haqiqiy do'kon) `@/shared/lib/api`ni import qiladi — shu
 // sababli bu mockni `vi.hoisted` orqali yaratamiz.
 const { getItemMock } = vi.hoisted(() => ({
-  getItemMock: vi.fn(async (url: string) => {
+  getItemMock: vi.fn(async (url: string): Promise<unknown> => {
     if (url === '/reports/dashboard') {
       return {
         monthly_sales: 12_000_000, monthly_sales_delta: 5, active_customers: 42, active_customers_delta: 2,
@@ -97,5 +97,28 @@ describe('DashboardPage — OMBORCHI', () => {
     expect(screen.queryByText('Oylik sotuv')).not.toBeInTheDocument();
     expect(screen.queryByText("To'lanmagan")).not.toBeInTheDocument();
     expect(screen.queryByText('Yangi sotuv')).not.toBeInTheDocument();
+  });
+
+  it('aylanma grafiklari (Sotuv dinamikasi, Kategoriyalar ulushi) chizilmaydi', async () => {
+    setRole('OMBORCHI');
+    getItemMock.mockImplementationOnce(async () => ({
+      active_customers: 42, active_customers_delta: 2, low_stock_count: 3, low_stock_delta: -1,
+      recent_orders: [], low_stock_items: [],
+    }));
+    renderPage();
+
+    expect(await screen.findByText('Faol mijozlar')).toBeInTheDocument();
+    expect(screen.queryByText('Sotuv dinamikasi')).not.toBeInTheDocument();
+    expect(screen.queryByText('Kategoriyalar ulushi')).not.toBeInTheDocument();
+  });
+});
+
+describe('DashboardPage — grafiklar', () => {
+  it('ADMIN uchun Sotuv dinamikasi va Kategoriyalar ulushi chiziladi', async () => {
+    setRole('ADMIN');
+    renderPage();
+
+    expect(await screen.findByText('Sotuv dinamikasi')).toBeInTheDocument();
+    expect(screen.getByText('Kategoriyalar ulushi')).toBeInTheDocument();
   });
 });

@@ -375,6 +375,24 @@ describe('ReportsService.dashboard — SOTUVCHI faqat o\'z sotuvini ko\'radi (qo
     expect(report).toHaveProperty('recent_orders');
   });
 
+  it("OMBORCHI — sales_chart va category_share (aylanma grafiklari) javobda YO'Q", async () => {
+    const report = await service.dashboard(UserRole.OMBORCHI, adminUserId, storeId, defaultsOf(UserRole.OMBORCHI));
+    expect(report).not.toHaveProperty('sales_chart');
+    expect(report).not.toHaveProperty('category_share');
+  });
+
+  it("SOTUVCHI — sales_chart joriy oyi FAQAT o'z sotuviga teng", async () => {
+    const a = await service.dashboard(UserRole.SOTUVCHI, sotuvchiAId, storeId, defaultsOf(UserRole.SOTUVCHI));
+    const b = await service.dashboard(UserRole.SOTUVCHI, sotuvchiBId, storeId, defaultsOf(UserRole.SOTUVCHI));
+    expect(a.sales_chart?.at(-1)?.amount).toBe(AMOUNT_A);
+    expect(b.sales_chart?.at(-1)?.amount).toBe(AMOUNT_B);
+  });
+
+  it("ADMIN — sales_chart butun do'kon aylanmasi, A+B yig'indisidan kam emas", async () => {
+    const report = await service.dashboard(UserRole.ADMIN, adminUserId, storeId, defaultsOf(UserRole.ADMIN));
+    expect(report.sales_chart?.at(-1)?.amount).toBeGreaterThanOrEqual(AMOUNT_A + AMOUNT_B);
+  });
+
   it('ADMIN/MENEJER/SOTUVCHI — moliyaviy KPI maydonlari bor', async () => {
     for (const role of [UserRole.ADMIN, UserRole.MENEJER, UserRole.SOTUVCHI]) {
       const report = await service.dashboard(role, adminUserId, storeId, defaultsOf(role));

@@ -110,8 +110,8 @@ export class ReportsService {
       // Endi SOTUVCHI uchun ham FAQAT shu xodim yaratgan sotuvlar bo'yicha
       // (`monthly_sales` bilan bir xil `ownerId` naqshi) hisoblanadi.
       this.sumUnpaid(storeId, salesOwnerId),
-      this.buildSalesChart(now, storeId),
-      this.buildCategoryShare(storeId),
+      this.buildSalesChart(now, storeId, salesOwnerId),
+      this.buildCategoryShare(storeId, salesOwnerId),
       canReadOrders
         ? this.orders.find({
             where: { status: Not(OrderStatus.BEKOR_QILINGAN), store_id: storeId ?? -1 },
@@ -157,6 +157,9 @@ export class ReportsService {
       delete report.monthly_sales_delta;
       delete report.unpaid_amount;
       delete report.unpaid_delta;
+      // The charts are turnover figures too: the same rule as the KPI cards above.
+      delete report.sales_chart;
+      delete report.category_share;
     }
 
     return report;
@@ -342,20 +345,26 @@ export class ReportsService {
   }
 
   /** Oxirgi 6 oy (joriy oy bilan birga), bekor qilinganlarsiz. */
-  private async buildSalesChart(now: Date, storeId: number | null): Promise<DashboardReport['sales_chart']> {
+  private async buildSalesChart(
+    now: Date,
+    storeId: number | null,
+    ownerId?: number,
+  ): Promise<NonNullable<DashboardReport['sales_chart']>> {
     const chartStart = startOfMonth(addMonths(now, -5));
-    const rows = await this.orders
+    const qb = this.orders
       .createQueryBuilder('o')
       .select("to_char(o.created_at, 'YYYY-MM')", 'month')
       .addSelect('COALESCE(SUM(o.total_amount), 0)', 'amount')
       .where('o.store_id = :storeId', { storeId })
       .andWhere('o.status != :cancelled', { cancelled: OrderStatus.BEKOR_QILINGAN })
       .andWhere('o.created_at >= :chartStart', { chartStart })
-      .groupBy("to_char(o.created_at, 'YYYY-MM')")
-      .getRawMany<{ month: string; amount: string }>();
+      .groupBy("to_char(o.created_at, 'YYYY-MM')");
+    // SOTUVCHI sees only their own sales, like the KPI cards.
+    if (ownerId !== undefined) qb.andWhere('o.user_id = :ownerId', { ownerId });
+    const rows = await qb.getRawMany<{ month: string; amount: string }>();
 
     const byMonth = new Map(rows.map((r) => [r.month, num(r.amount)]));
-    const chart: DashboardReport['sales_chart'] = [];
+    const chart: NonNullable<DashboardReport['sales_chart']> = [];
     for (let i = 5; i >= 0; i--) {
       const key = monthKey(addMonths(now, -i));
       chart.push({ month: key, amount: byMonth.get(key) ?? 0 });
@@ -364,8 +373,11 @@ export class ReportsService {
   }
 
   /** Ildiz kategoriyalar kesimida ulush, top 5 (brief: "ildiz kategoriyalar"). */
-  private async buildCategoryShare(storeId: number | null): Promise<DashboardReport['category_share']> {
-    const rows = await this.orderItems
+  private async buildCategoryShare(
+    storeId: number | null,
+    ownerId?: number,
+  ): Promise<NonNullable<DashboardReport['category_share']>> {
+    const qb = this.orderItems
       .createQueryBuilder('oi')
       .innerJoin('oi.order', 'o')
       .innerJoin('oi.product', 'p')
@@ -377,8 +389,9 @@ export class ReportsService {
       .addSelect('COALESCE(parent.name, c.name)', 'root_name')
       .addSelect('SUM(oi.total_price)', 'amount')
       .groupBy('COALESCE(parent.id, c.id)')
-      .addGroupBy('COALESCE(parent.name, c.name)')
-      .getRawMany<{ root_id: string; root_name: string; amount: string }>();
+      .addGroupBy('COALESCE(parent.name, c.name)');
+    if (ownerId !== undefined) qb.andWhere('o.user_id = :ownerId', { ownerId });
+    const rows = await qb.getRawMany<{ root_id: string; root_name: string; amount: string }>();
 
     const total = rows.reduce((sum, r) => sum + num(r.amount), 0);
     return rows

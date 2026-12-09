@@ -549,6 +549,12 @@ input, select, textarea {
   border-color: var(--border-strong);
 }
 
+.input.input--icon-left {
+  /* Room for a search icon drawn over the left edge. A Tailwind `pl-*` utility loses
+     to this unlayered sheet, which is why the icon used to cover the placeholder. */
+  padding-left: 36px;
+}
+
 .input:focus,
 .select:focus,
 .textarea:focus {

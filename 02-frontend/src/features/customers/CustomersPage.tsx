@@ -336,7 +336,7 @@ export default function CustomersPage() {
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Ism, telefon yoki INN"
-              className="pl-9"
+              className="input--icon-left"
               aria-label="Mijozlarni qidirish"
             />
           </div>
