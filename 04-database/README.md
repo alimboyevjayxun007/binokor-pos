@@ -208,7 +208,8 @@ oldin ikki narsani tekshiradi va mos kelmasa so'rov yubormasdan to'xtaydi:
 > `binokor_db` bilan ko'tarilgan server bo'lsa skript to'xtaydi. Baribir uni `tekshiruvlar.sh`
 > orqali yuriting, u hamma narsani o'zi tayyorlaydi.
 
-Himoyaning tekshiruvi (server ham, baza ham kerak emas; HTTP va `psql` soxta):
+Himoyaning tekshiruvi (server ham, baza ham kerak emas; HTTP va `psql` soxta). Darvoza uni
+`--integratsiya` bosqichi oldidan o'zi yuritadi:
 
 ```bash
 python3 04-database/testlar/test_db_guard.py

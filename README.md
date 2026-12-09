@@ -150,17 +150,16 @@ npm run dev
 sinov uchun, serverga chiqarishda almashtiring.
 
 **4) Birinchi superadmin.** `seed` superadmin yaratmaydi, panel orqali esa uni faqat boshqa
-superadmin yarata oladi. Shuning uchun birinchisi bir marta qo'lda tayinlanadi: `/register`
+superadmin yarata oladi. Shuning uchun birinchisi bir marta tayinlanadi: `/register`
 sahifasida yangi hisob oching, so'ng (email o'rniga o'zingiznikini yozing):
 
 ```bash
-psql -h 127.0.0.1 -U postgres -d binokor_db \
-  -c "UPDATE users SET role='SUPERADMIN', is_active=true WHERE email='egasi@example.com';" \
-  -c "DELETE FROM user_stores WHERE user_id=(SELECT id FROM users WHERE email='egasi@example.com');"
+cd 03-backend && npm run build && npm run superadmin:promote -- egasi@example.com
 ```
 
-Ikkinchi buyruqni tashlab ketmang: do'konga biriktirilgan qolsa, o'sha do'kon ADMINi bu hisobni
-o'zgartira oladi. Qayta kirgach panel `/superadmin` da ochiladi.
+Skript hisobni SUPERADMIN qiladi va uni barcha do'konlardan ajratadi (biriktirilgan qolsa, o'sha
+do'kon ADMINi bu hisobni o'zgartira olardi); ikkalasi bitta tranzaksiyada. Qayta kirgach panel
+`/superadmin` da ochiladi.
 
 Production uchun qo'shimcha qadamlar: [`docs/ISHGA-TUSHIRISH.md`](docs/ISHGA-TUSHIRISH.md).
 

@@ -1,8 +1,9 @@
 ## Joriy holat
 - Branch: main | Oxirgi to'liq yashil kod commit: 48adad5 (unit 386, e2e 532 ×3, frontend 564, integratsiya 174/174)
-- Faol vazifa: yo'q. Ruxsatlar o'rta bandlari (ADR-11) main da (2026-12-03)
+- Faol vazifa: yo'q. Ruxsatlar o'rta bandlari (ADR-11) main da (2026-12-03); `claude` da: superadmin:promote skripti, guard testi darvozada
 
 ## Oxirgi o'zgarishlar
+- 2026-12-09 | arxitektor | `npm run superadmin:promote -- <email>` (hisobni SUPERADMIN qiladi va do'konlardan ajratadi, bitta tranzaksiya); `test_db_guard.py` darvozaning 7-bosqichiga ulandi; toza `friendly-wilbur` worktree va merge qilingan `fix/integration-test-db-guard` branchi olib tashlandi | fayllar: 03-backend/src/database/promote-superadmin{,.spec}.ts, package.json, README.md, tekshiruvlar.sh | testlar: ✅ spec 4/4; darvoza: unit, e2e 3 marta, integratsiya 174/174, buildlar, invariantlar OK; frontend 2-progonda 1 ta flake (`ProductsPage` sahifalash testi), alohida 6/6 va to'liq to'plam 564 ×2 o'tdi
 - 2026-12-02 | arxitektor | qarorlar qayta ko'rildi: boshlang'ich to'lov va mijoz ismi ataylab o'zgarishsiz (ADR-11) | testlar: kod o'zgarmadi
 - 2026-12-02 | arxitektor | reviewer F1: ADMIN boshqa do'konga ham biriktirilgan hisobni o'zgartira/o'chira olmaydi (faqat SUPERADMIN) | testlar: unit 386, e2e 532
 - 2026-12-02 | coder-backend + coder-frontend + arxitektor | ADMIN o'zidan kengroq huquq bera olmaydi; olingan `orders.read`/`customers.read`/`orders.payments.create` ma'lumot va to'lovni ham yopadi (ADR-11) | testlar: unit 385, e2e 532, frontend 564
@@ -25,12 +26,11 @@
 - [x] `claude` → `main` merge va push (foydalanuvchi tasdig'i bilan)
 - [ ] `binokor_app` lokalda eski parolda; serverga chiqarishdan oldin almashtirish
 - [ ] `.env.example` dagi commit qilinmagan o'zgarishni foydalanuvchi ko'rib chiqadi
-- [ ] `.claude/worktrees/` dagi ikki eski worktree (ixtiyoriy)
+- [ ] `.claude/worktrees/` dagi ikki worktree (`competent-napier`, `musing-goldstine`) da commit qilinmagan o'zgarishlar bor — egasi ko'rib chiqadi, o'chirilmadi
 
 ## Ma'lum muammolar / bloklar
-- Reviewer (2026-12-02), past: `/health/database` faqat aniq `NODE_ENV=production` da yopiq; `test_db_guard.py` darvozaga ulanmagan; skript va server faqat baza nomi bo'yicha solishtiriladi (host emas); `generate-erd.py` HTML dagi raqam chiplarini qattiq yozadi.
+- Reviewer (2026-12-02), past: `/health/database` faqat aniq `NODE_ENV=production` da yopiq; skript va server faqat baza nomi bo'yicha solishtiriladi (host emas); `generate-erd.py` HTML dagi raqam chiplarini qattiq yozadi.
 - `integratsiya-test.py` endi serverning bazasini `GET /health/database` orqali tekshiradi (production da 404). Darvoza serveri `NODE_ENV=production` bilan ko'tarilsa `--integratsiya` rad etiladi; hozirgi sozlamada ishlaydi.
-- `test_db_guard.py` darvozaga ulanmagan, qo'lda yuritiladi.
 - Qabul qilingan xavf: `users.manage` rollar orasidagi chegarani kafolatlamaydi (ADR-10).
 - Ruxsatlar, qaror kerak:
   - past: ADMIN parol o'rnatgan xodim keyin superadmin tomonidan boshqa do'konga biriktirilsa, ADMIN parolni bilib qoladi (biriktirishda parolni majburiy almashtirish — mahsulot qarori)
@@ -47,8 +47,8 @@
 - Reviewer (oldingi), past: port tekshiruvi faqat 127.0.0.1; seed himoyasi faqat users/products/orders ni sanaydi va chaqiruvi testsiz; `04-database/README.md` `--wipe` ni aytmaydi; seed yiqilsa integratsiya davom etadi; kontekst o'rnatilayotganda `error` listener yo'q; `prod:check` `DB_APP_USER` ni tekshirmaydi; `--integratsiya` `--bazani-saqla` bilan ham bazani tozalaydi
 - E2E specs o'zidan keyin to'liq tozalamaydi; darvoza bazani qayta yaratadi.
 - Eskirgan hujjatlar: `ACCEPTANCE-2.md` holat belgilari (PRM-08 dan tashqari), `PROBLEM_FIX_27_10_2026.md` dagi NestJS 11; `04-database/hisobotlar/` 4-bosqich natijasi.
-- Birinchi superadmin uchun skript yo'q, faqat qo'lda SQL (README, 4-qadam).
 - Darvozaning `binokor_db` qator soni muallif bazasiga mos; boshqa o'rnatishda `--db-kutilgan` kerak.
 - Bir marta kuzatilgan 12 talik e2e yiqilishi — sababi noma'lum. 2026-12-03 dagi 7 talik `401` yiqilishi tizim uyqusi (tokenlar eskirgan) sababli edi — darvozani uzoq yuritishda kompyuter uyg'oq tursin.
+- `ProductsPage.test.tsx` «ro'yxat qisqarsa…» testi yuk ostida bir marta yiqildi (2026-12-09), qayta yuritilganda o'tdi — vaqtga bog'liq flake.
 - Eski kod izohlari o'zbekcha, qoida inglizchani talab qiladi (tegilgan izohlar tarjima qilinadi).
 - `.claude/settings.json` dagi `./.env` naqshlari ichki env fayllarni qamramasligi mumkin (tekshirilmagan).

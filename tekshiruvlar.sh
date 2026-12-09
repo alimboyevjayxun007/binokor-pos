@@ -543,6 +543,11 @@ if [[ $INTEGRATSIYA -eq 1 ]]; then
   elif ! command -v python3 >/dev/null 2>&1; then
     echo "  ${FAIL_BELGI} python3 topilmadi"
     natija_qoshish "integratsiya skripti" "FAIL" "python3 yo'q" 0
+  elif ! python3 "$DATABASE/testlar/test_db_guard.py" >/tmp/tekshiruvlar-guard.$$.log 2>&1; then
+    # The script's refusal to write into a non-test database must itself be proven before it runs.
+    echo "  ${FAIL_BELGI} integratsiya skripti himoyasi (test_db_guard.py) yiqildi"
+    tail -n 15 /tmp/tekshiruvlar-guard.$$.log | sed 's/^/      /'
+    natija_qoshish "integratsiya skripti" "FAIL" "test_db_guard.py yiqildi" 0
   else
     INTEG_BOSHLANDI=$SECONDS
     ( cd "$BACKEND" && npm run build ) >/tmp/tekshiruvlar-integ-build.$$.log 2>&1

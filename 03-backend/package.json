@@ -21,6 +21,7 @@
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
     "seed": "node --env-file=.env dist/database/seed.js",
     "prod:check": "node --env-file=.env dist/config/prod-check.js",
+    "superadmin:promote": "node --env-file=.env dist/database/promote-superadmin.js",
     "audit:prune": "node --env-file=.env dist/database/audit-prune.js",
     "fiscal:retry": "node --env-file=.env dist/database/fiscal-retry.js"
   },
