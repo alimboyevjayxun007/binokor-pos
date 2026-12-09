@@ -1,0 +1,58 @@
+# BINOKOR POS: database + backend + frontend.
+#
+#   export DB_PASSWORD=... APP_DB_PASSWORD=... JWT_SECRET=... JWT_REFRESH_SECRET=...
+#   docker compose up --build
+#
+# The app is served at http://localhost:${WEB_PORT:-8080}. No secret has a default:
+# a missing variable stops `docker compose` with the message after `:?`.
+# The database is created only on the first start (empty volume); see README.md
+# for the demo data and for promoting the first SUPERADMIN.
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: binokor_db
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD}
+    volumes:
+      - dbdata:/var/lib/postgresql
+      - ./04-database/sql:/sql:ro
+      - ./04-database/docker-init.sh:/docker-entrypoint-initdb.d/10-binokor.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d binokor_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  backend:
+    build: ./03-backend
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      TRUST_PROXY: "true"
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+      DB_NAME: binokor_db
+      DB_APP_USER: binokor_app
+      DB_APP_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET (openssl rand -base64 48)}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?set JWT_REFRESH_SECRET (openssl rand -base64 48)}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build: ./02-frontend
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  dbdata:

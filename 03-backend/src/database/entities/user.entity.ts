@@ -41,6 +41,9 @@ export class User {
   @UpdateDateColumn({ type: 'timestamptz' })
   updated_at: Date;
 
+  /** Not a column: set by `UsersService.findAll` — whether the caller may edit or delete this account. */
+  manageable?: boolean;
+
   @OneToMany('Order', 'user')
   orders: Order[];
 

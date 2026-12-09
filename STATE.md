@@ -1,8 +1,9 @@
 ## Joriy holat
 - Branch: main | Oxirgi to'liq yashil kod commit: 48adad5 (unit 386, e2e 532 ×3, frontend 564, integratsiya 174/174)
-- Faol vazifa: yo'q. Ruxsatlar o'rta bandlari (ADR-11) main da (2026-12-03); `claude` da: superadmin:promote skripti, guard testi darvozada
+- Faol vazifa: yo'q (claude da main dan oldinda: users `manageable`, Docker, CI). Ruxsatlar o'rta bandlari (ADR-11) main da (2026-12-03); `claude` da: superadmin:promote skripti, guard testi darvozada
 
 ## Oxirgi o'zgarishlar
+- 2026-12-09 | arxitektor | `GET /users` har qatorga `manageable` qo'shadi (ADMIN/ruxsat qoidasi bilan bir xil), UI o'zgartirib bo'lmaydigan qatorda tugmani yashiradi; mock buyurtma mutatsiya javoblari ham niqoblanadi; Dockerfile (backend, frontend+nginx), docker-compose.yml (db sinaldi: 28 jadval, binokor_app, promote-superadmin cheklangan rol bilan), GitHub Actions CI; ikki worktree zaxiralanib (`~/binokor-worktree-backup/`) olib tashlandi | fayllar: users.service.ts, user.entity.ts, UsersPage.tsx, mocks/handlers.ts, Dockerfile'lar, docker-compose.yml, .github/workflows/ci.yml, README.md | reviewer: bloklovchi yo'q; should-fix (healthcheck, N+1, README, CI trigger, ADR-11) tuzatildi | testlar: ✅ `./tekshiruvlar.sh --integratsiya 1` PASS (e2e, frontend, integratsiya 174/174)
 - 2026-12-09 | arxitektor | `npm run superadmin:promote -- <email>` (hisobni SUPERADMIN qiladi va do'konlardan ajratadi, bitta tranzaksiya); `test_db_guard.py` darvozaning 7-bosqichiga ulandi; toza `friendly-wilbur` worktree va merge qilingan `fix/integration-test-db-guard` branchi olib tashlandi | fayllar: 03-backend/src/database/promote-superadmin{,.spec}.ts, package.json, README.md, tekshiruvlar.sh | testlar: ✅ spec 4/4; darvoza: unit, e2e 3 marta, integratsiya 174/174, buildlar, invariantlar OK; frontend 2-progonda 1 ta flake (`ProductsPage` sahifalash testi), alohida 6/6 va to'liq to'plam 564 ×2 o'tdi
 - 2026-12-02 | arxitektor | qarorlar qayta ko'rildi: boshlang'ich to'lov va mijoz ismi ataylab o'zgarishsiz (ADR-11) | testlar: kod o'zgarmadi
 - 2026-12-02 | arxitektor | reviewer F1: ADMIN boshqa do'konga ham biriktirilgan hisobni o'zgartira/o'chira olmaydi (faqat SUPERADMIN) | testlar: unit 386, e2e 532
@@ -26,7 +27,9 @@
 - [x] `claude` → `main` merge va push (foydalanuvchi tasdig'i bilan)
 - [ ] `binokor_app` lokalda eski parolda; serverga chiqarishdan oldin almashtirish
 - [ ] `.env.example` dagi commit qilinmagan o'zgarishni foydalanuvchi ko'rib chiqadi
-- [ ] `.claude/worktrees/` dagi ikki worktree (`competent-napier`, `musing-goldstine`) da commit qilinmagan o'zgarishlar bor — egasi ko'rib chiqadi, o'chirilmadi
+- [x] `.claude/worktrees/` dagi ikki worktree o'chirildi; ularning o'zgarishlari `~/binokor-worktree-backup/` da (patch + untracked fayllar), kerak bo'lmasa o'chirsa bo'ladi
+- [ ] CI (`.github/workflows/ci.yml`) GitHub da hali yuritilmagan — birinchi push dan keyin natijasini ko'rish kerak
+- [ ] Fiskal operator: tashkiliy masala (shartnoma, API kalit), kod bilan hal qilinmaydi (docs/ISHGA-TUSHIRISH.md, 5-band)
 
 ## Ma'lum muammolar / bloklar
 - Reviewer (2026-12-02), past: `/health/database` faqat aniq `NODE_ENV=production` da yopiq; skript va server faqat baza nomi bo'yicha solishtiriladi (host emas); `generate-erd.py` HTML dagi raqam chiplarini qattiq yozadi.
@@ -36,14 +39,13 @@
   - past: ADMIN parol o'rnatgan xodim keyin superadmin tomonidan boshqa do'konga biriktirilsa, ADMIN parolni bilib qoladi (biriktirishda parolni majburiy almashtirish — mahsulot qarori)
   - past: users update da tekshiruv va saqlash orasida tor poyga (ADMIN uchun ham)
   - past: `customers.read` siz, lekin mijoz yozish yoki qarz to'lash ruxsati bor foydalanuvchi o'sha javoblarda mijoz kontaktini ko'radi (faqat rol bo'yicha niqoblanadi)
-  - past: mock rejim per-user override'ni ko'rsatmaydi; mockdagi `hydrateOrder` omborchiga telefon qaytaradi
+  - mock rejim per-user override'ni ko'rsatmaydi (ataylab: override'ni faqat real backenddagi superadmin paneli yaratadi)
   - past: `orders.delivery.assign` olgan omborchi o'ziga tayinlab mijoz telefonini ko'radi; override rol o'zgarganda saqlanadi
   - berilgan hisobot, ta'minotchi, audit ruxsatlari moliyaviy ma'lumotni niqobsiz ochadi (ataylab)
 - Ruxsatlar, past:
   - focus yangilanishidan keyingi 10 soniyada kelgan 403 qayta yuklamaydi
   - boshqa tabda boshqa hisobga kirilsa eski tabda foydalanuvchi eskicha qolishi mumkin (taxminiy)
   - users update: tekshiruv va saqlash orasida tor poyga (taxminiy)
-  - Foydalanuvchilar sahifasida himoyalangan STAFF qatorida tugma ko'rinadi, 403 qaytadi
 - Reviewer (oldingi), past: port tekshiruvi faqat 127.0.0.1; seed himoyasi faqat users/products/orders ni sanaydi va chaqiruvi testsiz; `04-database/README.md` `--wipe` ni aytmaydi; seed yiqilsa integratsiya davom etadi; kontekst o'rnatilayotganda `error` listener yo'q; `prod:check` `DB_APP_USER` ni tekshirmaydi; `--integratsiya` `--bazani-saqla` bilan ham bazani tozalaydi
 - E2E specs o'zidan keyin to'liq tozalamaydi; darvoza bazani qayta yaratadi.
 - Eskirgan hujjatlar: `ACCEPTANCE-2.md` holat belgilari (PRM-08 dan tashqari), `PROBLEM_FIX_27_10_2026.md` dagi NestJS 11; `04-database/hisobotlar/` 4-bosqich natijasi.

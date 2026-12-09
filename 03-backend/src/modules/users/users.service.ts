@@ -71,7 +71,21 @@ export class UsersService {
     qb.skip(dto.skip).take(dto.limit ?? 20);
 
     const [rows, total] = await qb.getManyAndCount();
+    // Same rule as update/remove, so the UI can hide actions that would only end in a 403.
+    // Role defaults are read once per role for the whole page, not once per row.
+    const defaults = new Map<UserRole, string[]>();
+    for (const row of rows) row.manageable = await this.mayManage(row, currentUser, defaults);
     return paginated(rows, total, dto);
+  }
+
+  private async mayManage(target: User, currentUser: AuthUser, defaults: Map<UserRole, string[]>): Promise<boolean> {
+    try {
+      await this.assertMayManage(target, currentUser, defaults);
+      return true;
+    } catch (err) {
+      if (err instanceof ForbiddenException) return false;
+      throw err;
+    }
   }
 
   /** MT-03 — boshqa do'kon xodimini `id` orqali "taxmin qilib" so'rash → 404 (403 emas). */
@@ -106,7 +120,11 @@ export class UsersService {
     throw new ForbiddenException('Bu rolni faqat ADMIN bera oladi — siz omborchi yoki sotuvchi rolini bera olasiz');
   }
 
-  private async assertMayManage(target: User, currentUser: AuthUser): Promise<void> {
+  private async assertMayManage(
+    target: User,
+    currentUser: AuthUser,
+    defaults?: Map<UserRole, string[]>,
+  ): Promise<void> {
     if (currentUser.role === UserRole.ADMIN) {
       // Own account: its permissions are the actor's own, nothing to gain.
       if (target.id === currentUser.id) return;
@@ -116,7 +134,7 @@ export class UsersService {
           "Bu hisob boshqa do'konga ham biriktirilgan — uni faqat superadmin o'zgartira oladi",
         );
       }
-      const missing = this.missingFrom(await this.effectivePermissions(target, currentUser.storeId), currentUser);
+      const missing = this.missingFrom(await this.effectivePermissions(target, currentUser.storeId, defaults), currentUser);
       if (missing.length > 0) {
         throw new ForbiddenException(
           `Bu hisobni o'zgartira yoki o'chira olmaysiz — unda sizda yo'q ruxsatlar bor: ${missing.join(', ')}`,
@@ -155,17 +173,25 @@ export class UsersService {
     );
   }
 
-  private async roleDefaults(role: UserRole): Promise<string[]> {
+  private async roleDefaults(role: UserRole, cache?: Map<UserRole, string[]>): Promise<string[]> {
+    const cached = cache?.get(role);
+    if (cached) return cached;
     const rows = await this.rolePermissions.find({ where: { role } });
-    return rows.map((row) => row.permission_code);
+    const codes = rows.map((row) => row.permission_code);
+    cache?.set(role, codes);
+    return codes;
   }
 
   /**
    * The target's effective permissions in the actor's store, by the formula of
    * `JwtStrategy`: role defaults plus granted overrides minus denied ones.
    */
-  private async effectivePermissions(target: User, storeId: number | null): Promise<string[]> {
-    const effective = new Set(await this.roleDefaults(target.role));
+  private async effectivePermissions(
+    target: User,
+    storeId: number | null,
+    defaults?: Map<UserRole, string[]>,
+  ): Promise<string[]> {
+    const effective = new Set(await this.roleDefaults(target.role, defaults));
     // `user_permissions` is under RLS: read with the explicit bypass, limited to
     // this one user and the actor's store.
     const overrides = await runWithTenantContext({ storeId: null, bypass: true }, () =>

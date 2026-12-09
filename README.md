@@ -165,6 +165,37 @@ Production uchun qo'shimcha qadamlar: [`docs/ISHGA-TUSHIRISH.md`](docs/ISHGA-TUS
 
 ---
 
+## Docker bilan ishga tushirish
+
+Baza, backend va frontend uchta konteynerda ([`docker-compose.yml`](docker-compose.yml)). Maxfiy
+qiymatlarning standarti yo'q: biri yetishmasa `docker compose` xabar bilan to'xtaydi.
+
+```bash
+export DB_PASSWORD="..." APP_DB_PASSWORD="..."
+export JWT_SECRET="$(openssl rand -base64 48)" JWT_REFRESH_SECRET="$(openssl rand -base64 48)"
+docker compose up --build
+```
+
+Ilova <http://localhost:8080> da (port `WEB_PORT`, brauzer manzili `CORS_ORIGIN` bilan mos bo'lsin).
+Baza faqat birinchi ishga tushishda yaratiladi (`01–03` fayllar, `04-database/docker-init.sh`),
+backend esa `NODE_ENV=production` bilan ishlaydi, shuning uchun demo ma'lumot yo'q va ro'yxatdan
+o'tgan hisob ADMIN tasdig'ini kutadi. Birinchi superadmin:
+
+```bash
+docker compose exec backend node dist/database/promote-superadmin.js egasi@example.com
+```
+
+Skript `DB_APP_USER` orqali ulanadi, shuning uchun konteynerda qo'shimcha sozlash kerak emas.
+Konteynerlar `NODE_ENV=production` bilan ishlagani uchun [`docs/ISHGA-TUSHIRISH.md`](docs/ISHGA-TUSHIRISH.md)
+dagi do'kon rekvizitlari va fiskal sozlamalar hamon kerak.
+
+GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) har `push` va pull request
+da darvozaning asosiy bosqichlarini yuritadi: frontend (tip, lint, test, build) va backend (tip, lint,
+build, unit, e2e, PostgreSQL 18 bilan). `binokor_db` ni solishtiruvchi invariantlar va integratsiya
+skripti faqat mahalliy darvozada qoladi.
+
+---
+
 ## Tekshiruv darvozasi
 
 Statik tahlil, testlar, buildlar, strukturaviy invariantlar va integratsiya bitta buyruqda:
@@ -187,7 +218,7 @@ Statik tahlil, testlar, buildlar, strukturaviy invariantlar va integratsiya bitt
 ## Hozirgi cheklovlar
 
 - Real fiskal operator ulanmagan: kod tayyor, shartnoma va kalit yo'q.
-- Serverga chiqarilmagan; repoda Docker, Nginx va CI konfiguratsiyasi yo'q.
+- Serverga chiqarilmagan. Docker (`docker-compose.yml`) va GitHub Actions CI bor, lekin CI hali GitHub da yuritilmagan; HTTPS/domen va zaxira nusxa qo'lda sozlanadi.
 - Qisman qaytarish, inventarizatsiya, elektron hisob-faktura va onlayn to'lov yo'q
   ([`docs/KELGUSI-BOSQICH.md`](docs/KELGUSI-BOSQICH.md)).
 - Ruxsatlar bo'yicha ochiq bandlar va ma'lum muammolar: [`STATE.md`](STATE.md).

@@ -166,6 +166,31 @@ describe('UsersPage — kutayotgan hisoblar (SEC-01 amaliy qism)', () => {
     const row = screen.getByText('Qodirova Dilnoza').closest('tr');
     expect(within(row!).queryByLabelText('Faollashtirish')).not.toBeInTheDocument();
   });
+
+  it('server manageable=false desa qatorda tahrirlash va o\'chirish tugmalari yo\'q', async () => {
+    getListMock.mockImplementation(async () => ({
+      data: [{ ...ACTIVE_USER, role: 'SOTUVCHI', manageable: false }],
+      meta: { page: 1, limit: 10, total: 1, totalPages: 1 },
+    }));
+    renderPage();
+    await screen.findByText('Qodirova Dilnoza');
+
+    const row = screen.getByText('Qodirova Dilnoza').closest('tr');
+    expect(within(row!).queryByLabelText('Tahrirlash')).not.toBeInTheDocument();
+    expect(within(row!).queryByLabelText("O'chirish")).not.toBeInTheDocument();
+  });
+
+  it('manageable maydoni bo\'lmasa (mock rejim) tugmalar ko\'rinadi', async () => {
+    getListMock.mockImplementation(async () => ({
+      data: [{ ...ACTIVE_USER, role: 'SOTUVCHI' }],
+      meta: { page: 1, limit: 10, total: 1, totalPages: 1 },
+    }));
+    renderPage();
+    await screen.findByText('Qodirova Dilnoza');
+
+    const row = screen.getByText('Qodirova Dilnoza').closest('tr');
+    expect(within(row!).getByLabelText('Tahrirlash')).toBeInTheDocument();
+  });
 });
 
 /**

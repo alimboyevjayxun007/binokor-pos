@@ -238,6 +238,8 @@ export interface User {
   updated_at: string;
   /** Effective permission codes. Only `GET /auth/me` returns them. */
   permissions?: string[];
+  /** `GET /users` only: `false` when the caller may not edit or delete this account. */
+  manageable?: boolean;
 }
 
 export interface Category {

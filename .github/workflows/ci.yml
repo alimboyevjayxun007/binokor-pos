@@ -1,0 +1,85 @@
+# Mirrors the main stages of ./tekshiruvlar.sh. The structural invariants against
+# `binokor_db` and the integration script stay in the local gate.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: 02-frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: 02-frontend/package-lock.json
+      - run: npm ci
+      - run: npx tsc -b
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: ci-throwaway
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGPASSWORD: ci-throwaway
+    defaults:
+      run:
+        working-directory: 03-backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: 03-backend/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run lint
+      - run: npm run build
+      - name: Create the test database (schema, indexes, views)
+        working-directory: .
+        run: |
+          createdb binokor_test
+          for f in 01-schema.sql 02-indexes.sql 03-views.sql; do
+            psql -v ON_ERROR_STOP=1 -q -d binokor_test -v app_password=ci-throwaway-app \
+              -f "04-database/sql/$f" > /dev/null
+          done
+      - name: Write a throwaway env file
+        run: |
+          {
+            echo "DB_HOST=127.0.0.1"
+            echo "DB_PORT=5432"
+            echo "DB_USER=postgres"
+            echo "DB_PASSWORD=ci-throwaway"
+            echo "DB_NAME=binokor_test"
+            echo "DB_APP_USER=binokor_app"
+            echo "DB_APP_PASSWORD=ci-throwaway-app"
+            echo "JWT_SECRET=$(openssl rand -base64 48)"
+            echo "JWT_REFRESH_SECRET=$(openssl rand -base64 48)"
+          } > .env
+      - run: npm test
+      - run: DB_NAME=binokor_test npm run test:e2e

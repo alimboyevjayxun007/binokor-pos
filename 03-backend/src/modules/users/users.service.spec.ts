@@ -12,6 +12,7 @@ import {
 import { DEFAULT_ROLE_MATRIX } from '../../common/permissions/default-role-matrix.js';
 import { getTenantContext, type TenantContext } from '../../common/tenancy/tenant-context.js';
 import type { AuthUser } from '../../common/index.js';
+import type { QueryUserDto } from './dto/query-user.dto.js';
 import { UsersService } from './users.service.js';
 
 const ACTOR_ID = 1;
@@ -24,6 +25,8 @@ interface TargetFacts {
   grants?: string[];
   /** Codes revoked from the target in this store. */
   denies?: string[];
+  /** Rows `findAll` returns; the target is always among the accounts it can read. */
+  listRows?: User[];
 }
 
 /** Default codes of a role, as `role_permissions` holds them. */
@@ -48,6 +51,13 @@ function makeService(targetRole: UserRole, targetId: number = TARGET_ID, facts: 
     create: vi.fn((data: Partial<User>) => data),
     save,
     remove,
+    createQueryBuilder: vi.fn(() => {
+      const rows = facts.listRows ?? [target];
+      const qb: Record<string, unknown> = { expressionMap: { orderBys: {} } };
+      for (const name of ['innerJoin', 'andWhere', 'orderBy', 'addOrderBy', 'skip', 'take']) qb[name] = () => qb;
+      qb.getManyAndCount = async () => [rows, rows.length];
+      return qb;
+    }),
   } as unknown as Repository<User>;
   const noHistory = { existsBy: vi.fn(async () => false) };
   const userStores = {
@@ -335,5 +345,27 @@ describe('UsersService — ADMIN actor is bound by their own effective permissio
     const { service, save } = makeService(UserRole.ADMIN, ACTOR_ID);
     await service.update(ACTOR_ID, { full_name: 'Yangi ism', role: UserRole.ADMIN, password: 'Yangi123!' }, admin('reports.sales'));
     expect(save).toHaveBeenCalledOnce();
+  });
+});
+
+describe('UsersService.findAll — manageable flag', () => {
+  const dto = { skip: 0, limit: 20 } as QueryUserDto;
+
+  it('marks an account the actor may edit as manageable', async () => {
+    const { service } = makeService(UserRole.SOTUVCHI);
+    const { data } = await service.findAll(dto, admin());
+    expect(data.map((row) => row.manageable)).toEqual([true]);
+  });
+
+  it('marks an account shared with another store as not manageable for an ADMIN', async () => {
+    const { service } = makeService(UserRole.SOTUVCHI, TARGET_ID, { otherStore: true });
+    const { data } = await service.findAll(dto, admin());
+    expect(data.map((row) => row.manageable)).toEqual([false]);
+  });
+
+  it('marks a MENEJER account as not manageable for a non-ADMIN holder of users.manage', async () => {
+    const { service } = makeService(UserRole.MENEJER);
+    const { data } = await service.findAll(dto, actor(UserRole.SOTUVCHI));
+    expect(data.map((row) => row.manageable)).toEqual([false]);
   });
 });

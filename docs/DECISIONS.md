@@ -55,7 +55,7 @@
 - **Ataylab o'zgartirilmadi:**
   - Yangi sotuvdagi boshlang'ich to'lov faqat `orders.create` ni talab qiladi. POS har sotuvda to'lov yuboradi; uni taqiqlash har sotuvni nasiyaga aylantirib, qarz limitiga urilardi. `orders.payments.create` keyingi to'lovlarni boshqaradi.
   - Sotuvlarda mijoz ismi `customers.read` siz ham qoladi, aks holda sotuv ro'yxati ma'nosiz bo'ladi; faqat kontakt yashiriladi.
-  - Interfeys xodimning boshqa do'konga biriktirilganini yoki ADMIN ruxsatlari qisqarganini bilmaydi: bunday qatorda tugma ko'rinadi, bosilsa backend sababini aytadi (toast). Holat kam uchraydi, API ga yangi maydon qo'shish hozircha arzimaydi.
+  - (Keyinroq o'zgardi, 2026-12-09.) `GET /users` har qatorga `manageable` qo'shadi — o'zgartirish/o'chirishda ishlaydigan qoidaning o'zi; interfeys `false` bo'lsa tugmalarni yashiradi. Bu faqat ko'rsatma: ruxsatni baribir `update`/`remove` beradi. Oqibat: do'kon ADMINi ro'yxatdan qaysi hisob boshqa do'konga ham biriktirilganini yoki o'zinikidan kengroq ekanini bilib oladi (avval 403 matnidan bilardi); bu qabul qilindi. Qator uchun 2–3 so'rov ketadi (rol standartlari sahifaga bir marta o'qiladi).
 - **Ko'p do'konli hisob:** boshqa do'konga ham biriktirilgan xodimni ADMIN o'zgartira ham, o'chira ham olmaydi (parol orqali boshqa do'konga kirish yo'li); uni faqat superadmin boshqaradi.
 - **Oqibat:** standart ruxsatli ADMIN uchun o'zgarish faqat ikkita: do'konga bog'liq qolgan SUPERADMIN hisobi va ko'p do'konli xodim hisobi endi uning qo'lida emas. Ruxsati qisqartirilgan ADMIN kengroq hisobni tahrirlashda 403 oladi. ADMIN bo'lmaganlar uchun ADR-10 o'zgarmagan.
 

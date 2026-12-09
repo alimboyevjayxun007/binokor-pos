@@ -375,7 +375,7 @@ export default function UsersPage() {
                         </td>
                         <td>{formatDate(user.created_at)}</td>
                         <td>
-                          {actorIsAdmin || STAFF_ROLES.includes(user.role) ? (
+                          {user.manageable !== false && (actorIsAdmin || STAFF_ROLES.includes(user.role)) ? (
                             <RowActions>
                               {!user.is_active ? (
                                 <button

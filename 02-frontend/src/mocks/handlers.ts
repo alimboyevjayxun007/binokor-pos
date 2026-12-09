@@ -185,6 +185,12 @@ function hydrateProduct(product: Product, warehouseId?: number): Product {
   };
 }
 
+/** Mutation responses carry the order too, so they follow the same customer masking as reads. */
+function maskForSession(request: Request, order: Order): Order {
+  const permissions = sessionPermissions(request);
+  return permissions ? maskOrderCustomer(order, permissions) : order;
+}
+
 function hydrateOrder(order: Order, withItems = false): Order {
   const customer = customerOf(order.customer_id);
   const warehouse = warehouseOf(order.warehouse_id);
@@ -1479,7 +1485,7 @@ const orderHandlers = [
     }
 
     recalcCustomer(customer.id);
-    return ok(hydrateOrder(order, true), 201);
+    return ok(maskForSession(request, hydrateOrder(order, true)), 201);
   }),
 
   http.patch(`${BASE}/orders/:id/status`, async ({ request, params }) => {
@@ -1526,7 +1532,7 @@ const orderHandlers = [
     order.status = status;
     order.updated_at = new Date().toISOString();
     recalcCustomer(order.customer_id);
-    return ok(hydrateOrder(order, true));
+    return ok(maskForSession(request, hydrateOrder(order, true)));
   }),
 
   http.post(`${BASE}/orders/:id/payments`, async ({ request, params }) => {
@@ -1551,7 +1557,7 @@ const orderHandlers = [
     order.updated_at = new Date().toISOString();
     recalcCustomer(order.customer_id);
 
-    return ok(hydrateOrder(order, true), 201);
+    return ok(maskForSession(request, hydrateOrder(order, true)), 201);
   }),
 
   // D3 -- buyurtmani yetkazishga tayinlash (ADMIN/MENEJER).
@@ -1576,7 +1582,7 @@ const orderHandlers = [
     order.delivery_completed_at = null;
     order.updated_at = new Date().toISOString();
 
-    return ok(hydrateOrder(order, true));
+    return ok(maskForSession(request, hydrateOrder(order, true)));
   }),
 
   // D3 -- yetkazuvchining o'zi "Yetkazildi" deb belgilaydi. OMBORCHI FAQAT
@@ -1601,7 +1607,7 @@ const orderHandlers = [
     order.delivery_completed_at = new Date().toISOString();
     order.updated_at = new Date().toISOString();
 
-    return ok(hydrateOrder(order, true));
+    return ok(maskForSession(request, hydrateOrder(order, true)));
   }),
 ];
 

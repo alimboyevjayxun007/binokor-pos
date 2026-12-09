@@ -27,6 +27,10 @@ yozilmaydi. Oxirida chiqqan `PASS`/`FAIL` jadvali — chiqarishga tayyorlik
 bo'yicha birinchi signal (batafsil: repo ildizidagi `README.md`, "Tekshiruv
 darvozasi" bo'limi).
 
+> **Docker:** `docker compose up --build` (repo ildizidagi `README.md`, "Docker bilan ishga tushirish")
+> bu checklistning 1–2-bandlarini o'zi bajaradi: `NODE_ENV=production`, majburiy maxfiy
+> qiymatlar va `binokor_app` roli bilan ulanish. 3–6-bandlar baribir qo'lda.
+
 ## 1. `NODE_ENV=production` — yagona eng muhim kalit
 
 `NODE_ENV=production` butun production himoyalar to'plamini (DB_SYNCHRONIZE taqiqi,
