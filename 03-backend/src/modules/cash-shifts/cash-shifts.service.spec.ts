@@ -3,7 +3,7 @@
  * Haqiqiy bazasiz — `fiscal.service.spec.ts` bilan BIR XIL "qo'lda fake
  * repozitoriy" uslubi.
  */
-import { ConflictException, ForbiddenException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import type { DataSource, Repository } from 'typeorm';
 import { CashShift, Payment, PaymentType, UserRole } from '../../database/entities/index.js';
@@ -21,7 +21,12 @@ function fakeShiftRepo(initial: Partial<CashShift> | null): {
     shift: initial ? ({ id: 1, ...initial } as Partial<CashShift> & { id: number }) : null,
   };
   const repo = {
-    findOne: vi.fn().mockImplementation(async () => state.shift),
+    // Honors `where.opened_by` like the real repository, so scoping by opener is observable.
+    findOne: vi.fn().mockImplementation(async (options?: { where?: { opened_by?: number } }) => {
+      const openedBy = options?.where?.opened_by;
+      if (openedBy !== undefined && state.shift?.opened_by !== openedBy) return null;
+      return state.shift;
+    }),
     create: vi.fn().mockImplementation((data: Partial<CashShift>) => data),
     save: vi.fn().mockImplementation(async (data: Partial<CashShift>) => {
       const saved = { id: state.shift?.id ?? 1, ...data } as Partial<CashShift> & { id: number };
@@ -156,6 +161,29 @@ describe('CashShiftsService — POS-03', () => {
       expect(closed.status).toBe('YOPIQ');
 
       await expect(service.close(1, { actual_cash: 999_999 }, ADMIN)).rejects.toBeInstanceOf(ConflictException);
+    });
+  });
+
+  describe('current — a seller sees only the shift he opened', () => {
+    function currentService(openedBy: number): CashShiftsService {
+      const { repo } = fakeShiftRepo({
+        warehouse_id: 1, opened_by: openedBy, opened_at: new Date(), starting_cash: 100_000, status: 'OCHIQ',
+      });
+      const payments = fakePaymentsRepo([]);
+      return new CashShiftsService(repo, payments, fakeConfig({}), fakeDataSource(repo, payments));
+    }
+    const caller = (role: UserRole): import('../../common/index.js').AuthUser => ({ id: 7, email: 'x@binokor.uz', role, storeId: 1 });
+
+    it.each([UserRole.SOTUVCHI, UserRole.OMBORCHI])("%s gets 404 for a colleague's open shift (no cash figures leak)", async (role) => {
+      await expect(currentService(2).current(1, caller(role))).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it.each([UserRole.SOTUVCHI, UserRole.OMBORCHI])('%s sees the shift he opened himself', async (role) => {
+      await expect(currentService(7).current(1, caller(role))).resolves.toMatchObject({ status: 'OCHIQ' });
+    });
+
+    it.each([UserRole.ADMIN, UserRole.MENEJER])("%s sees any warehouse's open shift", async (role) => {
+      await expect(currentService(2).current(1, caller(role))).resolves.toMatchObject({ status: 'OCHIQ' });
     });
   });
 

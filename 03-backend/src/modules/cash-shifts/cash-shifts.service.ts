@@ -100,8 +100,16 @@ export class CashShiftsService {
    */
   async current(warehouseId: number, currentUser: AuthUser): Promise<CashShiftDetail> {
     const storeId = currentUser.storeId ?? -1;
-    const shift = await this.repo.findOne({ where: { warehouse_id: warehouseId, store_id: storeId, status: 'OCHIQ' } });
-    if (!shift) throw new NotFoundException('Bu omborda ochiq kassa smenasi topilmadi');
+    // Everyone except ADMIN/MENEJER sees only the shift they opened themselves: a colleague's
+    // open shift (and its cash figures) is not theirs to read.
+    const seesAny = currentUser.role === UserRole.ADMIN || currentUser.role === UserRole.MENEJER;
+    const shift = await this.repo.findOne({
+      where: {
+        warehouse_id: warehouseId, store_id: storeId, status: 'OCHIQ',
+        ...(seesAny ? {} : { opened_by: currentUser.id }),
+      },
+    });
+    if (!shift) throw new NotFoundException('Bu omborda sizning ochiq kassa smenangiz topilmadi');
 
     const expectedCash = await this.computeExpectedCash(shift, new Date());
     const detail = await this.loadDetail(shift.id, storeId);

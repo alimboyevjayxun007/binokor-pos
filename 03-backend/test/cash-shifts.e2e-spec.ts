@@ -292,6 +292,42 @@ describe('POS-03 — kassa smenasi (X/Z hisobot, e2e)', () => {
     }
   });
 
+  it("GET /cash-shifts/current — SOTUVCHI faqat o'z smenasini ko'radi (boshqasiniki 404), MENEJER har qandayini", async () => {
+    const warehouseId = await freshWarehouse();
+    const openRes = await request(app.getHttpServer())
+      .post('/api/v1/cash-shifts')
+      .set('Authorization', `Bearer ${sessions[UserRole.SOTUVCHI].token}`)
+      .send({ warehouse_id: warehouseId, starting_cash: 0 })
+      .expect(201);
+    const shiftId = openRes.body.data.id;
+    shiftIds.push(shiftId);
+
+    const otherSotuvchi = await createRoleSession(app, dataSource, UserRole.SOTUVCHI, `${SUFFIX}-viewer`);
+    try {
+      await request(app.getHttpServer())
+        .get('/api/v1/cash-shifts/current')
+        .query({ warehouseId })
+        .set('Authorization', `Bearer ${otherSotuvchi.token}`)
+        .expect(404);
+
+      const own = await request(app.getHttpServer())
+        .get('/api/v1/cash-shifts/current')
+        .query({ warehouseId })
+        .set('Authorization', `Bearer ${sessions[UserRole.SOTUVCHI].token}`)
+        .expect(200);
+      expect(own.body.data.id).toBe(shiftId);
+
+      const managerView = await request(app.getHttpServer())
+        .get('/api/v1/cash-shifts/current')
+        .query({ warehouseId })
+        .set('Authorization', `Bearer ${sessions[UserRole.MENEJER].token}`)
+        .expect(200);
+      expect(managerView.body.data.id).toBe(shiftId);
+    } finally {
+      await dataSource.getRepository(User).delete(otherSotuvchi.id);
+    }
+  });
+
   it("ACCEPTANCE chekka holat: ADMIN ochiq qolgan smenani majburan yopadi — actual_cash/difference NULL, is_forced=true", async () => {
     const warehouseId = await freshWarehouse();
     const openRes = await request(app.getHttpServer())
@@ -449,5 +485,42 @@ describe('POS-03 — CASH_SHIFT_REQUIRED=true (alohida ilova nusxasi)', () => {
       await dataSource.getRepository(Order).delete(res.body.data.id);
       await dataSource.getRepository(CashShift).delete(openRes.body.data.id);
     });
+  });
+
+  // The open-shift check for a cash sale stays per warehouse: hiding a colleague's shift
+  // from GET /current must not block the colleague's own cash sales in that warehouse.
+  it("hamkasb ochgan smena ostida boshqa SOTUVCHI ham naqd sota oladi (tekshiruv ombor bo'yicha)", async () => {
+    const colleague = await createRoleSession(app, dataSource, UserRole.SOTUVCHI, `${SUFFIX_REQ}-col`);
+    let shiftId: number | undefined;
+    try {
+      const openRes = await request(app.getHttpServer())
+        .post('/api/v1/cash-shifts')
+        .set('Authorization', `Bearer ${colleague.token}`)
+        .send({ warehouse_id: warehouseId, starting_cash: 0 })
+        .expect(201);
+      shiftId = openRes.body.data.id as number;
+
+      const res = await request(app.getHttpServer())
+        .post('/api/v1/orders')
+        .set('Authorization', `Bearer ${sessions[UserRole.SOTUVCHI].token}`)
+        .send({
+          customer_id: customerId,
+          warehouse_id: warehouseId,
+          items: [{ product_id: productId, quantity: 1, unit_price: 25_000 }],
+          payment: { amount: 25_000, method: 'NAQD' },
+        })
+        .expect(201);
+      await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+        dataSource.getRepository(Order).delete(res.body.data.id),
+      );
+    } finally {
+      if (shiftId !== undefined) {
+        const id = shiftId;
+        await runWithTenantContext({ storeId: mainStoreId, bypass: false }, () =>
+          dataSource.getRepository(CashShift).delete(id),
+        );
+      }
+      await dataSource.getRepository(User).delete(colleague.id);
+    }
   });
 });

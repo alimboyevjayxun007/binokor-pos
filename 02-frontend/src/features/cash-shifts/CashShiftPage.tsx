@@ -91,8 +91,14 @@ export default function CashShiftPage() {
               ) : notFound || !current ? (
                 <div className="col gap-3">
                   <EmptyState
-                    title="Ochiq smena yo'q"
-                    description="Ishni boshlash uchun smenani ochib, boshlang'ich naqd summasini kiriting."
+                    // Non-managers only ever get their own shift from the API, so a
+                    // colleague's open shift in this warehouse still reads as "none".
+                    title={isManager(user) ? "Ochiq smena yo'q" : "Sizning ochiq smenangiz yo'q"}
+                    description={
+                      isManager(user)
+                        ? "Ishni boshlash uchun smenani ochib, boshlang'ich naqd summasini kiriting."
+                        : "Ishni boshlash uchun smenani ochib, boshlang'ich naqd summasini kiriting. Bu omborda boshqa kassir smenasi ochiq bo'lsa, uni menejer yopadi."
+                    }
                   />
                   {canOpen ? (
                     <>

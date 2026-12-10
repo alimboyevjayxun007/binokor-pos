@@ -1659,8 +1659,13 @@ const cashShiftHandlers = [
   http.get(`${BASE}/cash-shifts/current`, async ({ request }) => {
     await delay(150);
     const warehouseId = Number(new URL(request.url).searchParams.get('warehouseId'));
-    const shift = cashShifts.find((s) => s.warehouse_id === warehouseId && s.status === 'OCHIQ');
-    if (!shift) return notFound('/cash-shifts/current', 'Bu omborda ochiq kassa smenasi topilmadi');
+    const actor = sessionUser(request);
+    // Same rule as the backend: only ADMIN/MENEJER see a shift opened by somebody else.
+    const seesAny = actor?.role === 'ADMIN' || actor?.role === 'MENEJER';
+    const shift = cashShifts.find(
+      (s) => s.warehouse_id === warehouseId && s.status === 'OCHIQ' && (seesAny || s.opened_by === actor?.id),
+    );
+    if (!shift) return notFound('/cash-shifts/current', 'Bu omborda sizning ochiq kassa smenangiz topilmadi');
     return ok({ ...hydrateCashShift(shift), expected_cash: computeExpectedCash(shift, new Date().toISOString()) });
   }),
 

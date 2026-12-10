@@ -3,7 +3,7 @@
  * X-hisobot → yopish (Z-hisobot) oqimi, rol matritsasi (tarix faqat
  * ADMIN/MENEJER, majburan yopish faqat ADMIN).
  */
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -80,6 +80,16 @@ afterEach(() => {
 });
 
 describe('CashShiftPage — POS-03', () => {
+  it("bo'sh holat sarlavhasi: SOTUVCHI uchun \"sizning\" smenangiz, MENEJER uchun umumiy", async () => {
+    renderPage();
+    await screen.findByText("Sizning ochiq smenangiz yo'q");
+    cleanup();
+
+    setRole('MENEJER');
+    renderPage();
+    await screen.findByText("Ochiq smena yo'q");
+  });
+
   it("ochiq smena yo'q holatda ochish formasi ko'rinadi, ochish POST /cash-shifts chaqiradi", async () => {
     renderPage();
     // Ombor ro'yxati YUKLANGUNCHA kutamiz (aks holda `effectiveWarehouseId`
@@ -89,7 +99,7 @@ describe('CashShiftPage — POS-03', () => {
     // `warehousesQuery.isLoading` tekshiruvi buni oldini oladi, bu yerda
     // qo'shimcha himoya qatlami sifatida ombor tanlangunicha kutamiz).
     await screen.findByText('Markaziy ombor');
-    await screen.findByText("Ochiq smena yo'q");
+    await screen.findByText("Sizning ochiq smenangiz yo'q");
 
     fireEvent.click(screen.getByText('Smenani ochish'));
     await waitFor(() => {
@@ -115,7 +125,7 @@ describe('CashShiftPage — POS-03', () => {
 
   it('SOTUVCHI uchun tarix va majburan yopish KO\'RINMAYDI', async () => {
     renderPage();
-    await screen.findByText("Ochiq smena yo'q");
+    await screen.findByText("Sizning ochiq smenangiz yo'q");
     expect(screen.queryByText('Smenalar tarixi')).not.toBeInTheDocument();
   });
 
@@ -125,7 +135,7 @@ describe('CashShiftPage — POS-03', () => {
    */
   it("SOTUVCHI uchun GET /cash-shifts so'rovi UMUMAN yuborilmaydi", async () => {
     renderPage();
-    await screen.findByText("Ochiq smena yo'q");
+    await screen.findByText("Sizning ochiq smenangiz yo'q");
 
     const historyCalls = getListMock.mock.calls.filter(([url]) => url === '/cash-shifts');
     expect(historyCalls).toHaveLength(0);

@@ -31,7 +31,7 @@ export class CashShiftsController {
   @RequirePermission('cash_shifts.current.read')
   @ApiQuery({ name: 'warehouseId', required: true, type: Number })
   @ApiOperation({ summary: "Joriy ochiq smena — X-hisobot (yopmaydi)" })
-  @ApiResponse({ status: 404, description: 'Bu omborda ochiq kassa smenasi topilmadi' })
+  @ApiResponse({ status: 404, description: 'Bu omborda sizning ochiq kassa smenangiz topilmadi' })
   current(@Query('warehouseId', ParseIntPipe) warehouseId: number, @CurrentUser() user: AuthUser) {
     return this.cashShifts.current(warehouseId, user);
   }

@@ -40,7 +40,7 @@
 ## ADR-9. Do'kon endpointlari effektiv ruxsat bilan himoyalanadi
 - **Kontekst:** superadmin bergan yoki olib qo'ygan ruxsat do'kon endpointlariga ta'sir qilmagan (PRM-02 bajarilmagan).
 - **Qaror:** 68 endpoint `@RequirePermission` ga o'tdi; `@Roles` faqat superadmin kontrollerlarida. Interfeys (menyu, marshrut, tugma) ham `GET /auth/me` ruxsatlariga ergashadi, bu PRM-RUXSATLAR D.2 dagi "marshrut rolda qoladi" bandidan ataylab chetlanish. Standart matritsa va endpoint-kod bog'lanishi testda muzlatilgan.
-- **Rol bo'yicha qoladi:** maydonlarni yashirish (tannarx, mijoz kontakti, moliyaviy ko'rsatkich), qarz limitidan oshirish, birovning yetkazmasi va kassa smenasini yopish (faqat ADMIN/MENEJER).
+- **Rol bo'yicha qoladi:** maydonlarni yashirish (tannarx, mijoz kontakti, moliyaviy ko'rsatkich), qarz limitidan oshirish, birovning yetkazmasi va kassa smenasini yopish hamda ko'rish (`GET /cash-shifts/current` boshqa rol uchun faqat o'zi ochgan smenani qaytaradi; birovnikini faqat ADMIN/MENEJER).
 - **Oqibat:** bazada oldin yozilgan ruxsat va taqiqlar darhol kuchga kiradi; chiqarishdan oldin `user_permissions` ko'rib chiqiladi. `units.read`, `shop_config.read` va `platform.*` foydalanuvchi darajasida o'zgartirilmaydi.
 
 ## ADR-10. `users.manage` rollar orasidagi chegarani kafolatlamaydi (qabul qilingan xavf)
