@@ -99,6 +99,13 @@ export interface AppConfig {
    */
   cashShiftRequired: boolean;
   /**
+   * ADR-13 — IPv4 networks `POST /cash-registers/:id/test-print` may connect
+   * to (`PRINTER_TEST_ALLOWED_CIDRS`). Empty disables the feature (the
+   * production default: a hosted server never reaches a shop's LAN printers,
+   * the desktop app does).
+   */
+  printerTestAllowedCidrs: string[];
+  /**
    * DE-FIX band 1 (D/E-bo'lim soha mutaxassisi qabul auditi, POS-02) —
    * chekda qonun talab qiladigan do'kon rekvizitlari
    * (`docs/tahlil/03-QONUNCHILIK-VA-INTEGRATSIYALAR.md`, 48-53 qatorlar:
@@ -119,6 +126,9 @@ export interface AppConfig {
     fiscalModuleNumber: string;
   };
 }
+
+/** Outside production the test print may reach loopback and the private ranges. */
+export const DEV_PRINTER_TEST_ALLOWED_CIDRS = '127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16';
 
 export default (): AppConfig => {
   // MUHIM: `nodeEnv`/`isProd` FAKTORIYA ICHIDA hisoblanishi SHART, moduldagi
@@ -201,6 +211,10 @@ export default (): AppConfig => {
       maxBackgroundRetries: Number(process.env.FISCAL_MAX_BACKGROUND_RETRIES ?? 10),
     },
     cashShiftRequired: process.env.CASH_SHIFT_REQUIRED === 'true',
+    printerTestAllowedCidrs: (process.env.PRINTER_TEST_ALLOWED_CIDRS ?? (isProd ? '' : DEV_PRINTER_TEST_ALLOWED_CIDRS))
+      .split(',')
+      .map((item) => item.trim())
+      .filter((item) => item !== ''),
     shop: {
       legalName: process.env.SHOP_LEGAL_NAME ?? '',
       inn: process.env.SHOP_INN ?? '',

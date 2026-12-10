@@ -54,6 +54,12 @@ npm run start:dev
 | `npm run audit:prune` | Eskirgan audit yozuvlarini tozalash |
 | `npm run fiscal:retry` | Yuborilmagan fiskal cheklarni qayta yuborish |
 
+### Tanlangan sozlamalar
+
+| O'zgaruvchi | Standart | Vazifa |
+|---|---|---|
+| `PRINTER_TEST_ALLOWED_CIDRS` | production: bo'sh; boshqa muhit: `127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16` | `POST /cash-registers/:id/test-print` ulanishi mumkin bo'lgan IPv4 tarmoqlar (vergul bilan, CIDR). Bo'sh — funksiya o'chiq (403). Bulutdagi server do'kon LAN printeriga ulanmaydi (buni desktop ilova qiladi); do'kon ichidagi server aniq tarmoqni yozadi, masalan `192.168.1.0/24`. `0.0.0.0/8`, `169.254.0.0/16`, multicast va IPv6 ro'yxatda bo'lsa ham rad etiladi. Printer porti faqat `9100`–`9109`. |
+
 ---
 
 ## Tuzilma

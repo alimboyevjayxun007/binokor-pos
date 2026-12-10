@@ -465,7 +465,7 @@ fi
 # toza o'rnatish fayli (HOLAT.md), demak bu bo'shliq = noldan o'rnatish
 # haqiqatan BUZUQ, shunchaki "qo'lda tekshiring" emas — qattiq xato.
 SXEMA_TOLIQ_OK=1
-for f in "$DATABASE"/sql/0[4-9]-*.sql "$DATABASE"/sql/[12][0-9]-*.sql; do
+for f in "$DATABASE"/sql/0[4-9]-*.sql "$DATABASE"/sql/[1-9][0-9]-*.sql; do
   [[ -f "$f" ]] || continue
   for jadval in $(grep -ioE 'CREATE TABLE( IF NOT EXISTS)? [a-z_]+' "$f" 2>/dev/null | awk '{print $NF}'); do
     if ! grep -qiE "CREATE TABLE( IF NOT EXISTS)? ${jadval}\b" "$DATABASE/sql/01-schema.sql" 2>/dev/null; then

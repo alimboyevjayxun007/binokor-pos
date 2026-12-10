@@ -5,6 +5,7 @@ import { User } from './user.entity.js';
 import { Warehouse } from './warehouse.entity.js';
 import { numericTransformer } from './numeric.transformer.js';
 import { Store } from './store.entity.js';
+import { CashRegister } from './cash-register.entity.js';
 
 /**
  * MT-01 (A.1 band 23) — `store_id` to'g'ridan-to'g'ri: mustaqil `GET
@@ -43,6 +44,18 @@ export class CashShift {
   @ManyToOne(() => Warehouse, { onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'warehouse_id' })
   warehouse: Warehouse;
+
+  /**
+   * ADR-13 — the register the shift runs on. `null` for warehouses without an
+   * active register (the old behaviour: one open shift per warehouse).
+   */
+  @Index()
+  @Column({ type: 'int', nullable: true })
+  cash_register_id: number | null;
+
+  @ManyToOne(() => CashRegister, { onDelete: 'RESTRICT', nullable: true })
+  @JoinColumn({ name: 'cash_register_id' })
+  cash_register: CashRegister | null;
 
   @Column({ type: 'int' })
   opened_by: number;

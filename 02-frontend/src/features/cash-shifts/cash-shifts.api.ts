@@ -13,12 +13,20 @@ import { qk } from '@/shared/lib/queryKeys';
 import { toast } from '@/shared/ui';
 import type { CashShift } from '@/shared/types/domain';
 
-/** `GET /cash-shifts/current?warehouseId=` — X-hisobot (smenani yopmaydi). */
-export function useCurrentCashShift(warehouseId: number | '') {
+/**
+ * `GET /cash-shifts/current?warehouseId=&cashRegisterId=` — X-hisobot (smenani
+ * yopmaydi). ADR-13: `cashRegisterId` is sent only once a register is chosen.
+ */
+export function useCurrentCashShift(warehouseId: number | '', cashRegisterId?: number) {
+  const wid = typeof warehouseId === 'number' ? warehouseId : -1;
   return useQuery({
-    queryKey: qk.cashShifts.current(typeof warehouseId === 'number' ? warehouseId : -1),
-    queryFn: () => getItem<CashShift>('/cash-shifts/current', { warehouseId }),
-    enabled: typeof warehouseId === 'number' && warehouseId > 0,
+    queryKey: qk.cashShifts.current(wid, cashRegisterId),
+    queryFn: () =>
+      getItem<CashShift>('/cash-shifts/current', {
+        warehouseId,
+        ...(cashRegisterId ? { cashRegisterId } : {}),
+      }),
+    enabled: wid > 0,
     // 404 ("bu omborda ochiq smena yo'q") kutilgan holat — qayta urinish shart emas.
     retry: false,
   });
@@ -43,7 +51,7 @@ export function useCashShifts(params?: ListParams, enabled = true) {
 export function useOpenCashShift() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { warehouse_id: number; starting_cash?: number }) =>
+    mutationFn: (body: { warehouse_id: number; starting_cash?: number; cash_register_id?: number }) =>
       postItem<CashShift>('/cash-shifts', body),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: qk.cashShifts.all() });

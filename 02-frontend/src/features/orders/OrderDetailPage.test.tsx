@@ -4,7 +4,7 @@
  * qo'shish" va "Chop etish" ADMIN/MENEJER/SOTUVCHI uchun (OMBORCHI uchun
  * ikkisi ham yo'q) ko'rinishi tekshiriladi.
  */
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -24,7 +24,7 @@ const { getItemMock, patchItemMock, receiptConfigState } = vi.hoisted(() => ({
     value: {
       legal_name: 'BINOKOR TEST MChJ', inn: '123456789', address: 'Toshkent, Chilonzor',
       phone: '+998901234567', fiscal_module_number: 'FM-0001',
-    } as { legal_name: string; inn: string | null; address: string | null; phone: string | null; fiscal_module_number: string | null },
+    } as { legal_name: string; inn: string | null; address: string | null; phone: string | null; fiscal_module_number: string | null; serial_number?: string | null },
   },
   getItemMock: vi.fn(async (url: string) => {
     if (url === '/orders/1') {
@@ -428,6 +428,23 @@ describe('OrderDetailPage — DE-FIX band 1 (chek qonuniy rekvizitlari)', () => 
     expect(screen.getByText('sozlanmagan')).toBeInTheDocument();
     // Manzil/telefon qatorlari umuman render qilinmaydi (bo'sh qiymat bilan emas).
     expect(screen.queryByText(/^Tel:/)).not.toBeInTheDocument();
+  });
+
+  it("ADR-13: kassa zavod raqami faqat berilganda chekda ko'rinadi", async () => {
+    setRole('ADMIN');
+    renderPage(1);
+    await screen.findByRole('heading', { name: 'SOT-2026-000001' });
+    await vi.waitFor(() => {
+      expect(screen.getByText('FM-0001')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('Kassa zavod raqami')).not.toBeInTheDocument();
+    cleanup();
+
+    receiptConfigState.value = { ...receiptConfigState.value, serial_number: 'ZN-777' };
+    renderPage(1);
+    await screen.findByRole('heading', { name: 'SOT-2026-000001' });
+    expect(await screen.findByText('Kassa zavod raqami')).toBeInTheDocument();
+    expect(screen.getByText('ZN-777')).toBeInTheDocument();
   });
 
   it("tannarx, foyda, marja va mijoz PII chekda HECH QACHON ko'rinmaydi (regress)", async () => {

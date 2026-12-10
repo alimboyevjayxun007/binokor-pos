@@ -81,6 +81,11 @@ const { fake, getListMock, getItemMock, postItemMock, patchItemMock } = vi.hoist
         sent_at: '2026-01-01T10:00:00.000Z', received_at: null, note: null,
       }];
       case '/supplies': case '/cash-shifts': return [];
+      case '/cash-registers': return [{
+        id: 1, warehouse_id: 1, warehouse: null, name: 'Kassa 1', printer_connection: 'NETWORK', printer_host: '192.168.1.200',
+        printer_port: 9100, printer_name: null, paper_width: 80, serial_number: null, fiscal_module_number: null,
+        is_active: true, created_at: '', updated_at: '',
+      }];
       case '/users': return [
         { id: 1, full_name: 'Boshliq Admin', email: 'a@b.uz', role: 'ADMIN', phone: null, is_active: false, created_at: '', updated_at: '' },
         { id: 2, full_name: 'Oddiy Sotuvchi', email: 's@b.uz', role: 'SOTUVCHI', phone: null, is_active: true, created_at: '', updated_at: '' },
@@ -99,6 +104,7 @@ const { fake, getListMock, getItemMock, postItemMock, patchItemMock } = vi.hoist
       case '/orders/delivery-candidates': return [{ id: 7, full_name: 'Yetkazuvchi', role: 'OMBORCHI' }];
       case '/fiscal/orders/1': return { order_id: 1, fiscal_status: 'XATOLIK', receipts: [] };
       case '/config/receipt': return { legal_name: 'X', inn: null, address: null, phone: null, fiscal_module_number: null };
+      case '/store/requisites': return { legal_name: null, inn: null, address: null, phone: null };
       case '/products/1': return state.product;
       case '/suppliers/1': return supplier;
       case '/suppliers/1/statement': return {
@@ -112,7 +118,10 @@ const { fake, getListMock, getItemMock, postItemMock, patchItemMock } = vi.hoist
       };
       case '/cash-shifts/current':
         if (!state.openShift) throw Object.assign(new Error('not found'), { response: { status: 404 } });
-        return { id: 9, warehouse_id: 1, opened_by: state.shiftOwner, status: 'OCHIQ', opened_at: '2026-01-01T10:00:00.000Z', starting_cash: 0, expected_cash: 0 };
+        return {
+          id: 9, warehouse_id: 1, opened_by: state.shiftOwner, status: 'OCHIQ', opened_at: '2026-01-01T10:00:00.000Z', starting_cash: 0, expected_cash: 0,
+          cash_register_id: 1, cash_register: { id: 1, name: 'Kassa 1', paper_width: 80, printer_connection: 'NETWORK' },
+        };
       default: throw new Error(`unexpected getItem: ${url}`);
     }
   }
@@ -142,6 +151,7 @@ vi.mock('@/shared/lib/api', () => ({
 }));
 
 import { useAuth } from '@/features/auth/auth.store';
+import CashRegistersPage from './cash-registers/CashRegistersPage';
 import CashShiftPage from './cash-shifts/CashShiftPage';
 import CategoriesPage from './categories/CategoriesPage';
 import CustomersPage from './customers/CustomersPage';
@@ -208,6 +218,7 @@ const pages = {
   newOrder: () => renderPage(<NewOrderPage />),
   order: () => renderPage(<OrderDetailPage />, '/orders/1', '/orders/:id'),
   cash: () => renderPage(<CashShiftPage />),
+  registers: () => renderPage(<CashRegistersPage />),
   customers: () => renderPage(<CustomersPage />),
   categories: () => renderPage(<CategoriesPage />),
   products: () => renderPage(<ProductsPage />),
@@ -248,6 +259,12 @@ const PLACES: Place[] = [
   { name: 'cash close', page: 'cash', code: 'cash_shifts.close', without: 'OMBORCHI', also: ['cash_shifts.current.read'], find: () => button('Smenani yopish (Z-hisobot)') },
   { name: 'cash force close', page: 'cash', code: 'cash_shifts.force_close', without: 'SOTUVCHI', find: () => button('Majburan yopish (boshqa kassirning smenasi)') },
   { name: 'cash history', page: 'cash', code: 'cash_shifts.read', without: 'SOTUVCHI', find: () => text('Smenalar tarixi') },
+  { name: 'cash register select', page: 'cash', code: 'cash_registers.read', without: 'OMBORCHI', also: ['cash_shifts.current.read'], find: () => screen.queryByLabelText('Kassa') },
+  { name: 'register create', page: 'registers', code: 'cash_registers.manage', without: 'MENEJER', find: () => button('Yangi kassa') },
+  { name: 'register edit', page: 'registers', code: 'cash_registers.manage', without: 'MENEJER', find: () => button('Tahrirlash') },
+  { name: 'register deactivate', page: 'registers', code: 'cash_registers.manage', without: 'MENEJER', find: () => button('Nofaol qilish') },
+  { name: 'register test print', page: 'registers', code: 'cash_registers.manage', without: 'MENEJER', find: () => button('Sinov cheki') },
+  { name: 'requisites save', page: 'registers', code: 'stores.requisites.manage', without: 'MENEJER', find: () => button('Rekvizitlarni saqlash') },
   { name: 'customer create', page: 'customers', code: 'customers.create', without: 'OMBORCHI', find: () => button('Yangi mijoz') },
   { name: 'customer edit', page: 'customers', code: 'customers.update', without: 'OMBORCHI', find: () => button('Tahrirlash') },
   { name: 'customer delete', page: 'customers', code: 'customers.delete', without: 'SOTUVCHI', find: () => button("O'chirish") },
@@ -326,10 +343,18 @@ describe.each(PLACES)('$name ($code)', ({ page, code, without, also = [], openSh
 describe("closing somebody else's cash shift", () => {
   const closeButton = () => button('Smenani yopish (Z-hisobot)');
 
+  /** ADR-13: in a warehouse with registers somebody else's shift is shown only after picking the register. */
+  async function pickRegister() {
+    await settled();
+    const select = screen.queryByLabelText('Kassa');
+    if (select) await userEvent.setup().selectOptions(select, '1');
+  }
+
   it.each<UserRole>(['SOTUVCHI', 'OMBORCHI'])('%s is not offered the close button', async (role) => {
     fake.shiftOwner = 2;
     signIn(role, { grant: ['cash_shifts.current.read', 'cash_shifts.close'] });
     pages.cash();
+    await pickRegister();
     await screen.findByText('Kutilgan naqd (X-hisobot)');
     expect(closeButton()).not.toBeInTheDocument();
   });
@@ -338,6 +363,7 @@ describe("closing somebody else's cash shift", () => {
     fake.shiftOwner = 2;
     signIn(role);
     pages.cash();
+    await pickRegister();
     await waitFor(() => expect(closeButton()).toBeInTheDocument());
   });
 });
@@ -408,6 +434,9 @@ const READ_CODES: Array<[RegExp, PermissionCode]> = [
   [/^\/stock(\/summary)?$/, 'stock.read'],
   [/^\/stock-movements$/, 'stock_movements.read'],
   [/^\/warehouse-transfers$/, 'warehouse_transfers.manage'],
+  [/^\/cash-registers$/, 'cash_registers.read'],
+  // Open to every store user, like the receipt config.
+  [/^\/store\/requisites$/, 'shop_config.read'],
   [/^\/cash-shifts\/current$/, 'cash_shifts.current.read'],
   [/^\/cash-shifts$/, 'cash_shifts.read'],
   [/^\/users$/, 'users.manage'],
@@ -421,6 +450,8 @@ const MINIMAL: Array<[keyof typeof pages, PermissionCode[]]> = [
   ['order', ['orders.read']],
   ['cash', ['cash_shifts.current.read']],
   ['cash', ['cash_shifts.read']],
+  ['cash', ['cash_shifts.current.read', 'cash_registers.read']],
+  ['registers', ['cash_registers.read', 'cash_shifts.read']],
   ['customers', ['customers.read']],
   ['categories', ['categories.read', 'categories.manage']],
   ['products', ['products.read']],

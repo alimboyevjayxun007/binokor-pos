@@ -57,6 +57,13 @@ export function ReceiptPrint({ order, fiscalReceipt }: ReceiptPrintProps) {
         <span>Kassa/fiskal modul №</span>
         <span>{shopConfig?.fiscal_module_number ?? 'sozlanmagan'}</span>
       </div>
+      {/* ADR-13 — register serial number; empty until sales are bound to registers (then `cashRegisterId` feeds it). */}
+      {shopConfig?.serial_number ? (
+        <div className="receipt-print__row">
+          <span>Kassa zavod raqami</span>
+          <span>{shopConfig.serial_number}</span>
+        </div>
+      ) : null}
       <div className="receipt-print__hr" />
 
       <div className="receipt-print__row">

@@ -10,7 +10,7 @@
  * yangilanganda bir xil ma'lumot chiqadi, aks holda testlar beqaror bo'lardi.
  */
 import type {
-  AuditLog, CashShift, Category, Customer, CustomerType, Order, OrderItem, OrderStatus, Payment,
+  AuditLog, CashRegister, CashShift, StoreRequisites, Category, Customer, CustomerType, Order, OrderItem, OrderStatus, Payment,
   PaymentMethod, PaymentStatus, Product, Stock, StockMovement, Supplier, SupplierPayment,
   Supply, SupplyItem, Unit, User, Warehouse, WarehouseTransfer, WarehouseTransferItem,
 } from '@/shared/types/domain';
@@ -635,9 +635,36 @@ export function nextId<T extends { id: number }>(rows: T[]): number {
 /** POS-03 — kassa smenalari (boshida bo'sh, `POST /cash-shifts` orqali to'ladi). */
 export const cashShifts: CashShift[] = [];
 
+/**
+ * ADR-13 — cash registers. Only "Markaziy ombor" has registers, so the other
+ * warehouses keep the old register-less shift flow.
+ */
+/** Stored without the `warehouse` relation; handlers add it to responses. */
+export type CashRegisterRow = Omit<CashRegister, 'warehouse'>;
+
+export const cashRegisters: CashRegisterRow[] = [
+  {
+    id: 1, warehouse_id: 1, name: 'Kassa 1', printer_connection: 'NETWORK',
+    printer_host: '192.168.1.200', printer_port: 9100, printer_name: null, paper_width: 80,
+    serial_number: 'ZN-100001', fiscal_module_number: 'FM-000001', is_active: true,
+    created_at: daysAgo(120), updated_at: daysAgo(30),
+  },
+  {
+    id: 2, warehouse_id: 1, name: 'Kassa 2', printer_connection: 'USB',
+    printer_host: null, printer_port: null, printer_name: 'XP_Q260', paper_width: 58,
+    serial_number: null, fiscal_module_number: null, is_active: true,
+    created_at: daysAgo(60), updated_at: daysAgo(60),
+  },
+];
+
+/** ADR-13 — the current store's legal details (`/store/requisites`). */
+export const storeRequisites: StoreRequisites = {
+  legal_name: null, inn: null, address: null, phone: null,
+};
+
 export const db = {
   users, units, categories, suppliers, warehouses, products,
   stock, customers, orders, orderItems, payments, movements, auditLogs,
   supplies, supplyItems, supplierPayments, warehouseTransfers, warehouseTransferItems,
-  cashShifts,
+  cashShifts, cashRegisters, storeRequisites,
 };

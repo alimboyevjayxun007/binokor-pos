@@ -16,6 +16,8 @@ import { AuditLogsController } from '../../modules/audit-logs/audit-logs.control
 import { CashShiftsController } from '../../modules/cash-shifts/cash-shifts.controller.js';
 import { FiscalController } from '../../modules/fiscal/fiscal.controller.js';
 import { ShopConfigController } from '../../modules/shop-config/shop-config.controller.js';
+import { StoreRequisitesController } from '../../modules/shop-config/store-requisites.controller.js';
+import { CashRegistersController } from '../../modules/cash-registers/cash-registers.controller.js';
 
 export interface RoutePermissionEntry {
   controller: Type<unknown>;
@@ -132,6 +134,17 @@ export const ROUTE_PERMISSION_MAP: RoutePermissionEntry[] = [
   { controller: CashShiftsController, handler: 'open', code: 'cash_shifts.open' },
   { controller: CashShiftsController, handler: 'close', code: 'cash_shifts.close' },
   { controller: CashShiftsController, handler: 'forceClose', code: 'cash_shifts.force_close' },
+
+  // cash-registers (ADR-13)
+  { controller: CashRegistersController, handler: 'findAll', code: 'cash_registers.read' },
+  { controller: CashRegistersController, handler: 'findOne', code: 'cash_registers.read' },
+  { controller: CashRegistersController, handler: 'create', code: 'cash_registers.manage' },
+  { controller: CashRegistersController, handler: 'update', code: 'cash_registers.manage' },
+  { controller: CashRegistersController, handler: 'testPrint', code: 'cash_registers.manage' },
+
+  // store requisites (ADR-13)
+  { controller: StoreRequisitesController, handler: 'getRequisites', code: 'shop_config.read' },
+  { controller: StoreRequisitesController, handler: 'updateRequisites', code: 'stores.requisites.manage' },
 
   // fiscal
   { controller: FiscalController, handler: 'offlineWarnings', code: 'fiscal.offline_warnings.read' },

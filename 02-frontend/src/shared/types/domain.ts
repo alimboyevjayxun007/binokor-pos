@@ -225,6 +225,26 @@ export const CASH_SHIFT_STATUS_BADGE: Record<CashShiftStatus, string> = {
   YOPIQ: 'badge--tolangan',
 };
 
+/* ADR-13 — how a cash register reaches its receipt printer. */
+export const PRINTER_CONNECTIONS = ['BROWSER', 'NETWORK', 'USB'] as const;
+export type PrinterConnection = (typeof PRINTER_CONNECTIONS)[number];
+
+export const PRINTER_CONNECTION_LABEL: Record<PrinterConnection, string> = {
+  BROWSER: 'Brauzer orqali',
+  NETWORK: 'Tarmoq (IP va port)',
+  USB: 'USB (lokal)',
+};
+
+/** Short prefix for the table cell ("Tarmoq · 192.168.1.200:9100"). */
+export const PRINTER_CONNECTION_SHORT: Record<PrinterConnection, string> = {
+  BROWSER: 'Brauzer',
+  NETWORK: 'Tarmoq',
+  USB: 'USB',
+};
+
+export const PAPER_WIDTHS = [58, 80] as const;
+export type PaperWidth = (typeof PAPER_WIDTHS)[number];
+
 /* ===== Jadval yozuvlari (brief 4.1 – 4.12) ===== */
 
 export interface User {
@@ -596,6 +616,41 @@ export interface CashShift {
   warehouse?: Pick<Warehouse, 'id' | 'name'>;
   opened_by_user?: Pick<User, 'id' | 'full_name'>;
   closed_by_user?: Pick<User, 'id' | 'full_name'> | null;
+  /** ADR-13 — `null` for a shift opened in a warehouse without registers. */
+  cash_register_id: number | null;
+  cash_register: Pick<CashRegister, 'id' | 'name' | 'paper_width' | 'printer_connection'> | null;
+}
+
+/* ===== ADR-13: kassa apparatlari va do'kon rekvizitlari ===== */
+
+export interface CashRegister {
+  id: number;
+  warehouse_id: number;
+  warehouse: Pick<Warehouse, 'id' | 'name'> | null;
+  /** Unique inside its warehouse. */
+  name: string;
+  printer_connection: PrinterConnection;
+  /** IPv4 or hostname; set for `NETWORK` only. */
+  printer_host: string | null;
+  /** 9100–9109 (RAW/JetDirect); set for `NETWORK` only. */
+  printer_port: number | null;
+  /** OS printer name for `USB` (used by the desktop app). */
+  printer_name: string | null;
+  paper_width: PaperWidth;
+  /** Kassa zavod raqami. */
+  serial_number: string | null;
+  fiscal_module_number: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+/** `GET/PATCH /store/requisites` — the current store's legal details for receipts. */
+export interface StoreRequisites {
+  legal_name: string | null;
+  inn: string | null;
+  address: string | null;
+  phone: string | null;
 }
 
 /* ===== Hisobot javoblari (brief 6-bo'lim) ===== */

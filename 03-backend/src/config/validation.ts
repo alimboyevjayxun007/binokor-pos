@@ -1,6 +1,8 @@
 /* oxlint-disable unicorn/no-thenable -- Joi `.when()` API talab qiladigan `then`/`otherwise`
    kalitlari, haqiqiy "thenable" obyekt emas (false-positive). */
 import Joi from 'joi';
+import { parseIpv4CidrList } from '../common/ipv4-cidr.util.js';
+import { DEV_PRINTER_TEST_ALLOWED_CIDRS } from './configuration.js';
 
 /**
  * Muhit o'zgaruvchilarini ishga tushishdan OLDIN tekshiramiz.
@@ -184,6 +186,28 @@ export const envValidationSchema = Joi.object({
    * YANGI sotuv uchun shu omborda ochiq kassa smenasi majburiy bo'ladi.
    */
   CASH_SHIFT_REQUIRED: Joi.boolean().default(false),
+
+  /**
+   * ADR-13 — comma-separated IPv4 CIDRs the server-side printer test
+   * (`POST /cash-registers/:id/test-print`) may connect to. Empty disables it;
+   * that is the production default (a hosted server must not probe private
+   * networks). A server installed inside the shop sets it explicitly, for
+   * example `192.168.1.0/24`.
+   */
+  PRINTER_TEST_ALLOWED_CIDRS: Joi.string()
+    .allow('')
+    .custom((value: string) => {
+      parseIpv4CidrList(value);
+      return value;
+    })
+    .messages({
+      'any.custom': "PRINTER_TEST_ALLOWED_CIDRS vergul bilan ajratilgan IPv4 CIDR ro'yxati bo'lishi kerak (masalan 192.168.1.0/24)",
+    })
+    .when('NODE_ENV', {
+      is: 'production',
+      then: Joi.string().allow('').default(''),
+      otherwise: Joi.string().allow('').default(DEV_PRINTER_TEST_ALLOWED_CIDRS),
+    }),
 
   /**
    * DE-FIX band 1 (POS-02, soha mutaxassisi qabul auditi) — chekdagi

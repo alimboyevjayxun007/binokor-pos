@@ -1,4 +1,10 @@
-import { ForbiddenException, Injectable, type CallHandler, type ExecutionContext, type NestInterceptor } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  type CallHandler,
+  type ExecutionContext,
+  type NestInterceptor,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import { Observable, throwError } from 'rxjs';
@@ -22,10 +28,14 @@ import { runWithTenantContext } from '../tenancy/tenant-context.js';
  * store context at all:
  *   - `AuthController` — the caller's own profile (`/auth/me` and so on);
  *   - `UnitsController` — the only global table (the exception named in SA-09);
- *   - `ShopConfigController` — `GET /config/receipt` reads configuration only,
- *     no database, `store_id` or RLS.
+ *   - `ShopConfigController` — `GET /config/receipt`; without a store
+ *     (SUPERADMIN) it answers from the `.env` shop config only (ADR-13).
  */
-const SUPERADMIN_GLOBAL_EXCEPTIONS = new Set(['AuthController', 'UnitsController', 'ShopConfigController']);
+const SUPERADMIN_GLOBAL_EXCEPTIONS = new Set([
+  'AuthController',
+  'UnitsController',
+  'ShopConfigController',
+]);
 
 /** Shared with `PermissionsGuard`, which rejects SUPERADMIN on store routes. */
 export const SUPERADMIN_STORE_CONTEXT_MESSAGE =
@@ -53,7 +63,9 @@ export class TenancyInterceptor implements NestInterceptor {
   constructor(private readonly reflector: Reflector) {}
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
-    const request = context.switchToHttp().getRequest<Request & { user?: AuthUser }>();
+    const request = context
+      .switchToHttp()
+      .getRequest<Request & { user?: AuthUser }>();
     const storeId = request.user?.storeId ?? null;
 
     if (request.user?.role === UserRole.SUPERADMIN) {
@@ -63,12 +75,22 @@ export class TenancyInterceptor implements NestInterceptor {
       // only `platform.*` and `audit_logs.read`. What is left to reject are
       // routes without any guard, which are open to every authenticated role.
       const targets = [context.getHandler(), context.getClass()];
-      const roles = this.reflector.getAllAndOverride<UserRole[] | undefined>(ROLES_KEY, targets);
-      const codes = this.reflector.getAllAndOverride<string[] | undefined>(REQUIRE_PERMISSION_KEY, targets);
+      const roles = this.reflector.getAllAndOverride<UserRole[] | undefined>(
+        ROLES_KEY,
+        targets,
+      );
+      const codes = this.reflector.getAllAndOverride<string[] | undefined>(
+        REQUIRE_PERMISSION_KEY,
+        targets,
+      );
       const isGuarded = Boolean(roles?.length) || Boolean(codes?.length);
-      const isExempt = SUPERADMIN_GLOBAL_EXCEPTIONS.has(context.getClass().name);
+      const isExempt = SUPERADMIN_GLOBAL_EXCEPTIONS.has(
+        context.getClass().name,
+      );
       if (!isGuarded && !isExempt) {
-        return throwError(() => new ForbiddenException(SUPERADMIN_STORE_CONTEXT_MESSAGE));
+        return throwError(
+          () => new ForbiddenException(SUPERADMIN_STORE_CONTEXT_MESSAGE),
+        );
       }
     }
 

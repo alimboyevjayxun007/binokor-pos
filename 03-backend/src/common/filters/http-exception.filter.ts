@@ -99,7 +99,14 @@ function uniqueMessage(constraint?: string): string {
   if (constraint.includes('stock_product_warehouse')) return 'Bu mahsulot uchun shu omborda qoldiq yozuvi allaqachon bor';
   // POS-01 — shtrix-kod boshqa mahsulotda allaqachon ishlatilgan.
   if (constraint.includes('barcode')) return 'Bu shtrix-kod boshqa mahsulotda allaqachon mavjud';
+  // ADR-13 — one open shift per register and per user (checked before the per-warehouse rule,
+  // all three index names share the `cash_shifts_one_open` prefix).
+  if (constraint.includes('cash_shifts_one_open_per_register')) return 'Bu kassada allaqachon ochiq smena mavjud';
+  if (constraint.includes('cash_shifts_one_open_per_user')) {
+    return 'Sizda allaqachon ochiq kassa smenasi bor — yangisini ochishdan oldin uni yoping';
+  }
   // POS-03 — bir ombor uchun bir vaqtda faqat bitta OCHIQ kassa smenasi bo'lishi mumkin.
   if (constraint.includes('cash_shifts_one_open')) return 'Bu ombor uchun allaqachon ochiq kassa smenasi mavjud';
+  if (constraint.includes('cash_registers_warehouse_name')) return 'Bu omborda shu nomli kassa allaqachon mavjud';
   return 'Bunday yozuv allaqachon mavjud';
 }

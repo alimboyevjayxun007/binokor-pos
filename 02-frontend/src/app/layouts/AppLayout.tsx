@@ -7,7 +7,7 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowDownUp, ArrowLeftRight, Bell, Building2, CircleHelp, FolderTree, LayoutGrid, LineChart,
-  LogOut, Mail, Menu, Package, Phone, ScrollText, Search, Settings, ShoppingCart,
+  LogOut, Mail, Menu, Package, Phone, Printer, ScrollText, Search, Settings, ShoppingCart,
   Users, Wallet, Warehouse,
 } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
@@ -63,6 +63,8 @@ const NAV_GROUPS: NavGroup[] = [
       { to: '/categories', label: 'Kategoriyalar', icon: FolderTree, access: ACCESS.categories },
       { to: '/suppliers', label: 'Yetkazib beruvchilar', icon: Building2, access: ACCESS.suppliers },
       { to: '/users', label: 'Foydalanuvchilar', icon: Users, access: ACCESS.users },
+      // ADR-13
+      { to: '/cash-registers', label: 'Kassa apparatlari', icon: Printer, access: ACCESS.cashRegisters },
       { to: '/audit-logs', label: 'Audit jurnali', icon: ScrollText, access: ACCESS.auditLogs },
       { to: '/profile', label: 'Profil va sozlamalar', icon: Settings },
     ],

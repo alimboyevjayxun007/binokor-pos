@@ -1,6 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { CashShift, Payment } from '../../database/entities/index.js';
+import { CashRegister, CashShift, Payment } from '../../database/entities/index.js';
 import { CashShiftsController } from './cash-shifts.controller.js';
 import { CashShiftsService } from './cash-shifts.service.js';
 
@@ -13,7 +13,7 @@ import { CashShiftsService } from './cash-shifts.service.js';
  */
 @Global()
 @Module({
-  imports: [TypeOrmModule.forFeature([CashShift, Payment])],
+  imports: [TypeOrmModule.forFeature([CashShift, Payment, CashRegister])],
   controllers: [CashShiftsController],
   providers: [CashShiftsService],
   exports: [CashShiftsService],

@@ -29,6 +29,7 @@ vi.mock('@/features/orders/OrdersPage', () => stub('orders'));
 vi.mock('@/features/orders/NewOrderPage', () => stub('new-order'));
 vi.mock('@/features/orders/OrderDetailPage', () => stub('order'));
 vi.mock('@/features/cash-shifts/CashShiftPage', () => stub('cash'));
+vi.mock('@/features/cash-registers/CashRegistersPage', () => stub('cash-registers'));
 vi.mock('@/features/customers/CustomersPage', () => stub('customers'));
 vi.mock('@/features/categories/CategoriesPage', () => stub('categories'));
 vi.mock('@/features/suppliers/SuppliersPage', () => stub('suppliers'));
@@ -87,6 +88,8 @@ const ROUTES: RouteCase[] = [
   { path: '/suppliers/1', page: 'supplier', roles: MANAGERS, codes: ['suppliers.read'] },
   { path: '/reports', page: 'reports', roles: MANAGERS, codes: ['reports.sales'], nav: 'Hisobotlar' },
   { path: '/users', page: 'users', roles: ADMIN_ONLY, codes: ['users.manage'], nav: 'Foydalanuvchilar' },
+  // ADR-13: SOTUVCHI holds cash_registers.read for the shift form, but the page is managers only.
+  { path: '/cash-registers', page: 'cash-registers', roles: MANAGERS, codes: ['cash_registers.read', 'cash_shifts.read'], nav: 'Kassa apparatlari' },
   { path: '/audit-logs', page: 'audit', roles: ADMIN_ONLY, codes: ['audit_logs.read'], nav: 'Audit jurnali' },
 ];
 

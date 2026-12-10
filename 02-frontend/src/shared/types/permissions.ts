@@ -20,6 +20,8 @@ export type PermissionCode =
   | 'audit_logs.read'
   | 'cash_shifts.read' | 'cash_shifts.current.read' | 'cash_shifts.open' | 'cash_shifts.close'
   | 'cash_shifts.force_close'
+  | 'cash_registers.read' | 'cash_registers.manage'
+  | 'stores.requisites.manage'
   | 'fiscal.offline_warnings.read' | 'fiscal.status.read' | 'fiscal.retry'
   | 'shop_config.read'
   | 'users.manage'

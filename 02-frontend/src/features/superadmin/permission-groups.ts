@@ -21,6 +21,8 @@ const GROUP_BY_PREFIX: Record<string, string> = {
   supplies: "Ta'minotchilar",
   reports: 'Hisobotlar',
   cash_shifts: 'Kassa',
+  cash_registers: 'Kassa',
+  stores: 'Boshqa',
   fiscal: 'Fiskal',
   users: 'Foydalanuvchilar',
   audit_logs: 'Audit',

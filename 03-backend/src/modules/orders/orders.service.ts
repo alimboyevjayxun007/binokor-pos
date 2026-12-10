@@ -352,7 +352,7 @@ export class OrdersService {
     // `false` — regress yo'q, boshqa to'lov usullari hech qachon
     // tekshirilmaydi, chunki ular jonli kassa naqd qoldig'iga ta'sir qilmaydi).
     if (dto.payment?.method === PaymentMethod.NAQD) {
-      await this.cashShiftsService?.assertCashSaleAllowed(dto.warehouse_id, currentUser.storeId);
+      await this.cashShiftsService?.assertCashSaleAllowed(dto.warehouse_id, currentUser.storeId, currentUser.id);
     }
 
     const detail = await this.dataSource.transaction(async (manager) => {

@@ -15,6 +15,15 @@ export class OpenCashShiftDto {
   @IsNumber({}, { message: "Boshlang'ich summa son bo'lishi kerak" })
   @Min(0, { message: "Boshlang'ich summa manfiy bo'lishi mumkin emas" })
   starting_cash?: number;
+
+  @ApiPropertyOptional({
+    example: 3,
+    description: "ADR-13 — kassa ID si. Omborda faol kassa bo'lsa majburiy, bo'lmasa berilmaydi",
+  })
+  @IsOptional()
+  @IsInt({ message: "Kassa ID butun son bo'lishi kerak" })
+  @IsPositive({ message: "Kassa ID musbat bo'lishi kerak" })
+  cash_register_id?: number;
 }
 
 /** `PATCH /cash-shifts/:id/close` — smenani yopish (Z-hisobot). */

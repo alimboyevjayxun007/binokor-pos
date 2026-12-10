@@ -121,6 +121,13 @@ const FROZEN_BINDINGS: Record<string, string> = {
   'CashShiftsController.open': 'cash_shifts.open',
   'CashShiftsController.close': 'cash_shifts.close',
   'CashShiftsController.forceClose': 'cash_shifts.force_close',
+  'CashRegistersController.findAll': 'cash_registers.read',
+  'CashRegistersController.findOne': 'cash_registers.read',
+  'CashRegistersController.create': 'cash_registers.manage',
+  'CashRegistersController.update': 'cash_registers.manage',
+  'CashRegistersController.testPrint': 'cash_registers.manage',
+  'StoreRequisitesController.getRequisites': 'shop_config.read',
+  'StoreRequisitesController.updateRequisites': 'stores.requisites.manage',
   'FiscalController.offlineWarnings': 'fiscal.offline_warnings.read',
   'FiscalController.getStatus': 'fiscal.status.read',
   'FiscalController.retry': 'fiscal.retry',
@@ -228,10 +235,10 @@ describe('PRM — default matrix, role_permissions and route guards stay consist
   });
 
   describe('route map', () => {
-    it('has 70 entries (68 guarded routes and 2 open ones)', () => {
-      expect(ROUTE_PERMISSION_MAP).toHaveLength(70);
-      expect(mappedIds.size).toBe(70);
-      expect(guardedEntries).toHaveLength(68);
+    it('has 77 entries (75 guarded routes and 2 open ones)', () => {
+      expect(ROUTE_PERMISSION_MAP).toHaveLength(77);
+      expect(mappedIds.size).toBe(77);
+      expect(guardedEntries).toHaveLength(75);
     });
 
     it('binds every handler to exactly the frozen permission', () => {

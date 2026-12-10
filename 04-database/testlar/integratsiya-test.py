@@ -137,10 +137,12 @@ print("\n=== 2. MA'LUMOTLAR BAZASI ===")
 # sxema drift YO'Q, faqat bu yerdagi eskirgan kutilgan qiymatlar yangilandi.
 # Permission tables (`permissions`, `role_permissions`, `user_permissions`):
 # 25 -> 28 tables, 57 -> 62 foreign keys.
-check("28 ta jadval", sql("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'") == "28",
-      "28", sql("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"))
-check("62 ta tashqi kalit", sql("SELECT count(*) FROM information_schema.table_constraints WHERE constraint_type='FOREIGN KEY' AND table_schema='public'") == "62",
-      "62", sql("SELECT count(*) FROM information_schema.table_constraints WHERE constraint_type='FOREIGN KEY' AND table_schema='public'"))
+# ADR-13 (`31-cash-registers.sql`): `cash_registers` (store_id, warehouse_id) and
+# `cash_shifts.cash_register_id` — 28 -> 29 tables, 62 -> 65 foreign keys.
+check("29 ta jadval", sql("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'") == "29",
+      "29", sql("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"))
+check("65 ta tashqi kalit", sql("SELECT count(*) FROM information_schema.table_constraints WHERE constraint_type='FOREIGN KEY' AND table_schema='public'") == "65",
+      "65", sql("SELECT count(*) FROM information_schema.table_constraints WHERE constraint_type='FOREIGN KEY' AND table_schema='public'"))
 fk_siz = sql("""SELECT count(*) FROM pg_constraint c
   JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=ANY(c.conkey)
   WHERE c.contype='f' AND c.connamespace='public'::regnamespace

@@ -88,6 +88,16 @@ Tekshirish: `GET /config/receipt` orqali barcha 5 maydon to'liq qaytishini
 tasdiqlang; chekda (`ReceiptPrint.tsx`) STIR, manzil, telefon, modul raqami va
 qator darajasidagi QQS stavkasi ko'rinishini bosib ko'ring.
 
+### 4a. Kassa apparatlari va do'kon rekvizitlari (ADR-13)
+Har do'kon ADMINi rekvizitlarni "Kassa apparatlari" sahifasida (`PATCH /store/requisites`) to'ldiradi. `SHOP_*` va `FISCAL_MODULE_NUMBER` faqat platformada bitta do'kon bo'lganda zaxira sifatida ishlatiladi; ikkinchi do'kon qo'shilishi bilan ular chekka chiqmaydi va har do'kon o'z rekvizitlarini to'ldirishi shart (bo'sh maydon chekda "—").
+
+- [ ] Har do'konda rekvizitlar to'ldirilgan (STIR 9 yoki JSHSHIR 14 raqam).
+- [ ] Har kassa qo'shilgan: ombor, printer ulanishi, qog'oz kengligi, zavod raqami, fiskal modul raqami.
+  - Tarmoq printeri: IP va port (odatda `9100`, ruxsat `9100`–`9109`). Printer IP manzilini bilish: printer o'chiq holda FEED tugmasini bosib turib yoqing — sozlamalar sahifasi chop etiladi.
+  - USB printer: tizimdagi printer nomi (Linux CUPS navbati yoki Windows printer nomi, masalan `XP_Q260`) — desktop ilova ishlatadi.
+- [ ] `PRINTER_TEST_ALLOWED_CIDRS`: bulutdagi serverda bo'sh qoldiriladi (server orqali sinov cheki o'chiq); faqat do'kon tarmog'idagi serverda shu tarmoq yoziladi, masalan `192.168.1.0/24`.
+- [ ] Migratsiya `31-cash-registers.sql` dan oldin bitta foydalanuvchida ikkita ochiq smena yo'qligini tekshiring (migratsiya sarlavhasidagi SQL), aks holda migratsiya to'liq bekor bo'ladi.
+
 ## 5. Fiskal operator (POS-05) — eng og'ir va eng muhim band
 
 > **⚠️ Kalitsiz tizim rasmiy fiskal savdo qila olmaydi** (943-son Qaror talabi).

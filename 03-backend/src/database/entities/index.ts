@@ -24,6 +24,7 @@ export * from './supplier-payment.entity.js';
 export * from './warehouse-transfer.entity.js';
 export * from './warehouse-transfer-item.entity.js';
 export * from './fiscal-receipt.entity.js';
+export * from './cash-register.entity.js';
 export * from './cash-shift.entity.js';
 export * from './permission.entity.js';
 export * from './role-permission.entity.js';
@@ -52,6 +53,7 @@ import { SupplierPayment } from './supplier-payment.entity.js';
 import { WarehouseTransfer } from './warehouse-transfer.entity.js';
 import { WarehouseTransferItem } from './warehouse-transfer-item.entity.js';
 import { FiscalReceipt } from './fiscal-receipt.entity.js';
+import { CashRegister } from './cash-register.entity.js';
 import { CashShift } from './cash-shift.entity.js';
 import { Permission } from './permission.entity.js';
 import { RolePermission } from './role-permission.entity.js';
@@ -80,6 +82,6 @@ export const ALL_ENTITIES = [
   AuditLog, UnitConversion, ProductPrice,
   Supply, SupplyItem, SupplierPayment, WarehouseTransfer, WarehouseTransferItem,
   FiscalReceipt,
-  CashShift,
+  CashRegister, CashShift,
   Permission, RolePermission, UserPermission,
 ];

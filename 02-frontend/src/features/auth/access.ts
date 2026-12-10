@@ -25,6 +25,9 @@ export const ACCESS = {
   orders: { allOf: ['orders.read'] },
   newOrder: { allOf: ['orders.create'] },
   cashShifts: { anyOf: ['cash_shifts.current.read', 'cash_shifts.read'] },
+  // ADR-13: sellers may read registers (for the shift form), but the settings
+  // page is for managers, so it also needs the shift history code.
+  cashRegisters: { allOf: ['cash_registers.read', 'cash_shifts.read'] },
   customers: { allOf: ['customers.read'] },
   products: { allOf: ['products.read'] },
   stock: { allOf: ['stock.read'] },
@@ -52,6 +55,7 @@ const SECTIONS: [string, AccessRule][] = [
   ['/categories', ACCESS.categories],
   ['/suppliers', ACCESS.suppliers],
   ['/users', ACCESS.users],
+  ['/cash-registers', ACCESS.cashRegisters],
   ['/audit-logs', ACCESS.auditLogs],
 ];
 

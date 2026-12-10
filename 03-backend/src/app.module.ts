@@ -38,6 +38,7 @@ import { SuppliesModule } from './modules/supplies/supplies.module.js';
 import { WarehouseTransfersModule } from './modules/warehouse-transfers/warehouse-transfers.module.js';
 import { FiscalModule } from './modules/fiscal/fiscal.module.js';
 import { CashShiftsModule } from './modules/cash-shifts/cash-shifts.module.js';
+import { CashRegistersModule } from './modules/cash-registers/cash-registers.module.js';
 import { ShopConfigModule } from './modules/shop-config/shop-config.module.js';
 import { SuperadminModule } from './modules/superadmin/superadmin.module.js';
 import { HealthModule } from './modules/health/health.module.js';
@@ -106,6 +107,7 @@ import { HealthModule } from './modules/health/health.module.js';
     // `src/modules/orders/**`) `orders.module.ts`ga tegmasdan
     // `CashShiftsService`ni inject qila oladi.
     CashShiftsModule,
+    CashRegistersModule,
     // DE-FIX band 1 — `GET /config/receipt` (POS-02 chek rekvizitlari).
     ShopConfigModule,
     // PRM-01/02/04/06/07 — SUPERADMIN ruxsat boshqaruvi (`/superadmin/*`).

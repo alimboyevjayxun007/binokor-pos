@@ -237,3 +237,30 @@ describe('envValidationSchema — AUDIT_RETENTION_DAYS (soha mutaxassisi auditi,
     expect(error).toBeDefined();
   });
 });
+
+describe('envValidationSchema — PRINTER_TEST_ALLOWED_CIDRS (ADR-13)', () => {
+  const prod = (extra: Record<string, string> = {}) =>
+    baseEnv({ NODE_ENV: 'production', JWT_SECRET: 'a'.repeat(32), JWT_REFRESH_SECRET: 'b'.repeat(32), ...extra });
+
+  it('defaults to the loopback and private ranges outside production', () => {
+    const { error, value } = envValidationSchema.validate(baseEnv());
+    expect(error).toBeUndefined();
+    expect(value.PRINTER_TEST_ALLOWED_CIDRS).toBe('127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16');
+  });
+
+  it('defaults to empty (feature off) in production', () => {
+    const { error, value } = envValidationSchema.validate(prod());
+    expect(error).toBeUndefined();
+    expect(value.PRINTER_TEST_ALLOWED_CIDRS).toBe('');
+  });
+
+  it('accepts an explicit list, also in production', () => {
+    const { error } = envValidationSchema.validate(prod({ PRINTER_TEST_ALLOWED_CIDRS: '192.168.1.0/24, 10.10.0.0/16' }));
+    expect(error).toBeUndefined();
+  });
+
+  it.each(['192.168.1.0', '192.168.1.0/33', '300.1.1.0/24', 'lan', '192.168.1.0/24,,x'])('rejects %j', (value) => {
+    expect(envValidationSchema.validate(baseEnv({ PRINTER_TEST_ALLOWED_CIDRS: value })).error).toBeDefined();
+    expect(envValidationSchema.validate(prod({ PRINTER_TEST_ALLOWED_CIDRS: value })).error).toBeDefined();
+  });
+});

@@ -25,6 +25,8 @@ const NewOrderPage = lazy(() => import('@/features/orders/NewOrderPage'));
 const OrderDetailPage = lazy(() => import('@/features/orders/OrderDetailPage'));
 // POS-03 (ACCEPTANCE.md, E-bo'lim) — kassa smenasi (X/Z hisobot).
 const CashShiftPage = lazy(() => import('@/features/cash-shifts/CashShiftPage'));
+// ADR-13 — cash registers and store requisites.
+const CashRegistersPage = lazy(() => import('@/features/cash-registers/CashRegistersPage'));
 const CustomersPage = lazy(() => import('@/features/customers/CustomersPage'));
 const SuppliersPage = lazy(() => import('@/features/suppliers/SuppliersPage'));
 const SupplierDetailPage = lazy(() => import('@/features/suppliers/SupplierDetailPage'));
@@ -130,6 +132,7 @@ export const router = createBrowserRouter([
           { path: 'suppliers/:id', element: guarded(ACCESS.suppliers, <SupplierDetailPage />) },
           { path: 'reports', element: guarded(ACCESS.reports, <ReportsPage />) },
           { path: 'users', element: guarded(ACCESS.users, <UsersPage />) },
+          { path: 'cash-registers', element: guarded(ACCESS.cashRegisters, <CashRegistersPage />) },
           { path: 'audit-logs', element: guarded(ACCESS.auditLogs, <AuditLogsPage />) },
 
           { path: 'profile', element: page(<ProfilePage />) },

@@ -4,6 +4,12 @@
  * Kassir (SOTUVCHI + ADMIN/MENEJER) o'z omboridagi smenani ochadi/yopadi;
  * ADMIN/MENEJER qo'shimcha ravishda to'liq tarixni ko'radi va ochiq qolgan
  * smenani majburan yopishi mumkin (ACCEPTANCE.md "chekka holatlar").
+ *
+ * ADR-13: if the warehouse has active cash registers, the shift card works
+ * per register. Managers must pick one before the shift is even requested;
+ * for a seller the caller's own open shift (the backend returns it first when
+ * no `cashRegisterId` is given) preselects its register. Without registers
+ * nothing changes.
  */
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -14,6 +20,7 @@ import { qk } from '@/shared/lib/queryKeys';
 import { CASH_SHIFT_STATUS_LABEL } from '@/shared/types/domain';
 import type { Warehouse } from '@/shared/types/domain';
 import { can, isManager, useAuth } from '@/features/auth/auth.store';
+import { useCashRegisters } from '@/features/cash-registers/cash-registers.api';
 import {
   Badge, Breadcrumb, Button, Card, CardBody, CardHeader, EmptyState, Field, Input, LoadingBlock,
   Num, PageHeader, Select, Table, TableWrap,
@@ -31,6 +38,7 @@ export default function CashShiftPage() {
   const canSeeHistory = can(user, 'cash_shifts.read');
 
   const [warehouseId, setWarehouseId] = useState<number | ''>('');
+  const [registerId, setRegisterId] = useState<number | ''>('');
   const [startingCash, setStartingCash] = useState(0);
   const [actualCash, setActualCash] = useState(0);
 
@@ -42,7 +50,33 @@ export default function CashShiftPage() {
   const warehouses = warehousesQuery.data?.data ?? [];
   const effectiveWarehouseId = warehouseId !== '' ? warehouseId : warehouses[0]?.id ?? '';
 
-  const currentQuery = useCurrentCashShift(canViewCurrent ? effectiveWarehouseId : '');
+  const registersEnabled = canViewCurrent && can(user, 'cash_registers.read') && effectiveWarehouseId !== '';
+  const registersQuery = useCashRegisters(
+    { warehouseId: effectiveWarehouseId === '' ? undefined : effectiveWarehouseId },
+    registersEnabled,
+  );
+  const registersResolved = !registersEnabled || registersQuery.isSuccess || registersQuery.isError;
+  const activeRegisters = (registersQuery.data ?? []).filter((r) => r.is_active);
+  const needsRegister = activeRegisters.length > 0;
+  const isActiveRegister = (id: number | '' | null | undefined): id is number =>
+    typeof id === 'number' && activeRegisters.some((r) => r.id === id);
+
+  // Without registers this is the shift card itself; with registers it only
+  // finds a seller's own open shift. Managers get no request until they pick.
+  const plainQuery = useCurrentCashShift(
+    canViewCurrent && registersResolved && (!needsRegister || !isManager(user)) ? effectiveWarehouseId : '',
+  );
+  const ownShift = needsRegister && plainQuery.data?.opened_by === user?.id ? plainQuery.data : undefined;
+  const selectedRegisterId = isActiveRegister(registerId)
+    ? registerId
+    : isActiveRegister(ownShift?.cash_register_id) ? ownShift.cash_register_id : '';
+
+  const registerQuery = useCurrentCashShift(
+    needsRegister && selectedRegisterId !== '' ? effectiveWarehouseId : '',
+    selectedRegisterId === '' ? undefined : selectedRegisterId,
+  );
+  const currentQuery = needsRegister ? registerQuery : plainQuery;
+  const mustPickRegister = needsRegister && selectedRegisterId === '';
   const openShift = useOpenCashShift();
   const closeShift = useCloseCashShift();
   const forceClose = useForceCloseCashShift();
@@ -56,9 +90,13 @@ export default function CashShiftPage() {
   const mayCloseCurrent = canClose && (isManager(user) || current?.opened_by === user?.id);
 
   function handleOpen() {
-    if (!effectiveWarehouseId) return;
+    if (!effectiveWarehouseId || mustPickRegister) return;
     openShift.mutate(
-      { warehouse_id: effectiveWarehouseId, starting_cash: startingCash },
+      {
+        warehouse_id: effectiveWarehouseId,
+        starting_cash: startingCash,
+        ...(needsRegister && selectedRegisterId !== '' ? { cash_register_id: selectedRegisterId } : {}),
+      },
       { onSuccess: () => setStartingCash(0) },
     );
   }
@@ -79,15 +117,42 @@ export default function CashShiftPage() {
             <CardHeader title="Joriy smena" />
             <CardBody className="col gap-4">
               <Field label="Ombor">
-                <Select value={effectiveWarehouseId} onChange={(e) => setWarehouseId(Number(e.target.value))}>
+                <Select
+                  value={effectiveWarehouseId}
+                  onChange={(e) => {
+                    setWarehouseId(Number(e.target.value));
+                    setRegisterId('');
+                  }}
+                >
                   {warehouses.map((w) => (
                     <option key={w.id} value={w.id}>{w.name}</option>
                   ))}
                 </Select>
               </Field>
 
-              {warehousesQuery.isLoading || (effectiveWarehouseId !== '' && currentQuery.isLoading) ? (
+              {needsRegister ? (
+                <Field label="Kassa" htmlFor="shift-register">
+                  <Select
+                    id="shift-register"
+                    value={selectedRegisterId}
+                    onChange={(e) => setRegisterId(e.target.value ? Number(e.target.value) : '')}
+                  >
+                    <option value="">Kassani tanlang</option>
+                    {activeRegisters.map((r) => (
+                      <option key={r.id} value={r.id}>{r.name}</option>
+                    ))}
+                  </Select>
+                </Field>
+              ) : null}
+
+              {warehousesQuery.isLoading || registersQuery.isLoading || plainQuery.isLoading
+                || (effectiveWarehouseId !== '' && currentQuery.isLoading) ? (
                 <LoadingBlock label="Yuklanmoqda..." />
+              ) : mustPickRegister ? (
+                <EmptyState
+                  title="Kassani tanlang"
+                  description="Bu omborda kassalar bor: smenani ko'rish, ochish yoki yopish uchun avval kassani tanlang."
+                />
               ) : notFound || !current ? (
                 <div className="col gap-3">
                   <EmptyState
@@ -125,6 +190,12 @@ export default function CashShiftPage() {
                       {CASH_SHIFT_STATUS_LABEL[current.status]}
                     </Badge>
                   </div>
+                  {current.cash_register ? (
+                    <div className="row items-center justify-between">
+                      <span className="t-small muted">Kassa</span>
+                      <span className="t-small strong">{current.cash_register.name}</span>
+                    </div>
+                  ) : null}
                   <div className="row items-center justify-between">
                     <span className="t-small muted">Ochilgan</span>
                     <span className="t-small strong">{formatDateTime(current.opened_at)}</span>

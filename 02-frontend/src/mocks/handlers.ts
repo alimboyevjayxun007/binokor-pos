@@ -7,7 +7,7 @@
  */
 import { HttpResponse, http, delay } from 'msw';
 import {
-  DEMO_PASSWORD, auditLogs, cashShifts, customers, categories, movements, orderItems, orders,
+  DEMO_PASSWORD, auditLogs, cashRegisters, cashShifts, storeRequisites, customers, categories, movements, orderItems, orders,
   payments, products, stock, suppliers, supplierPayments, supplies, supplyItems, units, users,
   warehouses, warehouseTransfers, warehouseTransferItems, nextId,
 } from './db';
@@ -15,10 +15,12 @@ import {
   canPayCustomerDebt, maskDashboard, maskMovementMoney, maskOrderCustomer, maskOrderMoney, maskProductMoney,
   maskSalesReport, maskStockRow, maskStockSummary,
 } from './masking';
+import type { CashRegisterRow } from './db';
 import { rolePermissions } from './permissions';
+import { PRINTER_PORT_MESSAGE, isValidPrinterHost, isValidPrinterPort } from '@/features/cash-registers/printer';
 import type {
-  AuditLog, CashShift, Category, Customer, DashboardReport, Order, OrderItem, Product, SalesReport,
-  StockLevel, StockMovement, Supplier, Supply, SupplyItem, User, Warehouse, WarehouseTransfer,
+  AuditLog, CashRegister, CashShift, Category, Customer, DashboardReport, Order, OrderItem, Product, SalesReport,
+  StockLevel, StockMovement, StoreRequisites, Supplier, Supply, SupplyItem, User, Warehouse, WarehouseTransfer,
 } from '@/shared/types/domain';
 import type { PermissionCode } from '@/shared/types/permissions';
 
@@ -1635,8 +1637,12 @@ function hydrateCashShift(shift: CashShift): CashShift {
   const warehouse = warehouses.find((w) => w.id === shift.warehouse_id);
   const openedBy = users.find((u) => u.id === shift.opened_by);
   const closedBy = shift.closed_by ? users.find((u) => u.id === shift.closed_by) : null;
+  const register = shift.cash_register_id ? cashRegisters.find((r) => r.id === shift.cash_register_id) : undefined;
   return {
     ...shift,
+    cash_register: register
+      ? { id: register.id, name: register.name, paper_width: register.paper_width, printer_connection: register.printer_connection }
+      : null,
     warehouse: warehouse ? { id: warehouse.id, name: warehouse.name } : undefined,
     opened_by_user: openedBy ? { id: openedBy.id, full_name: openedBy.full_name } : undefined,
     closed_by_user: closedBy ? { id: closedBy.id, full_name: closedBy.full_name } : null,
@@ -1658,13 +1664,18 @@ function computeExpectedCash(shift: CashShift, until: string): number {
 const cashShiftHandlers = [
   http.get(`${BASE}/cash-shifts/current`, async ({ request }) => {
     await delay(150);
-    const warehouseId = Number(new URL(request.url).searchParams.get('warehouseId'));
+    const url = new URL(request.url);
+    const warehouseId = Number(url.searchParams.get('warehouseId'));
+    const registerId = Number(url.searchParams.get('cashRegisterId') ?? 0);
     const actor = sessionUser(request);
     // Same rule as the backend: only ADMIN/MENEJER see a shift opened by somebody else.
     const seesAny = actor?.role === 'ADMIN' || actor?.role === 'MENEJER';
-    const shift = cashShifts.find(
-      (s) => s.warehouse_id === warehouseId && s.status === 'OCHIQ' && (seesAny || s.opened_by === actor?.id),
+    const candidates = cashShifts.filter(
+      (s) => s.warehouse_id === warehouseId && s.status === 'OCHIQ' && (seesAny || s.opened_by === actor?.id)
+        && (!registerId || s.cash_register_id === registerId),
     );
+    // ADR-13: without `cashRegisterId` the caller's own open shift comes first.
+    const shift = (registerId ? undefined : candidates.find((s) => s.opened_by === actor?.id)) ?? candidates[0];
     if (!shift) return notFound('/cash-shifts/current', 'Bu omborda sizning ochiq kassa smenangiz topilmadi');
     return ok({ ...hydrateCashShift(shift), expected_cash: computeExpectedCash(shift, new Date().toISOString()) });
   }),
@@ -1677,10 +1688,29 @@ const cashShiftHandlers = [
 
   http.post(`${BASE}/cash-shifts`, async ({ request }) => {
     await delay(200);
-    const body = (await request.json()) as { warehouse_id: number; starting_cash?: number };
-    const existing = cashShifts.find((s) => s.warehouse_id === body.warehouse_id && s.status === 'OCHIQ');
-    if (existing) return conflict('/cash-shifts', 'Bu ombor uchun allaqachon ochiq kassa smenasi mavjud');
+    const body = (await request.json()) as { warehouse_id: number; starting_cash?: number; cash_register_id?: number };
     const actor = sessionUser(request);
+    // ADR-13: a register is required when the warehouse has active ones and
+    // must be omitted otherwise; one open shift per register and per user.
+    const active = cashRegisters.filter((r) => r.warehouse_id === body.warehouse_id && r.is_active);
+    if (active.length > 0) {
+      if (!body.cash_register_id) return fail(400, 'Bu omborda kassa tanlanishi shart', 'Bad Request', '/cash-shifts');
+      if (!active.some((r) => r.id === body.cash_register_id)) {
+        return fail(400, 'Kassa bu omborga tegishli emas yoki nofaol', 'Bad Request', '/cash-shifts');
+      }
+    } else if (body.cash_register_id) {
+      return fail(400, "Bu omborda faol kassa yo'q — kassa ko'rsatilmaydi", 'Bad Request', '/cash-shifts');
+    }
+    if (cashShifts.some((s) => s.status === 'OCHIQ' && s.opened_by === (actor?.id ?? 1))) {
+      return conflict('/cash-shifts', 'Sizda allaqachon ochiq kassa smenasi bor');
+    }
+    if (body.cash_register_id) {
+      if (cashShifts.some((s) => s.status === 'OCHIQ' && s.cash_register_id === body.cash_register_id)) {
+        return conflict('/cash-shifts', 'Bu kassada allaqachon ochiq smena bor');
+      }
+    } else if (cashShifts.some((s) => s.warehouse_id === body.warehouse_id && s.status === 'OCHIQ' && !s.cash_register_id)) {
+      return conflict('/cash-shifts', 'Bu ombor uchun allaqachon ochiq kassa smenasi mavjud');
+    }
     const nowIso = new Date().toISOString();
     const shift: CashShift = {
       id: nextId(cashShifts),
@@ -1695,6 +1725,8 @@ const cashShiftHandlers = [
       difference: null,
       status: 'OCHIQ',
       is_forced: false,
+      cash_register_id: body.cash_register_id ?? null,
+      cash_register: null,
     };
     cashShifts.push(shift);
     return ok(hydrateCashShift(shift), 201);
@@ -1952,6 +1984,171 @@ const reportHandlers = [
   }),
 ];
 
+/* ===== ADR-13: kassa apparatlari va do'kon rekvizitlari ===== */
+
+/** 403 when the session user lacks the code (unknown sessions pass, as elsewhere). */
+function lacks(request: Request, code: PermissionCode, path: string) {
+  const permissions = sessionPermissions(request);
+  if (permissions && !permissions.includes(code)) {
+    return fail(403, 'Bu amalni bajarish uchun huquqingiz yetarli emas', 'Forbidden', path);
+  }
+  return null;
+}
+
+type RegisterBody = Partial<Omit<CashRegisterRow, 'id' | 'created_at' | 'updated_at'>>;
+
+/** Adds the `warehouse` relation, as the backend does. */
+function hydrateRegister(r: CashRegisterRow): CashRegister {
+  const warehouse = warehouseOf(r.warehouse_id);
+  return { ...r, warehouse: warehouse ? { id: warehouse.id, name: warehouse.name } : null };
+}
+
+/** Same rules as the backend DTO; clears the fields of other connection types. */
+function validateRegister(r: CashRegisterRow): string | null {
+  if (!r.name?.trim()) return 'Kassa nomi kiritilmagan';
+  if (!['BROWSER', 'NETWORK', 'USB'].includes(r.printer_connection)) return "Printer ulanishi noto'g'ri";
+  if (r.paper_width !== 58 && r.paper_width !== 80) return "Qog'oz kengligi 58 yoki 80 mm bo'lishi kerak";
+  if (r.printer_connection === 'NETWORK') {
+    if (!r.printer_host || !isValidPrinterHost(r.printer_host)) return "Printer IP manzili noto'g'ri";
+    if (r.printer_port === null || !isValidPrinterPort(r.printer_port)) return PRINTER_PORT_MESSAGE;
+  }
+  if (r.printer_connection === 'USB' && !r.printer_name?.trim()) return 'USB printer nomi kiritilmagan';
+  return null;
+}
+
+function normalizeRegister(r: CashRegisterRow): CashRegisterRow {
+  const network = r.printer_connection === 'NETWORK';
+  return {
+    ...r,
+    name: r.name.trim(),
+    printer_host: network ? r.printer_host?.trim() ?? null : null,
+    printer_port: network ? r.printer_port : null,
+    printer_name: r.printer_connection === 'USB' ? r.printer_name?.trim() ?? null : null,
+  };
+}
+
+const duplicateName = (r: CashRegisterRow) =>
+  cashRegisters.some((o) => o.id !== r.id && o.warehouse_id === r.warehouse_id
+    && o.name.trim().toLowerCase() === r.name.trim().toLowerCase());
+
+/** Mock only: LAN-looking hosts "answer", everything else is unreachable. */
+const reachableHost = (host: string) => ['192.168.', '10.', '127.'].some((p) => host.startsWith(p));
+
+const cashRegisterHandlers = [
+  http.get(`${BASE}/cash-registers`, async ({ request }) => {
+    await delay(120);
+    const denied = lacks(request, 'cash_registers.read', '/cash-registers');
+    if (denied) return denied;
+    const url = new URL(request.url);
+    const warehouseId = Number(url.searchParams.get('warehouseId') ?? 0);
+    const role = sessionUser(request)?.role;
+    // SOTUVCHI only ever gets active registers.
+    const withInactive = url.searchParams.get('includeInactive') === 'true' && role !== 'SOTUVCHI';
+    const rows = cashRegisters
+      .filter((r) => (!warehouseId || r.warehouse_id === warehouseId) && (withInactive || r.is_active))
+      .sort((a, b) => a.warehouse_id - b.warehouse_id || a.name.localeCompare(b.name, 'uz'));
+    return list(rows.map(hydrateRegister), url);
+  }),
+
+  http.get(`${BASE}/cash-registers/:id`, async ({ request, params }) => {
+    await delay(100);
+    const denied = lacks(request, 'cash_registers.read', `/cash-registers/${params.id}`);
+    if (denied) return denied;
+    const register = cashRegisters.find((r) => r.id === Number(params.id));
+    // SOTUVCHI never sees a deactivated register.
+    const hidden = register && !register.is_active && sessionUser(request)?.role === 'SOTUVCHI';
+    if (!register || hidden) return notFound(`/cash-registers/${params.id}`, 'Kassa topilmadi');
+    return ok(hydrateRegister(register));
+  }),
+
+  http.post(`${BASE}/cash-registers`, async ({ request }) => {
+    await delay(200);
+    const path = '/cash-registers';
+    const denied = lacks(request, 'cash_registers.manage', path);
+    if (denied) return denied;
+    const body = (await request.json()) as RegisterBody;
+    if (!warehouses.some((w) => w.id === body.warehouse_id)) return fail(400, 'Ombor tanlanmagan', 'Bad Request', path);
+    const nowIso = new Date().toISOString();
+    const draft: CashRegisterRow = {
+      id: nextId(cashRegisters), warehouse_id: body.warehouse_id ?? 0, name: body.name ?? '',
+      printer_connection: body.printer_connection ?? 'BROWSER', printer_host: body.printer_host ?? null,
+      printer_port: body.printer_port ?? null, printer_name: body.printer_name ?? null,
+      paper_width: body.paper_width ?? 80, serial_number: body.serial_number ?? null,
+      fiscal_module_number: body.fiscal_module_number ?? null, is_active: true, created_at: nowIso, updated_at: nowIso,
+    };
+    const error = validateRegister(draft);
+    if (error) return fail(400, error, 'Bad Request', path);
+    const register = normalizeRegister(draft);
+    if (duplicateName(register)) return conflict(path, 'Bu omborda shu nomli kassa allaqachon bor');
+    cashRegisters.push(register);
+    return ok(hydrateRegister(register), 201);
+  }),
+
+  http.patch(`${BASE}/cash-registers/:id`, async ({ request, params }) => {
+    await delay(200);
+    const path = `/cash-registers/${params.id}`;
+    const denied = lacks(request, 'cash_registers.manage', path);
+    if (denied) return denied;
+    const index = cashRegisters.findIndex((r) => r.id === Number(params.id));
+    const current = cashRegisters[index];
+    if (!current) return notFound(path, 'Kassa topilmadi');
+    const { warehouse_id: _ignored, ...body } = (await request.json()) as RegisterBody;
+    if (body.is_active === false && current.is_active
+      && cashShifts.some((s) => s.status === 'OCHIQ' && s.cash_register_id === current.id)) {
+      return conflict(path, 'Bu kassada ochiq smena bor — nofaol qilishdan oldin smenani yoping');
+    }
+    const draft: CashRegisterRow = { ...current, ...body, updated_at: new Date().toISOString() };
+    const error = validateRegister(draft);
+    if (error) return fail(400, error, 'Bad Request', path);
+    const register = normalizeRegister(draft);
+    if (duplicateName(register)) return conflict(path, 'Bu omborda shu nomli kassa allaqachon bor');
+    cashRegisters[index] = register;
+    return ok(hydrateRegister(register));
+  }),
+
+  http.post(`${BASE}/cash-registers/:id/test-print`, async ({ request, params }) => {
+    await delay(300);
+    const path = `/cash-registers/${params.id}/test-print`;
+    const denied = lacks(request, 'cash_registers.manage', path);
+    if (denied) return denied;
+    const register = cashRegisters.find((r) => r.id === Number(params.id));
+    if (!register) return notFound(path, 'Kassa topilmadi');
+    if (register.printer_connection !== 'NETWORK' || !register.printer_host || !register.printer_port) {
+      return fail(400, 'Bu kassa tarmoq printeriga ulanmagan', 'Bad Request', path);
+    }
+    const address = `${register.printer_host}:${register.printer_port}`;
+    if (!reachableHost(register.printer_host)) {
+      return fail(502, `Printerga ulanib bo'lmadi: ${address}`, 'Bad Gateway', path);
+    }
+    return ok({ ok: true });
+  }),
+];
+
+const storeHandlers = [
+  http.get(`${BASE}/store/requisites`, async () => {
+    await delay(100);
+    return ok({ ...storeRequisites });
+  }),
+
+  http.patch(`${BASE}/store/requisites`, async ({ request }) => {
+    await delay(200);
+    const path = '/store/requisites';
+    const denied = lacks(request, 'stores.requisites.manage', path);
+    if (denied) return denied;
+    const body = (await request.json()) as Partial<StoreRequisites>;
+    const clean = (v: string | null | undefined) => (v?.trim() ? v.trim() : null);
+    const inn = body.inn === undefined ? storeRequisites.inn : clean(body.inn);
+    if (inn !== null && !/^(\d{9}|\d{14})$/.test(inn)) {
+      return fail(400, "STIR 9 ta yoki PINFL 14 ta raqamdan iborat bo'lishi kerak", 'Bad Request', path);
+    }
+    storeRequisites.inn = inn;
+    if (body.legal_name !== undefined) storeRequisites.legal_name = clean(body.legal_name);
+    if (body.address !== undefined) storeRequisites.address = clean(body.address);
+    if (body.phone !== undefined) storeRequisites.phone = clean(body.phone);
+    return ok({ ...storeRequisites });
+  }),
+];
+
 /**
  * DE-FIX band 1 (POS-02) — `GET /config/receipt`. Mock rejimda do'kon
  * haqiqiy ro'yxatdan o'tmagani uchun rekvizitlar "sozlanmagan" holatda
@@ -1959,14 +2156,20 @@ const reportHandlers = [
  * STIR/raqam hech qachon ko'rsatilmaydi).
  */
 const shopConfigHandlers = [
-  http.get(`${BASE}/config/receipt`, async () => {
+  http.get(`${BASE}/config/receipt`, async ({ request }) => {
     await delay(100);
+    // ADR-13: requisites come from the store; register fields from `?cashRegisterId=`.
+    const registerId = Number(new URL(request.url).searchParams.get('cashRegisterId') ?? 0);
+    const register = registerId ? cashRegisters.find((r) => r.id === registerId) : undefined;
     return ok({
-      legal_name: 'BINOKOR',
-      inn: null,
-      address: null,
-      phone: null,
-      fiscal_module_number: null,
+      legal_name: storeRequisites.legal_name ?? 'BINOKOR',
+      inn: storeRequisites.inn,
+      address: storeRequisites.address,
+      phone: storeRequisites.phone,
+      fiscal_module_number: register?.fiscal_module_number ?? null,
+      serial_number: register?.serial_number ?? null,
+      paper_width: register?.paper_width ?? null,
+      cash_register_name: register?.name ?? null,
     });
   }),
 ];
@@ -1983,6 +2186,8 @@ export const handlers = [
   ...customerHandlers,
   ...orderHandlers,
   ...cashShiftHandlers,
+  ...cashRegisterHandlers,
+  ...storeHandlers,
   ...fiscalHandlers,
   ...reportHandlers,
   ...shopConfigHandlers,

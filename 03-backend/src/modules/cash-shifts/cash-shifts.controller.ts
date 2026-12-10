@@ -30,17 +30,24 @@ export class CashShiftsController {
   @Get('current')
   @RequirePermission('cash_shifts.current.read')
   @ApiQuery({ name: 'warehouseId', required: true, type: Number })
+  @ApiQuery({ name: 'cashRegisterId', required: false, type: Number, description: "ADR-13 — kassa bo'yicha filtr" })
   @ApiOperation({ summary: "Joriy ochiq smena — X-hisobot (yopmaydi)" })
   @ApiResponse({ status: 404, description: 'Bu omborda sizning ochiq kassa smenangiz topilmadi' })
-  current(@Query('warehouseId', ParseIntPipe) warehouseId: number, @CurrentUser() user: AuthUser) {
-    return this.cashShifts.current(warehouseId, user);
+  current(
+    @Query('warehouseId', ParseIntPipe) warehouseId: number,
+    @CurrentUser() user: AuthUser,
+    @Query('cashRegisterId', new ParseIntPipe({ optional: true })) cashRegisterId?: number,
+  ) {
+    return this.cashShifts.current(warehouseId, user, cashRegisterId);
   }
 
   @Post()
   @RequirePermission('cash_shifts.open')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Kassa smenasini ochish' })
-  @ApiResponse({ status: 409, description: 'Bu ombor uchun allaqachon ochiq kassa smenasi mavjud' })
+  @ApiResponse({ status: 400, description: "Omborda faol kassa bor, lekin kassa tanlanmagan; kassa boshqa omborniki yoki nofaol" })
+  @ApiResponse({ status: 404, description: 'Kassa topilmadi' })
+  @ApiResponse({ status: 409, description: 'Ombor/kassada yoki foydalanuvchida allaqachon ochiq smena bor' })
   open(@Body() dto: OpenCashShiftDto, @CurrentUser() user: AuthUser) {
     return this.cashShifts.open(dto, user);
   }

@@ -186,6 +186,7 @@ describe('AppLayout — sidebar havolalari (rol matritsasi)', () => {
     expect(screen.getByText('Kategoriyalar')).toBeInTheDocument();
     expect(screen.getByText('Hisobotlar')).toBeInTheDocument();
     expect(screen.getByText('Foydalanuvchilar')).toBeInTheDocument();
+    expect(screen.getByText('Kassa apparatlari')).toBeInTheDocument();
   });
 
   it('MENEJER — "Foydalanuvchilar"dan boshqa boshqaruv havolalari ko\'rinadi', async () => {
@@ -196,6 +197,7 @@ describe('AppLayout — sidebar havolalari (rol matritsasi)', () => {
     expect(screen.getByText('Kategoriyalar')).toBeInTheDocument();
     expect(screen.getByText('Hisobotlar')).toBeInTheDocument();
     expect(screen.queryByText('Foydalanuvchilar')).not.toBeInTheDocument();
+    expect(screen.getByText('Kassa apparatlari')).toBeInTheDocument();
   });
 
   it("OMBORCHI — boshqaruv havolalarining HECH BIRI ko'rinmaydi", async () => {
@@ -206,6 +208,7 @@ describe('AppLayout — sidebar havolalari (rol matritsasi)', () => {
     expect(screen.queryByText('Kategoriyalar')).not.toBeInTheDocument();
     expect(screen.queryByText('Hisobotlar')).not.toBeInTheDocument();
     expect(screen.queryByText('Foydalanuvchilar')).not.toBeInTheDocument();
+    expect(screen.queryByText('Kassa apparatlari')).not.toBeInTheDocument();
     // Hammaga ochiq havolalar saqlanadi
     expect(screen.getByText('Mahsulotlar')).toBeInTheDocument();
   });
@@ -218,6 +221,8 @@ describe('AppLayout — sidebar havolalari (rol matritsasi)', () => {
     expect(screen.queryByText('Kategoriyalar')).not.toBeInTheDocument();
     expect(screen.queryByText('Hisobotlar')).not.toBeInTheDocument();
     expect(screen.queryByText('Foydalanuvchilar')).not.toBeInTheDocument();
+    // ADR-13: sellers read registers for the shift form, but get no settings page.
+    expect(screen.queryByText('Kassa apparatlari')).not.toBeInTheDocument();
     expect(screen.getByText('Mahsulotlar')).toBeInTheDocument();
   });
 });

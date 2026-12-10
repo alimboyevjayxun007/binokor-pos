@@ -1,11 +1,11 @@
 import {
-  ConflictException, ForbiddenException, Injectable, NotFoundException,
+  BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException,
 } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
 import {
-  CashShift, Payment, PaymentMethod, PaymentType, User, UserRole,
+  CashRegister, CashShift, Payment, PaymentMethod, PaymentType, User, UserRole, Warehouse,
 } from '../../database/entities/index.js';
 import { addStableOrder, paginated, type AuthUser, type ListMeta, type PaginationDto } from '../../common/index.js';
 import type { CloseCashShiftDto, OpenCashShiftDto } from './dto/cash-shift.dto.js';
@@ -14,9 +14,26 @@ import type { CloseCashShiftDto, OpenCashShiftDto } from './dto/cash-shift.dto.j
 
 type UserBrief = Pick<User, 'id' | 'full_name'>;
 
+/** ADR-13 — the register a shift runs on, as printed on receipts. */
+export type CashRegisterBrief = Pick<CashRegister, 'id' | 'name' | 'paper_width' | 'printer_connection'>;
+
+export const CASH_SHIFT_MESSAGES = {
+  warehouseHasOpenShift: 'Bu ombor uchun allaqachon ochiq kassa smenasi mavjud',
+  registerHasOpenShift: 'Bu kassada allaqachon ochiq smena mavjud',
+  userHasOpenShift: 'Sizda allaqachon ochiq kassa smenasi bor — yangisini ochishdan oldin uni yoping',
+  registerRequired: 'Bu omborda kassa apparatlari bor — smena ochish uchun kassani tanlang',
+  registerNotExpected: "Bu omborda faol kassa apparati yo'q — smena kassasiz ochiladi",
+  registerNotFound: 'Kassa topilmadi',
+  registerOtherWarehouse: 'Tanlangan kassa bu omborga tegishli emas',
+  registerInactive: 'Tanlangan kassa nofaol',
+  warehouseNotFound: 'Ombor topilmadi',
+  ownRegisterShiftRequired: "Naqd sotuv uchun avval o'z kassangizda smena oching",
+} as const;
+
 export interface CashShiftDetail {
   id: number;
   warehouse_id: number;
+  cash_register_id: number | null;
   opened_by: number;
   opened_at: Date;
   starting_cash: number;
@@ -29,6 +46,7 @@ export interface CashShiftDetail {
   status: 'OCHIQ' | 'YOPIQ';
   is_forced: boolean;
   warehouse?: { id: number; name: string };
+  cash_register: CashRegisterBrief | null;
   opened_by_user?: UserBrief;
   closed_by_user?: UserBrief | null;
 }
@@ -51,16 +69,33 @@ export class CashShiftsService {
     @InjectRepository(Payment) private readonly payments: Repository<Payment>,
     private readonly config: ConfigService,
     @InjectDataSource() private readonly dataSource: DataSource,
+    @InjectRepository(CashRegister) private readonly registers: Repository<CashRegister>,
   ) {}
 
   /**
    * `OrdersService.create()` dan chaqiriladi (naqd to'lovli YANGI sotuvdan
    * OLDIN). `CASH_SHIFT_REQUIRED` standart `false` — chaqirilsa ham hech
    * narsa qilmaydi (regress yo'q).
+   *
+   * ADR-13 — in a warehouse with an active register the seller needs an open
+   * shift of their OWN there (register shifts count only their opener's cash,
+   * see `computeExpectedCash`); a warehouse without registers keeps the old
+   * rule: any open shift in the warehouse is enough.
    */
-  async assertCashSaleAllowed(warehouseId: number, storeId: number | null): Promise<void> {
+  async assertCashSaleAllowed(warehouseId: number, storeId: number | null, userId: number): Promise<void> {
     const required = this.config.get<boolean>('cashShiftRequired') ?? false;
     if (!required) return;
+
+    const activeRegisters = await this.registers.count({
+      where: { store_id: storeId ?? -1, warehouse_id: warehouseId, is_active: true },
+    });
+    if (activeRegisters > 0) {
+      const own = await this.repo.findOne({
+        where: { warehouse_id: warehouseId, store_id: storeId ?? -1, status: 'OCHIQ', opened_by: userId },
+      });
+      if (!own) throw new ConflictException(CASH_SHIFT_MESSAGES.ownRegisterShiftRequired);
+      return;
+    }
 
     const open = await this.repo.findOne({ where: { warehouse_id: warehouseId, store_id: storeId ?? -1, status: 'OCHIQ' } });
     if (!open) {
@@ -70,45 +105,110 @@ export class CashShiftsService {
     }
   }
 
-  /** `POST /cash-shifts` — smenani ochish. Bir ombor uchun faqat bitta OCHIQ smena. */
+  /**
+   * `POST /cash-shifts` — open a shift (ADR-13).
+   *
+   * A warehouse with at least one active register requires `cash_register_id`
+   * (active, same warehouse, current store); a warehouse without one must not
+   * get it and keeps the old rule (one open shift per warehouse). In both cases
+   * a register holds one open shift and a user holds one open shift.
+   *
+   * The checks below give the usual case a precise message; concurrent requests
+   * are settled by the partial UNIQUE indexes `uq_cash_shifts_one_open_per_*`
+   * (`31-cash-registers.sql`), whose 23505 becomes a 409 in `http-exception.filter.ts`.
+   */
   async open(dto: OpenCashShiftDto, currentUser: AuthUser): Promise<CashShiftDetail> {
     const storeId = currentUser.storeId ?? -1;
-    const existing = await this.repo.findOne({ where: { warehouse_id: dto.warehouse_id, store_id: storeId, status: 'OCHIQ' } });
-    if (existing) {
-      throw new ConflictException('Bu ombor uchun allaqachon ochiq kassa smenasi mavjud');
+    const shiftId = await this.dataSource.transaction(async (manager) => {
+      const shifts = manager.getRepository(CashShift);
+      const registerId = await this.resolveRegisterForOpen(dto, storeId, manager);
+
+      if (registerId === null) {
+        const existing = await shifts.findOne({
+          where: { warehouse_id: dto.warehouse_id, store_id: storeId, status: 'OCHIQ', cash_register_id: IsNull() },
+        });
+        if (existing) throw new ConflictException(CASH_SHIFT_MESSAGES.warehouseHasOpenShift);
+      } else {
+        const existing = await shifts.findOne({ where: { cash_register_id: registerId, status: 'OCHIQ' } });
+        if (existing) throw new ConflictException(CASH_SHIFT_MESSAGES.registerHasOpenShift);
+      }
+      const own = await shifts.findOne({ where: { opened_by: currentUser.id, status: 'OCHIQ' } });
+      if (own) throw new ConflictException(CASH_SHIFT_MESSAGES.userHasOpenShift);
+
+      const saved = await shifts.save(
+        shifts.create({
+          store_id: storeId,
+          warehouse_id: dto.warehouse_id,
+          cash_register_id: registerId,
+          opened_by: currentUser.id,
+          starting_cash: dto.starting_cash ?? 0,
+          status: 'OCHIQ',
+        }),
+      );
+      return saved.id;
+    });
+    return this.loadDetail(shiftId, storeId);
+  }
+
+  /**
+   * The register the new shift is bound to, or `null` for a warehouse without
+   * active registers. Runs inside the `open()` transaction and takes share
+   * locks that serialise it with `CashRegistersService`:
+   *   - with a register: the register row `FOR SHARE` (a concurrent
+   *     deactivation holds `FOR UPDATE` and is seen before we decide);
+   *   - without one: the warehouse row `FOR SHARE` (creating the first
+   *     register holds it `FOR UPDATE`), then the active registers are counted.
+   */
+  private async resolveRegisterForOpen(dto: OpenCashShiftDto, storeId: number, manager: EntityManager): Promise<number | null> {
+    const registers = manager.getRepository(CashRegister);
+    const requested = dto.cash_register_id ?? null;
+    if (requested === null) {
+      const warehouse = await manager.getRepository(Warehouse).findOne({
+        where: { id: dto.warehouse_id, store_id: storeId },
+        lock: { mode: 'pessimistic_read' },
+      });
+      if (!warehouse) throw new NotFoundException(CASH_SHIFT_MESSAGES.warehouseNotFound);
+      const active = await registers.count({
+        where: { store_id: storeId, warehouse_id: dto.warehouse_id, is_active: true },
+      });
+      if (active > 0) throw new BadRequestException(CASH_SHIFT_MESSAGES.registerRequired);
+      return null;
     }
 
-    // DB qisman UNIQUE indeksi (`uq_cash_shifts_one_open_per_warehouse`,
-    // `22-cash-shifts.sql`) parallel "ochish" so'rovlarini 23505/409 bilan
-    // rad etadi (`http-exception.filter.ts`) — yuqoridagi tekshiruv faqat
-    // oddiy holatda tezkor/aniq xabar beradi.
-    const shift = await this.repo.save(
-      this.repo.create({
-        store_id: storeId,
-        warehouse_id: dto.warehouse_id,
-        opened_by: currentUser.id,
-        starting_cash: dto.starting_cash ?? 0,
-        status: 'OCHIQ',
-      }),
-    );
-    return this.loadDetail(shift.id, storeId);
+    const register = await registers.findOne({
+      where: { id: requested, store_id: storeId },
+      lock: { mode: 'pessimistic_read' },
+    });
+    if (!register) throw new NotFoundException(CASH_SHIFT_MESSAGES.registerNotFound);
+    if (register.warehouse_id !== dto.warehouse_id) throw new BadRequestException(CASH_SHIFT_MESSAGES.registerOtherWarehouse);
+    if (!register.is_active) {
+      const active = await registers.count({
+        where: { store_id: storeId, warehouse_id: dto.warehouse_id, is_active: true },
+      });
+      throw new BadRequestException(active > 0 ? CASH_SHIFT_MESSAGES.registerInactive : CASH_SHIFT_MESSAGES.registerNotExpected);
+    }
+    return register.id;
   }
 
   /**
    * `GET /cash-shifts/current?warehouseId=` — X-hisobot: joriy OCHIQ
    * smenaning kutilgan naqd summasi JONLI hisoblanadi, smena YOPILMAYDI.
+   * ADR-13 — `cashRegisterId` narrows it to the shift of one register.
+   * Without it the caller's own open shift wins; ADMIN/MENEJER without one get
+   * the most recently opened shift of the warehouse (deterministic order).
    */
-  async current(warehouseId: number, currentUser: AuthUser): Promise<CashShiftDetail> {
+  async current(warehouseId: number, currentUser: AuthUser, cashRegisterId?: number): Promise<CashShiftDetail> {
     const storeId = currentUser.storeId ?? -1;
     // Everyone except ADMIN/MENEJER sees only the shift they opened themselves: a colleague's
     // open shift (and its cash figures) is not theirs to read.
     const seesAny = currentUser.role === UserRole.ADMIN || currentUser.role === UserRole.MENEJER;
-    const shift = await this.repo.findOne({
-      where: {
-        warehouse_id: warehouseId, store_id: storeId, status: 'OCHIQ',
-        ...(seesAny ? {} : { opened_by: currentUser.id }),
-      },
-    });
+    const where = {
+      warehouse_id: warehouseId, store_id: storeId, status: 'OCHIQ' as const,
+      ...(cashRegisterId !== undefined ? { cash_register_id: cashRegisterId } : {}),
+    };
+    const order = { opened_at: 'DESC', id: 'DESC' } as const;
+    let shift = await this.repo.findOne({ where: { ...where, opened_by: currentUser.id }, order });
+    if (!shift && seesAny) shift = await this.repo.findOne({ where, order });
     if (!shift) throw new NotFoundException('Bu omborda sizning ochiq kassa smenangiz topilmadi');
 
     const expectedCash = await this.computeExpectedCash(shift, new Date());
@@ -218,6 +318,7 @@ export class CashShiftsService {
     const qb = this.repo
       .createQueryBuilder('cs')
       .leftJoinAndSelect('cs.warehouse', 'warehouse')
+      .leftJoinAndSelect('cs.cash_register', 'cash_register')
       .leftJoinAndSelect('cs.opened_by_user', 'opened_by_user')
       .leftJoinAndSelect('cs.closed_by_user', 'closed_by_user')
       // MT-02/MT-03 — `storeId` FAQAT tokendan.
@@ -238,7 +339,7 @@ export class CashShiftsService {
   private async loadDetail(id: number, storeId: number | null, manager?: EntityManager): Promise<CashShiftDetail> {
     const shift = await (manager ? manager.getRepository(CashShift) : this.repo).findOne({
       where: { id, store_id: storeId ?? -1 },
-      relations: { warehouse: true, opened_by_user: true, closed_by_user: true },
+      relations: { warehouse: true, cash_register: true, opened_by_user: true, closed_by_user: true },
     });
     if (!shift) throw new NotFoundException('Kassa smenasi topilmadi');
     return this.toDetail(shift);
@@ -248,6 +349,7 @@ export class CashShiftsService {
     return {
       id: shift.id,
       warehouse_id: shift.warehouse_id,
+      cash_register_id: shift.cash_register_id ?? null,
       opened_by: shift.opened_by,
       opened_at: shift.opened_at,
       starting_cash: shift.starting_cash,
@@ -259,6 +361,14 @@ export class CashShiftsService {
       status: shift.status,
       is_forced: shift.is_forced,
       warehouse: shift.warehouse ? { id: shift.warehouse.id, name: shift.warehouse.name } : undefined,
+      cash_register: shift.cash_register
+        ? {
+          id: shift.cash_register.id,
+          name: shift.cash_register.name,
+          paper_width: shift.cash_register.paper_width,
+          printer_connection: shift.cash_register.printer_connection,
+        }
+        : null,
       opened_by_user: shift.opened_by_user
         ? { id: shift.opened_by_user.id, full_name: shift.opened_by_user.full_name }
         : undefined,
@@ -276,7 +386,7 @@ export class CashShiftsService {
    * (sotuv/to'lov yozuvlari o'zgartirilmaydi, D3/E2 kesimiga tegilmaydi).
    */
   private async computeExpectedCash(shift: CashShift, until: Date, manager?: EntityManager): Promise<number> {
-    const rows = await (manager ? manager.getRepository(Payment) : this.payments)
+    const qb = (manager ? manager.getRepository(Payment) : this.payments)
       .createQueryBuilder('p')
       .innerJoin('p.order', 'o')
       .select('p.type', 'type')
@@ -284,9 +394,15 @@ export class CashShiftsService {
       .where('o.warehouse_id = :warehouseId', { warehouseId: shift.warehouse_id })
       .andWhere('p.method = :method', { method: PaymentMethod.NAQD })
       .andWhere('p.paid_at >= :from', { from: shift.opened_at })
-      .andWhere('p.paid_at <= :to', { to: until })
-      .groupBy('p.type')
-      .getRawMany<{ type: PaymentType; total: string }>();
+      .andWhere('p.paid_at <= :to', { to: until });
+    // ADR-13 — several register shifts can be open in one warehouse; each counts
+    // only the cash its own cashier took (a user holds one open shift, so the
+    // attribution is unambiguous). Shifts without a register keep the
+    // warehouse-wide sum.
+    if (shift.cash_register_id !== null && shift.cash_register_id !== undefined) {
+      qb.andWhere('p.user_id = :cashierId', { cashierId: shift.opened_by });
+    }
+    const rows = await qb.groupBy('p.type').getRawMany<{ type: PaymentType; total: string }>();
 
     let tolov = 0;
     let qaytarish = 0;

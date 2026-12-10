@@ -769,7 +769,9 @@ CREATE TABLE IF NOT EXISTS cash_shifts (
     actual_cash numeric(14,2),
     difference numeric(14,2),
     status varchar(10) NOT NULL DEFAULT 'OCHIQ',
-    is_forced boolean NOT NULL DEFAULT false
+    is_forced boolean NOT NULL DEFAULT false,
+    -- ADR-13: FK to cash_registers is added in the ADR-13 section at the end of this file.
+    cash_register_id integer
 );
 DO $$
 BEGIN
@@ -777,8 +779,9 @@ BEGIN
     ALTER TABLE cash_shifts ADD CONSTRAINT chk_cash_shifts_status CHECK (status IN ('OCHIQ', 'YOPIQ'));
   END IF;
 END $$;
+-- ADR-13: the per-warehouse rule covers shifts without a register only.
 CREATE UNIQUE INDEX IF NOT EXISTS uq_cash_shifts_one_open_per_warehouse
-  ON cash_shifts (warehouse_id) WHERE status = 'OCHIQ';
+  ON cash_shifts (warehouse_id) WHERE status = 'OCHIQ' AND cash_register_id IS NULL;
 CREATE INDEX IF NOT EXISTS idx_cash_shifts_warehouse ON cash_shifts (warehouse_id);
 CREATE INDEX IF NOT EXISTS idx_cash_shifts_status ON cash_shifts (status);
 COMMENT ON TABLE cash_shifts IS
@@ -1171,7 +1174,7 @@ CREATE INDEX IF NOT EXISTS idx_user_permissions_permission_code ON user_permissi
 CREATE INDEX IF NOT EXISTS idx_user_permissions_granted_by ON user_permissions (granted_by);
 
 -- -----------------------------------------------------------------------------
--- 4) Seed — permissions (50 kod) + role_permissions (125 bog'lanish) —
+-- 4) Seed — permissions (53 kod) + role_permissions (130 bog'lanish) —
 --    `28-permissions-model.sql` bilan AYNAN bir xil ro'yxat.
 -- -----------------------------------------------------------------------------
 INSERT INTO permissions (code, description) VALUES
@@ -1221,6 +1224,10 @@ INSERT INTO permissions (code, description) VALUES
     ('fiscal.retry', 'Fiskal operatorga qayta urinish'),
     ('shop_config.read', 'Chek rekvizitlari (do''kon STIR/INN, manzil, telefon)'),
     ('users.manage', 'Foydalanuvchilarni boshqarish (do''kon darajasida)'),
+    -- ADR-13 (31-cash-registers.sql)
+    ('cash_registers.read', 'Kassa apparatlari ro''yxati va tafsiloti'),
+    ('cash_registers.manage', 'Kassa apparatini qo''shish/tahrirlash/nofaol qilish, printer sinovi'),
+    ('stores.requisites.manage', 'Do''kon rekvizitlarini (rasmiy nomi, STIR/JSHSHIR, manzil, telefon) tahrirlash'),
     ('platform.stores.manage', 'Do''konlarni platforma darajasida boshqarish (SUPERADMIN, SA bosqichi — hali yozilmagan)'),
     ('platform.users.manage', 'Platformadagi barcha foydalanuvchilarni ko''rish/boshqarish (SUPERADMIN, SA bosqichi — hali yozilmagan)'),
     ('platform.permissions.manage', 'Foydalanuvchi darajasidagi granular ruxsatlarni boshqarish (PRM-02/06)'),
@@ -1293,6 +1300,10 @@ SELECT role::users_role_enum, code FROM (VALUES
     ('ADMIN','shop_config.read'),('MENEJER','shop_config.read'),('OMBORCHI','shop_config.read'),('SOTUVCHI','shop_config.read'),
     -- users
     ('ADMIN','users.manage'),
+    -- ADR-13 (31-cash-registers.sql)
+    ('ADMIN','cash_registers.read'),('MENEJER','cash_registers.read'),('SOTUVCHI','cash_registers.read'),
+    ('ADMIN','cash_registers.manage'),
+    ('ADMIN','stores.requisites.manage'),
     -- SUPERADMIN-only platforma kodlari (B.1 — hali SA/AUD kod yo'q, lekin
     -- kod maydoni band qilinadi; `platform.permissions.manage` ESA
     -- amalda ishlatiladi, PRM-02/06).
@@ -1338,3 +1349,113 @@ DO $$ BEGIN
     END IF;
 END $$;
 
+-- =============================================================================
+-- ADR-13 — kassa apparatlari (`31-cash-registers.sql` bilan AYNAN mos,
+-- idempotent). Ruxsat kodlari (`cash_registers.*`, `stores.requisites.manage`)
+-- yuqoridagi PRM seed ro'yxatlariga qo'shilgan.
+-- =============================================================================
+
+-- -----------------------------------------------------------------------------
+-- 1) cash_registers
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS cash_registers (
+    id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    store_id integer NOT NULL,
+    warehouse_id integer NOT NULL,
+    name character varying(100) NOT NULL,
+    printer_connection character varying(10) NOT NULL DEFAULT 'BROWSER',
+    printer_host character varying(255),
+    printer_port integer,
+    printer_name character varying(100),
+    paper_width smallint NOT NULL DEFAULT 80,
+    serial_number character varying(50),
+    fiscal_module_number character varying(50),
+    is_active boolean NOT NULL DEFAULT true,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_cash_registers_store') THEN
+        ALTER TABLE cash_registers ADD CONSTRAINT fk_cash_registers_store
+            FOREIGN KEY (store_id) REFERENCES stores(id) ON DELETE RESTRICT;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_cash_registers_warehouse') THEN
+        ALTER TABLE cash_registers ADD CONSTRAINT fk_cash_registers_warehouse
+            FOREIGN KEY (warehouse_id) REFERENCES warehouses(id) ON DELETE RESTRICT;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'uq_cash_registers_warehouse_name') THEN
+        ALTER TABLE cash_registers ADD CONSTRAINT uq_cash_registers_warehouse_name UNIQUE (warehouse_id, name);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_cash_registers_printer_connection') THEN
+        ALTER TABLE cash_registers ADD CONSTRAINT chk_cash_registers_printer_connection
+            CHECK (printer_connection IN ('BROWSER', 'NETWORK', 'USB'));
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_cash_registers_printer_port') THEN
+        ALTER TABLE cash_registers ADD CONSTRAINT chk_cash_registers_printer_port
+            CHECK (printer_port BETWEEN 9100 AND 9109);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_cash_registers_network_target') THEN
+        ALTER TABLE cash_registers ADD CONSTRAINT chk_cash_registers_network_target
+            CHECK (printer_connection <> 'NETWORK' OR (printer_host IS NOT NULL AND printer_port IS NOT NULL));
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_cash_registers_usb_name') THEN
+        ALTER TABLE cash_registers ADD CONSTRAINT chk_cash_registers_usb_name
+            CHECK (printer_connection <> 'USB' OR printer_name IS NOT NULL);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_cash_registers_paper_width') THEN
+        ALTER TABLE cash_registers ADD CONSTRAINT chk_cash_registers_paper_width
+            CHECK (paper_width IN (58, 80));
+    END IF;
+END $$;
+
+-- One index per foreign key column (structural invariant 6.2).
+CREATE INDEX IF NOT EXISTS idx_cash_registers_store ON cash_registers (store_id);
+CREATE INDEX IF NOT EXISTS idx_cash_registers_warehouse ON cash_registers (warehouse_id);
+
+COMMENT ON TABLE cash_registers IS
+    'ADR-13 — kassa apparati (do''kon va ombor bo''yicha). O''chirilmaydi, faqat nofaol qilinadi.';
+
+-- RLS — same `store_isolation` policy as every store-scoped table.
+ALTER TABLE cash_registers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cash_registers FORCE ROW LEVEL SECURITY;
+DO $$ BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'cash_registers'
+          AND policyname = 'store_isolation'
+    ) THEN
+        CREATE POLICY store_isolation ON cash_registers USING (
+            current_setting('app.bypass_rls', true) = 'on' OR
+            store_id = NULLIF(current_setting('app.current_store_id', true), '')::int
+        );
+    END IF;
+END $$;
+
+-- -----------------------------------------------------------------------------
+-- 2) cash_shifts.cash_register_id + open-shift uniqueness
+-- -----------------------------------------------------------------------------
+ALTER TABLE cash_shifts ADD COLUMN IF NOT EXISTS cash_register_id integer;
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_cash_shifts_cash_register') THEN
+        ALTER TABLE cash_shifts ADD CONSTRAINT fk_cash_shifts_cash_register
+            FOREIGN KEY (cash_register_id) REFERENCES cash_registers(id) ON DELETE RESTRICT;
+    END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS idx_cash_shifts_cash_register ON cash_shifts (cash_register_id);
+
+-- `uq_cash_shifts_one_open_per_warehouse` is created in its final form (only
+-- shifts without a register) next to the cash_shifts table above.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_cash_shifts_one_open_per_register
+    ON cash_shifts (cash_register_id) WHERE status = 'OCHIQ' AND cash_register_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_cash_shifts_one_open_per_user
+    ON cash_shifts (opened_by) WHERE status = 'OCHIQ';
+
+-- -----------------------------------------------------------------------------
+-- 4) binokor_app grants (explicit, like 28-permissions-model.sql)
+-- -----------------------------------------------------------------------------
+DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'binokor_app') THEN
+        GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON cash_registers TO binokor_app;
+        GRANT USAGE, SELECT ON cash_registers_id_seq TO binokor_app;
+    END IF;
+END $$;

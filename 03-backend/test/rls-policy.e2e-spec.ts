@@ -119,6 +119,8 @@ describe('MT-06/MT-09 — RLS strukturaviy muvofiqlik (e2e)', () => {
       // (`permissions`/`role_permissions` esa GLOBAL — store_id yo'q,
       // shuning uchun bu ro'yxatda YO'Q).
       'user_permissions',
+      // ADR-13 (31-cash-registers.sql) — kassa apparatlari, do'kon-skopli.
+      'cash_registers',
       // audit_logs — store_id BOR, lekin RLS'dan istisno (yuqoridagi testlar).
       'audit_logs',
     ]);

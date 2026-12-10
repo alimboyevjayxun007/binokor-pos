@@ -82,10 +82,18 @@ export const qk = {
   cashShifts: {
     all: () => ['cash-shifts'] as const,
     list: (params?: ListParams) => ['cash-shifts', 'list', params ?? {}] as const,
-    current: (warehouseId: number) => ['cash-shifts', 'current', warehouseId] as const,
+    current: (warehouseId: number, cashRegisterId?: number) =>
+      ['cash-shifts', 'current', warehouseId, cashRegisterId ?? null] as const,
   },
+  // ADR-13 — cash registers and the store requisites.
+  cashRegisters: {
+    all: () => ['cash-registers'] as const,
+    list: (params?: ListParams) => ['cash-registers', 'list', params ?? {}] as const,
+  },
+  storeRequisites: () => ['store', 'requisites'] as const,
   // DE-FIX band 1 (POS-02) — chek rekvizitlari (`GET /config/receipt`).
   config: {
+    all: () => ['config'] as const,
     receipt: () => ['config', 'receipt'] as const,
   },
   // SA-01..SA-10 (SA-PANEL-SPEC.md) — superadmin paneli.
