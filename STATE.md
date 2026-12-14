@@ -33,7 +33,7 @@
 - [ ] `binokor_app` lokalda eski parolda; serverga chiqarishdan oldin almashtirish
 - [x] Migratsiyalar 30 va 31 `binokor_db` ga qo'llandi (2026-12-10, foydalanuvchi yuritdi; oldin zaxira `~/binokor_db-2026-12-10.dump`, ochiq smena tekshiruvi 0 qator; natija permissions 53, role_permissions 130)
 - [ ] Fiskal should-fix (a)–(e) (STATE yozuvi 2026-12-15): real operator ulashdan oldin tuzatish
-- [ ] Migratsiya 32 (2-bosqich) `binokor_db` ga qo'llash (foydalanuvchi yuritadi: zaxira, so'ng `32-fiscal-payload.sql`)
+- [x] Migratsiya 32 `binokor_db` ga qo'llandi (2026-12-15, foydalanuvchi yuritdi; zaxira `~/binokor_db-2026-12-15.dump`; COMMIT, 3 ustun tekshirildi)
 - [ ] ADR-13 keyingi bosqichlar: ESC/POS chop etish (sotuvdan); markirovka; Windows Electron desktop app
 - [ ] `.env.example` dagi commit qilinmagan o'zgarishni foydalanuvchi ko'rib chiqadi
 - [x] `.claude/worktrees/` dagi ikki worktree o'chirildi; ularning o'zgarishlari `~/binokor-worktree-backup/` da (patch + untracked fayllar), kerak bo'lmasa o'chirsa bo'ladi
