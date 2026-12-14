@@ -6,6 +6,7 @@ import { CashRegister, Store, UserRole, type PaperWidth } from '../../database/e
 import type { AuthUser } from '../../common/index.js';
 import type { AppConfig } from '../../config/configuration.js';
 import type { UpdateStoreRequisitesDto } from './dto/store-requisites.dto.js';
+import { resolveSellerRequisites } from './seller-requisites.util.js';
 
 /**
  * DE-FIX band 1 (POS-02) — chekda qonun talab qiladigan do'kon rekvizitlari.
@@ -86,15 +87,14 @@ export class ShopConfigService {
     }
 
     const singleStore = (await this.stores.count()) === 1;
-    const env = this.config.get('shop', { infer: true });
-    const fallback = (value: string): string | null => (singleStore && value ? value : null);
+    const seller = resolveSellerRequisites(store, singleStore, this.config.get('shop', { infer: true }));
 
     return {
-      legal_name: store?.legal_name || fallback(env.legalName) || store?.name || 'BINOKOR',
-      inn: store?.inn || fallback(env.inn),
-      address: store?.address || fallback(env.address),
-      phone: store?.phone || fallback(env.phone),
-      fiscal_module_number: register ? register.fiscal_module_number : fallback(env.fiscalModuleNumber),
+      legal_name: seller.legal_name,
+      inn: seller.inn,
+      address: seller.address,
+      phone: seller.phone,
+      fiscal_module_number: register ? register.fiscal_module_number : seller.env_fiscal_module_number,
       serial_number: register?.serial_number ?? null,
       paper_width: register?.paper_width ?? null,
       cash_register_name: register?.name ?? null,

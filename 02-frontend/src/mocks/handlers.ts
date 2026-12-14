@@ -12,15 +12,15 @@ import {
   warehouses, warehouseTransfers, warehouseTransferItems, nextId,
 } from './db';
 import {
-  canPayCustomerDebt, maskDashboard, maskMovementMoney, maskOrderCustomer, maskOrderMoney, maskProductMoney,
+  canPayCustomerDebt, hidesMoney, maskDashboard, maskMovementMoney, maskOrderCustomer, maskOrderMoney, maskProductMoney,
   maskSalesReport, maskStockRow, maskStockSummary,
 } from './masking';
 import type { CashRegisterRow } from './db';
 import { rolePermissions } from './permissions';
 import { PRINTER_PORT_MESSAGE, isValidPrinterHost, isValidPrinterPort } from '@/features/cash-registers/printer';
 import type {
-  AuditLog, CashRegister, CashShift, Category, Customer, DashboardReport, Order, OrderItem, Product, SalesReport,
-  StockLevel, StockMovement, StoreRequisites, Supplier, Supply, SupplyItem, User, Warehouse, WarehouseTransfer,
+  AuditLog, CashRegister, CashShift, Category, Customer, DashboardReport, Order, OrderItem, Product, SalesChartRange,
+  SalesChartReport, SalesReport, StockLevel, StockMovement, StoreRequisites, Supplier, Supply, SupplyItem, User, Warehouse, WarehouseTransfer,
 } from '@/shared/types/domain';
 import type { PermissionCode } from '@/shared/types/permissions';
 
@@ -201,8 +201,11 @@ function hydrateOrder(order: Order, withItems = false): Order {
   const customer = customerOf(order.customer_id);
   const warehouse = warehouseOf(order.warehouse_id);
   const user = userOf(order.user_id);
+  const register = order.cash_register_id ? cashRegisters.find((r) => r.id === order.cash_register_id) : undefined;
   const result: Order = {
     ...order,
+    cash_register_id: order.cash_register_id ?? null,
+    cash_register: register ? { id: register.id, name: register.name } : null,
     customer: customer ? { id: customer.id, full_name: customer.full_name, type: customer.type, phone: customer.phone } : undefined,
     warehouse: warehouse ? { id: warehouse.id, name: warehouse.name } : undefined,
     user: user ? { id: user.id, full_name: user.full_name } : undefined,
@@ -1457,13 +1460,20 @@ const orderHandlers = [
     const totalAmount = subtotal - discount;
     const paid = Math.max(0, Math.min(body.payment?.amount ?? 0, totalAmount));
     const createdAt = new Date().toISOString();
+    const actorId = sessionUser(request)?.id ?? 1;
+    // ADR-13 — the register comes from the creator's own open shift in this
+    // warehouse (server side; the request body cannot choose it).
+    const ownShift = cashShifts.find(
+      (s) => s.status === 'OCHIQ' && s.opened_by === actorId && s.warehouse_id === warehouse.id,
+    );
 
     const order: Order = {
       id: orderId,
       order_number: `SOT-2026-${String(orderId).padStart(6, '0')}`,
       customer_id: customer.id,
       warehouse_id: warehouse.id,
-      user_id: 1,
+      user_id: actorId,
+      cash_register_id: ownShift?.cash_register_id ?? null,
       status: 'YANGI',
       payment_status: paymentStatusOf(totalAmount, paid),
       subtotal,
@@ -1493,14 +1503,14 @@ const orderHandlers = [
         id: nextId(movements), product_id: row.product_id, warehouse_id: warehouse.id,
         type: 'CHIQIM', quantity: row.quantity, unit_price: row.unit_price,
         reference_type: 'ORDER', reference_id: orderId, note: order.order_number,
-        user_id: 1, created_at: createdAt,
+        user_id: actorId, created_at: createdAt,
       });
     }
 
     if (paid > 0 && body.payment) {
       payments.push({
         id: nextId(payments), order_id: orderId, amount: paid, method: body.payment.method,
-        type: 'TOLOV', user_id: 1, paid_at: createdAt, note: null,
+        type: 'TOLOV', user_id: actorId, paid_at: createdAt, note: null,
       });
     }
 
@@ -1806,6 +1816,42 @@ const fiscalHandlers = [
 
 const monthKey = (iso: string) => iso.slice(0, 7);
 
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const localDayKey = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const addDays = (d: Date, days: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + days);
+
+/**
+ * `GET /reports/sales-chart` buckets, oldest first: 30 days, 13 weeks
+ * starting on Monday, or 12 months, each ending with the current one.
+ */
+function salesChartBuckets(range: SalesChartRange, now: Date): { period: string; start: Date; end: Date }[] {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (range === 'month') {
+    return Array.from({ length: 30 }, (_, i) => {
+      const start = addDays(today, i - 29);
+      return { period: localDayKey(start), start, end: addDays(start, 1) };
+    });
+  }
+  if (range === 'quarter') {
+    const monday = addDays(today, -((today.getDay() + 6) % 7));
+    return Array.from({ length: 13 }, (_, i) => {
+      const start = addDays(monday, (i - 12) * 7);
+      return { period: localDayKey(start), start, end: addDays(start, 7) };
+    });
+  }
+  return Array.from({ length: 12 }, (_, i) => {
+    const start = new Date(today.getFullYear(), today.getMonth() + i - 11, 1);
+    return {
+      period: `${start.getFullYear()}-${pad2(start.getMonth() + 1)}`,
+      start,
+      end: new Date(start.getFullYear(), start.getMonth() + 1, 1),
+    };
+  });
+}
+
+const isSalesChartRange = (value: string | null): value is SalesChartRange =>
+  value === 'month' || value === 'quarter' || value === 'year';
+
 const reportHandlers = [
   http.get(`${BASE}/reports/dashboard`, async ({ request }) => {
     await delay(350);
@@ -1887,6 +1933,38 @@ const reportHandlers = [
     };
     const permissions = sessionPermissions(request);
     return ok(permissions ? maskDashboard(report, permissions, sessionUser(request)?.role) : report);
+  }),
+
+  http.get(`${BASE}/reports/sales-chart`, async ({ request }) => {
+    await delay(250);
+    const path = '/reports/sales-chart';
+    const denied = lacks(request, 'reports.dashboard', path);
+    if (denied) return denied;
+    const actor = sessionUser(request);
+    // Revenue is hidden from OMBORCHI (ADR-12), like `sales_chart` on the dashboard.
+    if (hidesMoney(actor?.role)) {
+      return fail(403, 'Bu amalni bajarish uchun huquqingiz yetarli emas', 'Forbidden', path);
+    }
+    // Required, like the backend DTO: no silent default.
+    const range = new URL(request.url).searchParams.get('range');
+    if (!isSalesChartRange(range)) {
+      return fail(400, "range faqat month, quarter yoki year bo'lishi mumkin", 'Bad Request', path);
+    }
+    // SOTUVCHI sees own sales only.
+    const scope = orders.filter(
+      (o) => o.status !== 'BEKOR_QILINGAN' && (actor?.role !== 'SOTUVCHI' || o.user_id === actor.id),
+    );
+    const points = salesChartBuckets(range, new Date()).map(({ period, start, end }) => ({
+      period,
+      amount: scope
+        .filter((o) => {
+          const created = new Date(o.created_at);
+          return created >= start && created < end;
+        })
+        .reduce((sum, o) => sum + (o.total_amount ?? 0), 0),
+    }));
+    const report: SalesChartReport = { range, points };
+    return ok(report);
   }),
 
   http.get(`${BASE}/reports/sales`, async ({ request }) => {

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
   canSeeCustomerContact, canSeeFinancialKpi, canSeeMoney, CRITICAL_STOCK_SQL, holdsCustomersRead,
@@ -11,7 +11,10 @@ import {
 import { averageCheck, netProfit, percentDelta, sharePercent } from './report-math.util.js';
 import type { SalesQueryDto } from './dto/sales-query.dto.js';
 import type { TopProductsQueryDto } from './dto/top-products-query.dto.js';
-import type { DashboardRecentOrder, DashboardReport, SalesReport, StockReport, TopProductRow } from './report.types.js';
+import type {
+  DashboardRecentOrder, DashboardReport, SalesChartReport, SalesReport, StockReport, TopProductRow,
+} from './report.types.js';
+import { CHART_BUCKET_SQL, chartBuckets, fillChartPoints, type SalesChartRange } from './sales-chart.util.js';
 
 /** `SUM`/`COUNT` kabi agregatsiyalar `pg` drayveridan satr sifatida keladi. */
 function num(value: string | number | null | undefined): number {
@@ -389,6 +392,36 @@ export class ReportsService {
       chart.push({ month: key, amount: byMonth.get(key) ?? 0 });
     }
     return chart;
+  }
+
+  /* ======================== GET /reports/sales-chart ======================= */
+
+  /**
+   * ADR-14 — dashboard turnover chart for a selectable range. The same rules
+   * as the dashboard `sales_chart`: a role without financial KPIs (OMBORCHI)
+   * gets 403 (the dashboard omits the chart for it), SOTUVCHI sees only the
+   * sales they created, cancelled orders are excluded. Like the dashboard
+   * chart it is not warehouse-scoped (ADR-12 scoping concerns OMBORCHI only).
+   */
+  async salesChart(
+    range: SalesChartRange, role: UserRole, userId: number, storeId: number | null, now: Date = new Date(),
+  ): Promise<SalesChartReport> {
+    if (!canSeeFinancialKpi(role)) {
+      throw new ForbiddenException("Sotuv grafigi bu rol uchun mavjud emas");
+    }
+    const { periods, start } = chartBuckets(range, now);
+    const bucket = CHART_BUCKET_SQL[range];
+    const qb = this.orders
+      .createQueryBuilder('o')
+      .select(bucket, 'period')
+      .addSelect('COALESCE(SUM(o.total_amount), 0)', 'amount')
+      .where('o.store_id = :storeId', { storeId })
+      .andWhere('o.status != :cancelled', { cancelled: OrderStatus.BEKOR_QILINGAN })
+      .andWhere('o.created_at >= :start', { start })
+      .groupBy(bucket);
+    if (role === UserRole.SOTUVCHI) qb.andWhere('o.user_id = :ownerId', { ownerId: userId });
+    const rows = await qb.getRawMany<{ period: string; amount: string }>();
+    return { range, points: fillChartPoints(periods, rows) };
   }
 
   /** Ildiz kategoriyalar kesimida ulush, top 5 (brief: "ildiz kategoriyalar"). */

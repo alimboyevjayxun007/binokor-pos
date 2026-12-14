@@ -26,12 +26,15 @@ export interface ReceiptConfig {
 
 /**
  * `GET /config/receipt` — autentifikatsiyadan o'tgan har qanday rol uchun ochiq.
- * `?cashRegisterId=` is not sent yet: sales are not bound to registers.
+ * ADR-13 — with `cashRegisterId` (the order's register) the fiscal module
+ * number, serial number and paper width come from that register.
  */
-export function useReceiptConfig() {
+export function useReceiptConfig(cashRegisterId?: number) {
   return useQuery({
-    queryKey: qk.config.receipt(),
-    queryFn: () => getItem<ReceiptConfig>('/config/receipt'),
+    queryKey: qk.config.receipt(cashRegisterId),
+    queryFn: () => cashRegisterId === undefined
+      ? getItem<ReceiptConfig>('/config/receipt')
+      : getItem<ReceiptConfig>('/config/receipt', { cashRegisterId }),
     // Sozlamalar sotuv davomida o'zgarmaydi — qayta-qayta so'ramaymiz.
     staleTime: 10 * 60_000,
   });

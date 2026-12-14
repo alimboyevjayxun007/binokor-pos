@@ -264,3 +264,19 @@ describe('envValidationSchema — PRINTER_TEST_ALLOWED_CIDRS (ADR-13)', () => {
     expect(envValidationSchema.validate(prod({ PRINTER_TEST_ALLOWED_CIDRS: value })).error).toBeDefined();
   });
 });
+
+describe('envValidationSchema — FISCAL_OPERATOR (ADR-14)', () => {
+  it("defaults to 'generic'", () => {
+    const { error, value } = envValidationSchema.validate(baseEnv());
+    expect(error).toBeUndefined();
+    expect(value.FISCAL_OPERATOR).toBe('generic');
+  });
+
+  it('accepts a registered operator', () => {
+    expect(envValidationSchema.validate(baseEnv({ FISCAL_OPERATOR: 'generic' })).error).toBeUndefined();
+  });
+
+  it.each(['unknown-ofd', '', 'GENERIC'])('rejects %j at startup', (value) => {
+    expect(envValidationSchema.validate(baseEnv({ FISCAL_OPERATOR: value })).error).toBeDefined();
+  });
+});

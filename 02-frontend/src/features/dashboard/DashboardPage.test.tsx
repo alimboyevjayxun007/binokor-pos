@@ -4,7 +4,9 @@
  * to'liq, SOTUVCHI uchun faqat "Oylik sotuv" (minimallashtirilgan),
  * OMBORCHI uchun umuman yo'q. "Yangi sotuv" havolasi OMBORCHI uchun yo'q.
  */
-import { render, screen } from '@testing-library/react';
+import { cloneElement, isValidElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,7 +15,28 @@ import type { UserRole } from '@/shared/types/domain';
 // `useAuth` (haqiqiy do'kon) `@/shared/lib/api`ni import qiladi — shu
 // sababli bu mockni `vi.hoisted` orqali yaratamiz.
 const { getItemMock } = vi.hoisted(() => ({
-  getItemMock: vi.fn(async (url: string): Promise<unknown> => {
+  getItemMock: vi.fn(async (url: string, params?: Record<string, unknown>): Promise<unknown> => {
+    if (url === '/reports/sales-chart') {
+      const range = params?.range;
+      if (range === 'quarter') {
+        const points = Array.from({ length: 13 }, (_, i) => {
+          const day = new Date(Date.UTC(2026, 8, 14 + i * 7));
+          return { period: day.toISOString().slice(0, 10), amount: 1_000_000 * (i + 1) };
+        });
+        return { range, points };
+      }
+      if (range === 'year') {
+        const points = Array.from({ length: 12 }, (_, i) => ({
+          period: `${i === 0 ? 2025 : 2026}-${String(i === 0 ? 12 : i).padStart(2, '0')}`, amount: 5_000_000,
+        }));
+        return { range, points };
+      }
+      const points = Array.from({ length: 30 }, (_, i) => {
+        const day = new Date(Date.UTC(2026, 10, 11 + i));
+        return { period: day.toISOString().slice(0, 10), amount: 100_000 * (i + 1) };
+      });
+      return { range: 'month', points };
+    }
     if (url === '/reports/dashboard') {
       return {
         monthly_sales: 12_000_000, monthly_sales_delta: 5, active_customers: 42, active_customers_delta: 2,
@@ -35,6 +58,21 @@ vi.mock('@/shared/lib/api', () => ({
   API_BASE_URL: '/api/v1',
   IS_MOCK_MODE: false,
 }));
+
+// jsdom has no layout: give the chart a fixed size so recharts draws it.
+vi.mock('recharts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('recharts')>();
+  return {
+    ...actual,
+    ResponsiveContainer: ({ children }: { children: ReactNode }) => (
+      <div style={{ width: 1600, height: 280 }}>
+        {isValidElement(children)
+          ? cloneElement(children as ReactElement<{ width: number; height: number }>, { width: 1600, height: 280 })
+          : children}
+      </div>
+    ),
+  };
+});
 
 import DashboardPage from './DashboardPage';
 import { useAuth } from '@/features/auth/auth.store';
@@ -120,5 +158,56 @@ describe('DashboardPage — grafiklar', () => {
 
     expect(await screen.findByText('Sotuv dinamikasi')).toBeInTheDocument();
     expect(screen.getByText('Kategoriyalar ulushi')).toBeInTheDocument();
+  });
+});
+
+describe('DashboardPage — Sotuv dinamikasi oraliqlari', () => {
+  const chartCalls = () => getItemMock.mock.calls.filter(([url]) => url === '/reports/sales-chart');
+  const dotCount = (container: HTMLElement) => container.querySelectorAll('.recharts-area-dots .recharts-dot').length;
+
+  it("standart 'Oy' tanlangan: range=month so'raladi va 30 ta kunlik nuqta chiziladi", async () => {
+    setRole('ADMIN');
+    renderPage();
+
+    expect(await screen.findByRole('tab', { name: 'Oy' })).toHaveAttribute('aria-selected', 'true');
+    await waitFor(() => expect(dotCount(document.body)).toBe(30));
+    expect(chartCalls().map(([, params]) => params)).toEqual([{ range: 'month' }]);
+    expect(screen.getByText('11.11')).toBeInTheDocument();
+  });
+
+  it("'Chorak' range=quarter so'raydi va 13 ta haftalik nuqta chizadi", async () => {
+    setRole('ADMIN');
+    renderPage();
+    await waitFor(() => expect(dotCount(document.body)).toBe(30));
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Chorak' }));
+
+    await waitFor(() => expect(dotCount(document.body)).toBe(13));
+    expect(chartCalls().at(-1)?.[1]).toEqual({ range: 'quarter' });
+    expect(screen.getByText('14 sen')).toBeInTheDocument();
+  });
+
+  it("'Yil' range=year so'raydi va 12 ta oylik nuqtani oy nomi bilan chizadi", async () => {
+    setRole('MENEJER');
+    renderPage();
+    await waitFor(() => expect(dotCount(document.body)).toBe(30));
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Yil' }));
+
+    await waitFor(() => expect(dotCount(document.body)).toBe(12));
+    expect(chartCalls().at(-1)?.[1]).toEqual({ range: 'year' });
+    expect(screen.getByText('Dekabr')).toBeInTheDocument();
+  });
+
+  it("OMBORCHI uchun sales-chart so'rovi umuman yuborilmaydi", async () => {
+    setRole('OMBORCHI');
+    getItemMock.mockImplementationOnce(async () => ({
+      active_customers: 42, active_customers_delta: 2, low_stock_count: 3, low_stock_delta: -1,
+      recent_orders: [], low_stock_items: [],
+    }));
+    renderPage();
+
+    expect(await screen.findByText('Faol mijozlar')).toBeInTheDocument();
+    expect(chartCalls()).toHaveLength(0);
   });
 });

@@ -395,6 +395,33 @@ describe('ReportsService.dashboard — SOTUVCHI faqat o\'z sotuvini ko\'radi (qo
     expect(report.sales_chart?.at(-1)?.amount).toBeGreaterThanOrEqual(AMOUNT_A + AMOUNT_B);
   });
 
+  describe('salesChart (ADR-14, GET /reports/sales-chart)', () => {
+    const sum = (points: { amount: number }[]) => points.reduce((total, p) => total + p.amount, 0);
+
+    it.each([['month', 30], ['quarter', 13], ['year', 12]] as const)(
+      "%s — %i zero-filled buckets; SOTUVCHI A sees only own sale (in today's bucket)",
+      async (range, count) => {
+        const report = await service.salesChart(range, UserRole.SOTUVCHI, sotuvchiAId, storeId);
+        expect(report.range).toBe(range);
+        expect(report.points).toHaveLength(count);
+        // Last bucket, or the one before if a bucket boundary passed since the insert.
+        expect(sum(report.points)).toBe(AMOUNT_A);
+        expect(report.points.slice(0, -2).every((p) => p.amount === 0)).toBe(true);
+      },
+    );
+
+    it("ADMIN — the store's turnover, at least A + B in the current bucket", async () => {
+      const report = await service.salesChart('month', UserRole.ADMIN, adminUserId, storeId);
+      expect(report.points.at(-1)?.amount).toBeGreaterThanOrEqual(AMOUNT_A + AMOUNT_B);
+    });
+
+    it('OMBORCHI — 403 (the dashboard omits the chart for roles without financial KPIs)', async () => {
+      await expect(service.salesChart('month', UserRole.OMBORCHI, adminUserId, storeId)).rejects.toThrow(
+        'Sotuv grafigi bu rol uchun mavjud emas',
+      );
+    });
+  });
+
   it('ADMIN/MENEJER/SOTUVCHI — moliyaviy KPI maydonlari bor', async () => {
     for (const role of [UserRole.ADMIN, UserRole.MENEJER, UserRole.SOTUVCHI]) {
       const report = await service.dashboard(role, adminUserId, storeId, defaultsOf(role));

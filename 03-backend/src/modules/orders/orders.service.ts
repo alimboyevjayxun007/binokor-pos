@@ -23,6 +23,7 @@ import { formatOrderNumber } from './order-number.util.js';
 import { computePaymentStatus } from './payment-status.util.js';
 import { convertToBase } from './unit-conversion.util.js';
 import { computeDueDate } from './due-date.util.js';
+import { resolveSaleCashRegisterId } from './sale-register.util.js';
 import { AuditLogsService } from '../audit-logs/audit-logs.service.js';
 
 /* ===== Javobda ko'rsatiladigan qisqartirilgan bog'lanishlar ===== */
@@ -39,6 +40,8 @@ type CustomerBrief = Pick<Customer, 'id' | 'full_name' | 'type'> & { phone?: str
  */
 type CustomerDetailBrief = CustomerBrief & { address?: string | null };
 type WarehouseBrief = Pick<Warehouse, 'id' | 'name'>;
+/** ADR-14 — the register a sale was rung up on (not money: visible to every role that sees the order). */
+type CashRegisterBrief = { id: number; name: string };
 type UserBrief = Pick<User, 'id' | 'full_name'>;
 /**
  * DE-FIX band 1 (POS-02) — `mxik_code`/`barcode` chek qatorida kichik
@@ -93,6 +96,9 @@ export interface OrderBase {
   vat_total?: number;
   /** POS-05 — fiskal holat (`FiscalService.handleNewOrder` sotuv yaratilgandan keyin yangilaydi). */
   fiscal_status: Order['fiscal_status'];
+  /** ADR-14 — set by the server from the seller's own open register shift; `null` otherwise. */
+  cash_register_id: number | null;
+  cash_register: CashRegisterBrief | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -170,6 +176,8 @@ function pickOrder(order: Order): OrderBase {
     delivery_completed_at: order.delivery_completed_at,
     vat_total: order.vat_total,
     fiscal_status: order.fiscal_status,
+    cash_register_id: order.cash_register_id ?? null,
+    cash_register: order.cash_register ? { id: order.cash_register.id, name: order.cash_register.name } : null,
     created_at: order.created_at,
     updated_at: order.updated_at,
   };
@@ -283,6 +291,7 @@ export class OrdersService {
       .leftJoinAndSelect('o.warehouse', 'warehouse')
       .leftJoinAndSelect('o.user', 'user')
       .leftJoinAndSelect('o.delivery_user', 'delivery_user')
+      .leftJoinAndSelect('o.cash_register', 'cash_register')
       // MT-02/MT-03 — `storeId` FAQAT tokendan.
       .where('o.store_id = :storeId', { storeId: currentUser.storeId });
     // ADR-12 — OMBORCHI sees only the orders of the warehouses he manages and no money.
@@ -585,9 +594,15 @@ export class OrdersService {
       // (`computeDueDate`); to'liq to'langanda qarz yo'q, muddat ma'nosiz.
       const dueDate = computeDueDate(new Date(), customer.default_payment_days, paymentStatus);
 
+      // ADR-14 — bound to the register of the seller's own open shift here.
+      const cashRegisterId = await resolveSaleCashRegisterId(manager, {
+        storeId, warehouseId: warehouse.id, userId: currentUser.id,
+      });
+
       const order = await manager.save(
         manager.create(Order, {
           store_id: storeId,
+          cash_register_id: cashRegisterId,
           order_number: orderNumber,
           customer_id: customer.id,
           warehouse_id: warehouse.id,
@@ -719,7 +734,7 @@ export class OrdersService {
 
   /** `PATCH /orders/:id/status` — bekor qilinganda qoldiq ortga qaytariladi (brief 5-bo'lim, 3-qoida) */
   async updateStatus(id: number, dto: UpdateOrderStatusDto, currentUser: AuthUser): Promise<OrderDetail> {
-    return this.dataSource.transaction(async (manager) => {
+    const detail = await this.dataSource.transaction(async (manager) => {
       // NACHALNIK KO'RIGI — RET-08 IDEMPOTENTLIK: bitta sotuvni bekor
       // qilish so'rovi ikki (yoki undan ko'p) marta parallel kelsa
       // (masalan ikki marosimda tugma ikki marta bosilsa, yoki tarmoq
@@ -848,6 +863,14 @@ export class OrdersService {
 
       return this.loadDetail(manager, order.id, currentUser);
     });
+
+    // ADR-14 — after the cancel commits, fire-and-forget like the sale: a
+    // refund receipt is issued only if the sale was fiscalized successfully
+    // (`FiscalService.handleCancelledOrder`).
+    if (dto.status === OrderStatus.BEKOR_QILINGAN) {
+      void this.fiscalService?.handleCancelledOrder(detail.id, currentUser).catch(() => {});
+    }
+    return detail;
   }
 
   /** `POST /orders/:id/payments` */
@@ -1089,6 +1112,7 @@ export class OrdersService {
         warehouse: true,
         user: true,
         delivery_user: true,
+        cash_register: true,
         items: { product: { unit: true }, unit: true },
         payments: { user: true },
       },

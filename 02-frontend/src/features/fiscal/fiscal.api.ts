@@ -12,10 +12,20 @@ import { qk } from '@/shared/lib/queryKeys';
 import { toast } from '@/shared/ui';
 import type { FiscalStatus } from '@/shared/types/domain';
 
+export type FiscalReceiptType = 'SALE' | 'REFUND';
+
+export const FISCAL_RECEIPT_TYPE_LABEL: Record<FiscalReceiptType, string> = {
+  SALE: 'Sotuv cheki',
+  REFUND: 'Qaytarish cheki',
+};
+
 export interface FiscalReceipt {
   id: number;
   order_id: number;
   status: FiscalStatus;
+  receipt_type: FiscalReceiptType;
+  /** For `REFUND`: the sale receipt it reverses; `null` for `SALE`. */
+  refund_of_receipt_id: number | null;
   fiscal_sign: string | null;
   qr_url: string | null;
   receipt_number: string | null;
@@ -28,6 +38,19 @@ export interface FiscalStatusResponse {
   order_id: number;
   fiscal_status: FiscalStatus;
   receipts: FiscalReceipt[];
+}
+
+/**
+ * The receipt whose QR/fiscal sign goes on the printed receipt: the latest
+ * successful SALE receipt, never a refund one. `receipts` are newest first.
+ */
+export function latestSaleReceipt(receipts: readonly FiscalReceipt[]): FiscalReceipt | undefined {
+  return receipts.find((r) => r.receipt_type === 'SALE' && r.status === 'MUVAFFAQIYATLI');
+}
+
+/** The newest REFUND receipt (any status), or `undefined` when none was issued. */
+export function latestRefundReceipt(receipts: readonly FiscalReceipt[]): FiscalReceipt | undefined {
+  return receipts.find((r) => r.receipt_type === 'REFUND');
 }
 
 /**

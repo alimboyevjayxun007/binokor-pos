@@ -71,6 +71,10 @@ CREATE INDEX IF NOT EXISTS idx_transfers_received_by ON warehouse_transfers (rec
 CREATE INDEX IF NOT EXISTS idx_cash_shifts_opened_by ON cash_shifts (opened_by);
 CREATE INDEX IF NOT EXISTS idx_cash_shifts_closed_by ON cash_shifts (closed_by);
 
+-- ADR-14 (`32-fiscal-payload.sql`): sotuv kassasi va qaytarish chekining asl cheki
+CREATE INDEX IF NOT EXISTS idx_orders_cash_register      ON orders (cash_register_id);
+CREATE INDEX IF NOT EXISTS idx_fiscal_receipts_refund_of ON fiscal_receipts (refund_of_receipt_id);
+
 -- -----------------------------------------------------------------------------
 -- 2. Qo'shma (composite) indekslar — tez-tez birga ishlatiladigan ustunlar
 -- -----------------------------------------------------------------------------

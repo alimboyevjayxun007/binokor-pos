@@ -70,6 +70,8 @@ export interface AppConfig {
      */
     operatorApiKey: string;
     operatorBaseUrl: string;
+    /** ADR-14 — `FISCAL_OPERATOR`, a name of `fiscal-adapter.registry.ts` (default `generic`). */
+    operator: string;
     /**
      * `OFF` (standart, dev/demo) — erkin, bloklanmaydi.
      * `WARN` — sotuv davom etadi, lekin fiskal ulanmagan holat saqlanadi.
@@ -205,6 +207,7 @@ export default (): AppConfig => {
     fiscal: {
       operatorApiKey: process.env.FISCAL_OPERATOR_API_KEY ?? '',
       operatorBaseUrl: process.env.FISCAL_OPERATOR_BASE_URL ?? '',
+      operator: process.env.FISCAL_OPERATOR ?? 'generic',
       enforcement: (process.env.FISCAL_ENFORCEMENT ?? 'OFF') as 'OFF' | 'WARN' | 'BLOCK',
       // 943-son Qaror — 48 soatlik offlayn-urinish oynasi (standart).
       offlineWindowHours: Number(process.env.FISCAL_OFFLINE_WINDOW_HOURS ?? 48),

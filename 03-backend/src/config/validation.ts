@@ -3,6 +3,7 @@
 import Joi from 'joi';
 import { parseIpv4CidrList } from '../common/ipv4-cidr.util.js';
 import { DEV_PRINTER_TEST_ALLOWED_CIDRS } from './configuration.js';
+import { DEFAULT_FISCAL_OPERATOR, FISCAL_OPERATOR_NAMES } from '../modules/fiscal/fiscal-adapter.registry.js';
 
 /**
  * Muhit o'zgaruvchilarini ishga tushishdan OLDIN tekshiramiz.
@@ -167,6 +168,11 @@ export const envValidationSchema = Joi.object({
    */
   FISCAL_OPERATOR_API_KEY: Joi.string().allow('').default(''),
   FISCAL_OPERATOR_BASE_URL: Joi.string().allow('').default(''),
+  /**
+   * ADR-14 — which registered operator adapter is used when the key and URL
+   * are set (`fiscal-adapter.registry.ts`). Unknown name: startup error.
+   */
+  FISCAL_OPERATOR: Joi.string().valid(...FISCAL_OPERATOR_NAMES).default(DEFAULT_FISCAL_OPERATOR),
   /**
    * `OFF` (standart) — erkin; `WARN` — sotuv davom etadi, ogohlantirish
    * bilan; `BLOCK` — kalitsiz holatda yangi sotuv 503 bilan rad etiladi.

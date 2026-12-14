@@ -1,3 +1,4 @@
+import type { SalesChartRange } from './sales-chart.util.js';
 import type { Customer, Order } from '../../database/entities/index.js';
 
 /**
@@ -138,4 +139,15 @@ export interface StockReport {
     min_stock: number;
     unit: string;
   }[];
+}
+
+/**
+ * `GET /reports/sales-chart` (ADR-14). Zero-filled, oldest first, cancelled
+ * orders excluded, Asia/Tashkent periods: `month` — 30 days (`YYYY-MM-DD`),
+ * `quarter` — 13 ISO weeks (`YYYY-MM-DD` of the Monday), `year` — 12 months
+ * (`YYYY-MM`).
+ */
+export interface SalesChartReport {
+  range: SalesChartRange;
+  points: { period: string; amount: number }[];
 }

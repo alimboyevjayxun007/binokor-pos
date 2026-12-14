@@ -36,40 +36,26 @@
  */
 import 'reflect-metadata';
 import { fileURLToPath } from 'node:url';
-import { DataSource, In } from 'typeorm';
-import { ALL_ENTITIES, AuditLog, FiscalReceipt, FiscalStatus, Order, Store } from './entities/index.js';
+import { DataSource, In, Not } from 'typeorm';
+import {
+  ALL_ENTITIES, AuditLog, FiscalReceipt, FiscalReceiptType, FiscalStatus, Order, OrderStatus, Store,
+} from './entities/index.js';
 import { withSuperadminContext } from './with-superadmin-context.js';
 import { NullFiscalAdapter } from '../modules/fiscal/null-fiscal.adapter.js';
-import { FiscalTransientError, RealFiscalAdapter } from '../modules/fiscal/real-fiscal.adapter.js';
-import type { FiscalAdapter, FiscalizeOrderInput, FiscalizeResult } from '../modules/fiscal/fiscal-adapter.interface.js';
+import { DEFAULT_FISCAL_OPERATOR, selectFiscalAdapter } from '../modules/fiscal/fiscal-adapter.registry.js';
+import { fiscalizeOnce, loadFiscalContext, preflightFailure } from '../modules/fiscal/fiscal-payload.js';
+import type { FiscalizeResult } from '../modules/fiscal/fiscal-adapter.interface.js';
+import type { ShopEnvFallback } from '../modules/shop-config/seller-requisites.util.js';
 
-function buildInput(order: Order): FiscalizeOrderInput {
+/** `.env` shop section, read the same way as `config/configuration.ts` (ADR-13 single-store fallback). */
+function shopEnvFromProcess(): ShopEnvFallback {
   return {
-    orderId: order.id,
-    orderNumber: order.order_number,
-    totalAmount: order.total_amount,
-    vatTotal: order.vat_total,
-    items: (order.items ?? []).map((item) => ({
-      name: item.product?.name ?? "Noma'lum mahsulot",
-      quantity: item.quantity,
-      unitPrice: item.unit_price,
-      vatPercent: item.vat_percent,
-    })),
+    legalName: process.env.SHOP_LEGAL_NAME ?? '',
+    inn: process.env.SHOP_INN ?? '',
+    address: process.env.SHOP_ADDRESS ?? '',
+    phone: process.env.SHOP_PHONE ?? '',
+    fiscalModuleNumber: process.env.FISCAL_MODULE_NUMBER ?? '',
   };
-}
-
-async function attemptOne(adapter: FiscalAdapter, order: Order): Promise<FiscalizeResult> {
-  try {
-    return await adapter.fiscalize(buildInput(order));
-  } catch (err) {
-    if (err instanceof FiscalTransientError) {
-      return { status: FiscalStatus.KUTILMOQDA, errorMessage: err.message };
-    }
-    return {
-      status: FiscalStatus.XATOLIK,
-      errorMessage: err instanceof Error ? err.message : String(err),
-    };
-  }
 }
 
 /** Fon-job tomonidan qayta urinish uchun tanlanadigan fiskal holatlar. */
@@ -97,15 +83,27 @@ const RETRYABLE_STATUSES = [FiscalStatus.SOZLANMAGAN, FiscalStatus.KUTILMOQDA] a
  */
 export async function runFiscalRetry(
   dataSource: DataSource,
-  opts: { apiKey: string; baseUrl: string; maxRetries: number; orderIds?: number[] },
+  opts: {
+    apiKey: string;
+    baseUrl: string;
+    maxRetries: number;
+    orderIds?: number[];
+    /** ADR-14 — `FISCAL_OPERATOR` (default `generic`); an unknown name throws. */
+    operator?: string;
+    /** ADR-13 single-store `.env` fallback for the seller requisites (default: `process.env`). */
+    shopEnv?: ShopEnvFallback;
+  },
 ): Promise<{ checked: number; succeeded: number; exhausted: number; storeCount: number }> {
   // MT-10 -- withSuperadminContext() orqali aniq: bu fon-job tizim
   // darajasida, bironta aniq do'konga tegishli emas (RLS uni cheklamasligi kerak).
   return withSuperadminContext(dataSource, async (manager) => {
     const storeCount = await manager.getRepository(Store).count();
-    const adapter: FiscalAdapter = opts.apiKey.length > 0 && opts.baseUrl.length > 0
-      ? new RealFiscalAdapter(opts.baseUrl, opts.apiKey)
-      : new NullFiscalAdapter();
+    const adapter = selectFiscalAdapter(
+      opts.operator ?? DEFAULT_FISCAL_OPERATOR,
+      { apiKey: opts.apiKey, baseUrl: opts.baseUrl },
+      new NullFiscalAdapter(),
+    );
+    const shopEnv = opts.shopEnv ?? shopEnvFromProcess();
 
 
   // Faqat nomzod ID'lar — qulf HAR BIR sotuv uchun ALOHIDA tranzaksiyada
@@ -119,6 +117,8 @@ export async function runFiscalRetry(
     await dataSource.getRepository(Order).find({
       where: {
         fiscal_status: In(RETRYABLE_STATUSES),
+        // ADR-14 — a cancelled order is never sent as a SALE.
+        status: Not(OrderStatus.BEKOR_QILINGAN),
         ...(opts.orderIds ? { id: In(opts.orderIds) } : {}),
       },
       select: { id: true },
@@ -131,26 +131,31 @@ export async function runFiscalRetry(
 
   for (const orderId of candidateIds) {
     const processed = await dataSource.transaction(async (manager) => {
-      // `lockTables: ['o']` — qulf FAQAT `orders` qatoriga qo'yiladi.
-      // Postgres `LEFT JOIN` orqali ulangan qatorga (`items`/`product`,
-      // NULL bo'lishi mumkin bo'lgan tomon) `FOR UPDATE` qo'llashga
-      // RUXSAT BERMAYDI ("FOR UPDATE cannot be applied to the nullable
-      // side of an outer join") — aniq shu lockTables bilan oldini oladi.
+      // Only the `orders` row is locked (no joins here: Postgres refuses
+      // `FOR UPDATE` on the nullable side of an outer join); the payload is
+      // loaded afterwards in the same transaction (ADR-14 `loadFiscalContext`).
       const order = await manager
         .getRepository(Order)
         .createQueryBuilder('o')
-        .setLock('pessimistic_write', undefined, ['o'])
+        .setLock('pessimistic_write')
         .setOnLocked('skip_locked')
-        .leftJoinAndSelect('o.items', 'items')
-        .leftJoinAndSelect('items.product', 'product')
         .where('o.id = :orderId', { orderId })
         .andWhere('o.fiscal_status IN (:...statuses)', { statuses: RETRYABLE_STATUSES })
+        // Re-checked under the lock: `updateStatus` locks the same row, so a
+        // cancel either committed before (skipped here) or waits until this
+        // sale is recorded (and its refund hook then finds the successful sale).
+        .andWhere('o.status != :cancelled', { cancelled: OrderStatus.BEKOR_QILINGAN })
         .getOne();
       // `null` — qator band (boshqa nusxa ishlayapti) YOKI holat allaqachon
       // o'zgargan (masalan qo'lda retry ulgurib bo'lgan) — o'tkazib yuboriladi.
       if (!order) return false;
 
-      const result = await attemptOne(adapter, order);
+      const context = await loadFiscalContext(manager, order.id, FiscalReceiptType.SALE, shopEnv);
+      if (!context) return false;
+      // ADR-14 — the same pre-flight as `FiscalService`, before a real adapter
+      // only: an incomplete payload is XATOLIK (not retried by this job).
+      const rejected = adapter.isReal ? preflightFailure(context.input) : null;
+      const result: FiscalizeResult = rejected ?? (await fiscalizeOnce(adapter, context.input));
       const nextRetryCount = order.fiscal_retry_count + 1;
       const exceededLimit = result.status !== FiscalStatus.MUVAFFAQIYATLI && nextRetryCount >= opts.maxRetries;
       const nextStatus = exceededLimit ? FiscalStatus.URINISH_TUGADI : result.status;
@@ -159,6 +164,8 @@ export async function runFiscalRetry(
         manager.getRepository(FiscalReceipt).create({
           store_id: order.store_id,
           order_id: order.id,
+          receipt_type: FiscalReceiptType.SALE,
+          refund_of_receipt_id: null,
           status: result.status,
           fiscal_sign: result.fiscalSign ?? null,
           qr_url: result.qrUrl ?? null,
@@ -213,6 +220,7 @@ export async function runFiscalRetry(
 async function main(): Promise<void> {
   const apiKey = process.env.FISCAL_OPERATOR_API_KEY ?? '';
   const baseUrl = process.env.FISCAL_OPERATOR_BASE_URL ?? '';
+  const operator = process.env.FISCAL_OPERATOR ?? DEFAULT_FISCAL_OPERATOR;
   const maxRetries = Number(process.env.FISCAL_MAX_BACKGROUND_RETRIES ?? 10);
 
   const dataSource = new DataSource({
@@ -235,13 +243,13 @@ async function main(): Promise<void> {
 
   console.log(
     `Ulanish: ${process.env.DB_HOST ?? '127.0.0.1'}:${process.env.DB_PORT ?? 5432}/` +
-      `${process.env.DB_NAME ?? 'binokor_db'} — adapter: ${apiKey && baseUrl ? 'RealFiscalAdapter' : 'NullFiscalAdapter'}, ` +
+      `${process.env.DB_NAME ?? 'binokor_db'} — adapter: ${apiKey && baseUrl ? `operator "${operator}"` : 'NullFiscalAdapter'}, ` +
       `chegara: ${maxRetries} urinish`,
   );
   await dataSource.initialize();
 
   try {
-    const result = await runFiscalRetry(dataSource, { apiKey, baseUrl, maxRetries });
+    const result = await runFiscalRetry(dataSource, { apiKey, baseUrl, maxRetries, operator });
     console.log(
       `✓ fiscal:retry: ${result.storeCount} ta do'kon, jami ${result.checked} ta sotuv tekshirildi, ` +
         `${result.succeeded} ta MUVAFFAQIYATLI, ${result.exhausted} ta URINISH_TUGADI holatiga o'tdi.`,

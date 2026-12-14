@@ -17,12 +17,26 @@ export class FiscalTransientError extends Error {}
  * berilganda yaratiladi (`FiscalService` konstruktoriga qarang) — test/CI
  * muhitida bu maydonlar bo'sh, shuning uchun bu klass UMUMAN
  * YARATILMAYDI va tashqi tarmoqqa hech qachon so'rov yubormaydi
- * (BRIEF.md 6-qoida, "real rejim"). Operatorning aniq REST shakli
- * (endpoint/maydon nomlari) shartnoma imzolanganda moslashtiriladi —
- * hozir umumiy, oqilona shakl ishlatilgan.
+ * (BRIEF.md 6-qoida, "real rejim").
+ *
+ * ADR-14 — this is the `generic` operator of the registry
+ * (`fiscal-adapter.registry.ts`, `FISCAL_OPERATOR=generic`, the default): it
+ * POSTs the operator-neutral `FiscalizeOrderInput` itself as JSON to
+ * `<base>/receipts`. A specific operator (e.g. an OFD operator with its own
+ * field names, signing or endpoints) gets its own class implementing
+ * `FiscalAdapter`, registered in the registry under a new name — this class
+ * stays the neutral fallback.
+ *
+ * Idempotency: the request carries `idempotencyKey` (body) and the same value
+ * in the `Idempotency-Key` header. It is stable per logical receipt
+ * (`SALE-<orderId>`, `REFUND-<orderId>-<saleReceiptId>`), so a retry after a
+ * timeout — when the operator may already have issued the receipt — must not
+ * create a second one. An operator adapter maps it to that operator's own
+ * de-duplication field.
  */
 export class RealFiscalAdapter implements FiscalAdapter {
   readonly name = 'real' as const;
+  readonly isReal = true;
   private readonly logger = new Logger(RealFiscalAdapter.name);
 
   constructor(
@@ -40,14 +54,9 @@ export class RealFiscalAdapter implements FiscalAdapter {
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${this.apiKey}`,
+          'Idempotency-Key': input.idempotencyKey,
         },
-        body: JSON.stringify({
-          order_id: input.orderId,
-          order_number: input.orderNumber,
-          total_amount: input.totalAmount,
-          vat_total: input.vatTotal,
-          items: input.items,
-        }),
+        body: JSON.stringify(input),
         signal: controller.signal,
       });
 

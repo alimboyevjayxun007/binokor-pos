@@ -133,6 +133,16 @@ export enum FiscalStatus {
   URINISH_TUGADI = 'URINISH_TUGADI',
 }
 
+/**
+ * ADR-14 — kind of a fiscal receipt attempt (`fiscal_receipts.receipt_type`,
+ * VARCHAR + CHECK like `FiscalStatus`). `REFUND` reverses a successful `SALE`
+ * receipt when the order is cancelled.
+ */
+export enum FiscalReceiptType {
+  SALE = 'SALE',
+  REFUND = 'REFUND',
+}
+
 /** POS-05 — `FISCAL_ENFORCEMENT` konfiguratsiyasining 3 bosqichi (`config/configuration.ts`). */
 export enum FiscalEnforcement {
   OFF = 'OFF',

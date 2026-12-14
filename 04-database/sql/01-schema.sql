@@ -1459,3 +1459,39 @@ DO $$ BEGIN
         GRANT USAGE, SELECT ON cash_registers_id_seq TO binokor_app;
     END IF;
 END $$;
+
+-- =============================================================================
+-- ADR-14 — fiskal so'rov to'liqligi (`32-fiscal-payload.sql` bilan AYNAN mos,
+-- idempotent). Yangi tashqi kalitlarning indekslari `02-indexes.sql` da.
+-- =============================================================================
+
+-- 1) orders.cash_register_id — server sotuvchining o'z ochiq smenasi kassasidan qo'yadi.
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS cash_register_id integer;
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_orders_cash_register') THEN
+        ALTER TABLE orders ADD CONSTRAINT fk_orders_cash_register
+            FOREIGN KEY (cash_register_id) REFERENCES cash_registers(id) ON DELETE RESTRICT;
+    END IF;
+END $$;
+
+COMMENT ON COLUMN orders.cash_register_id IS
+    'ADR-14 — sotuv qaysi kassada urilgan (sotuvchining shu ombordagi o''z ochiq smenasi kassasi). Server qo''yadi, mijozdan olinmaydi.';
+
+-- 2) fiscal_receipts.receipt_type + refund_of_receipt_id
+ALTER TABLE fiscal_receipts ADD COLUMN IF NOT EXISTS receipt_type varchar(10) NOT NULL DEFAULT 'SALE';
+ALTER TABLE fiscal_receipts ADD COLUMN IF NOT EXISTS refund_of_receipt_id integer;
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_fiscal_receipts_receipt_type') THEN
+        ALTER TABLE fiscal_receipts ADD CONSTRAINT chk_fiscal_receipts_receipt_type
+            CHECK (receipt_type IN ('SALE', 'REFUND'));
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_fiscal_receipts_refund_of') THEN
+        ALTER TABLE fiscal_receipts ADD CONSTRAINT fk_fiscal_receipts_refund_of
+            FOREIGN KEY (refund_of_receipt_id) REFERENCES fiscal_receipts(id);
+    END IF;
+END $$;
+
+COMMENT ON COLUMN fiscal_receipts.receipt_type IS
+    'ADR-14 — SALE (sotuv cheki) yoki REFUND (fiskallangan sotuv bekor qilinganda qaytarish cheki).';
+COMMENT ON COLUMN fiscal_receipts.refund_of_receipt_id IS
+    'ADR-14 — REFUND urinishi qaytaradigan MUVAFFAQIYATLI SALE cheki; SALE da NULL.';

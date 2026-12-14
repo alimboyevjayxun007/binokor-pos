@@ -59,6 +59,7 @@ npm run start:dev
 | O'zgaruvchi | Standart | Vazifa |
 |---|---|---|
 | `PRINTER_TEST_ALLOWED_CIDRS` | production: bo'sh; boshqa muhit: `127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16` | `POST /cash-registers/:id/test-print` ulanishi mumkin bo'lgan IPv4 tarmoqlar (vergul bilan, CIDR). Bo'sh — funksiya o'chiq (403). Bulutdagi server do'kon LAN printeriga ulanmaydi (buni desktop ilova qiladi); do'kon ichidagi server aniq tarmoqni yozadi, masalan `192.168.1.0/24`. `0.0.0.0/8`, `169.254.0.0/16`, multicast va IPv6 ro'yxatda bo'lsa ham rad etiladi. Printer porti faqat `9100`–`9109`. |
+| `FISCAL_OPERATOR` | `generic` | Fiskal operator adapteri (ADR-14, `src/modules/fiscal/fiscal-adapter.registry.ts`). `generic` — `RealFiscalAdapter`: operatorga bog'liq bo'lmagan to'liq so'rovni (`FiscalizeOrderInput`) `<FISCAL_OPERATOR_BASE_URL>/receipts` ga JSON qilib yuboradi. Ro'yxatda yo'q nom — ishga tushishda validatsiya xatosi. Faqat `FISCAL_OPERATOR_API_KEY` va `FISCAL_OPERATOR_BASE_URL` ikkalasi berilganda ishlaydi, aks holda `NullFiscalAdapter`. Yangi operator: `FiscalAdapter` ni amalga oshiruvchi klass yoziladi va registrga nom bilan qo'shiladi. |
 
 ---
 

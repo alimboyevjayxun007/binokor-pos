@@ -31,13 +31,14 @@ import { OrdersService } from './orders.service.js';
  * POS-05 — bu fayl `OrdersService`ni DI konteynersiz quradi (yuqoridagi
  * izohga qarang), shuning uchun `FiscalService`ning HAQIQIY (operator
  * bilan ishlaydigan) nusxasi kerak emas — faqat `create()` ichida
- * chaqiriladigan ikki metodni taqlid qiluvchi minimal soxta obyekt
+ * chaqiriladigan metodlarni (ADR-14: `updateStatus` dagi `handleCancelledOrder` ham) taqlid qiluvchi minimal soxta obyekt
  * (`FISCAL_ENFORCEMENT=OFF` stsenariysiga teng: hech qachon bloklamaydi).
  */
 function fakeFiscalService(): FiscalService {
   return {
     assertOrderCreationAllowed: async () => undefined,
     handleNewOrder: async () => undefined,
+    handleCancelledOrder: async () => undefined,
   } as unknown as FiscalService;
 }
 

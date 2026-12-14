@@ -125,6 +125,9 @@ Har do'kon ADMINi rekvizitlarni "Kassa apparatlari" sahifasida (`PATCH /store/re
 - [ ] `GET /fiscal/offline-warnings` ADMIN/MENEJER tomonidan kuzatiladigan
   jarayonga kiritilgan (kim va qanday tez-tez tekshiradi).
 
+- [ ] `FISCAL_OPERATOR` — operator adapteri nomi (standart `generic`: to'liq so'rov JSON qilib `<FISCAL_OPERATOR_BASE_URL>/receipts` ga). Operator API shakli farq qilsa, alohida adapter yoziladi va `fiscal-adapter.registry.ts` ga qo'shiladi; noma'lum nom ilovani ishga tushirmaydi (ADR-14).
+- [ ] Operator yoqilishidan oldin: har sotiladigan mahsulotda 17 raqamli MXIK va qadoq kodi, har do'konda STIR, har kassada fiskal modul raqami (kassasiz sotuvda — bitta do'konli o'rnatishda `FISCAL_MODULE_NUMBER`) to'ldirilgan. Aks holda sotuvlar operatorga yuborilmaydi va `XATOLIK` ("ma'lumot to'liq emas: …") bilan qoladi.
+
 ## 6. Fon-job (cron) sozlamalari — hali serverda o'rnatilmagan
 
 > **✅ 2026-11-15, 14:40 yakuniy holati (manager o'zi ishga tushirib

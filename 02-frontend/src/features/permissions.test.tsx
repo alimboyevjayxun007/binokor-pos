@@ -100,6 +100,7 @@ const { fake, getListMock, getItemMock, postItemMock, patchItemMock } = vi.hoist
     switch (url) {
       case '/reports/dashboard': return state.dashboard;
       case '/reports/sales': return state.sales;
+      case '/reports/sales-chart': return { range: 'month', points: [] };
       case '/orders/1': return state.order;
       case '/orders/delivery-candidates': return [{ id: 7, full_name: 'Yetkazuvchi', role: 'OMBORCHI' }];
       case '/fiscal/orders/1': return { order_id: 1, fiscal_status: 'XATOLIK', receipts: [] };
@@ -418,6 +419,7 @@ describe('delivery completion', () => {
 /** Endpoint -> code, as in the backend `route-permission-map.ts` (GET only). */
 const READ_CODES: Array<[RegExp, PermissionCode]> = [
   [/^\/reports\/dashboard$/, 'reports.dashboard'],
+  [/^\/reports\/sales-chart$/, 'reports.dashboard'],
   [/^\/reports\/sales$/, 'reports.sales'],
   [/^\/orders\/delivery-candidates$/, 'orders.delivery_candidates.read'],
   [/^\/orders(\/\d+)?$/, 'orders.read'],

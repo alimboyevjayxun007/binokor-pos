@@ -13,15 +13,15 @@ import {
 } from '@/shared/ui';
 import type { TabItem } from '@/shared/ui';
 import { getItem } from '@/shared/lib/api';
-import { formatDate, formatMonth, formatMoney, formatMoneyShort } from '@/shared/lib/format';
+import { formatDate, formatMoney, formatMoneyShort } from '@/shared/lib/format';
 import { qk } from '@/shared/lib/queryKeys';
 import { useNow } from '@/shared/hooks';
-import type { DashboardReport } from '@/shared/types/domain';
+import type { DashboardReport, SalesChartRange } from '@/shared/types/domain';
 import { can, hasRole, isManager, useAuth } from '@/features/auth/auth.store';
+import { useSalesChart } from './sales-chart.api';
+import { salesChartTick, salesChartTooltipLabel } from './sales-chart.util';
 
-type ChartRange = 'month' | 'quarter' | 'year';
-
-const RANGE_TABS: readonly TabItem<ChartRange>[] = [
+const RANGE_TABS: readonly TabItem<SalesChartRange>[] = [
   { value: 'month', label: 'Oy' },
   { value: 'quarter', label: 'Chorak' },
   { value: 'year', label: 'Yil' },
@@ -44,7 +44,7 @@ export default function DashboardPage() {
   const canSeeRevenueKpi = hasRole(user, 'ADMIN', 'MENEJER', 'SOTUVCHI');
   const canSeeDebtKpi = isManager(user);
 
-  const [range, setRange] = useState<ChartRange>('month');
+  const [range, setRange] = useState<SalesChartRange>('month');
   const today = useNow();
 
   const { data, isLoading, isError, refetch } = useQuery({
@@ -56,6 +56,9 @@ export default function DashboardPage() {
   const categoryTotal = categoryShare.reduce((sum, c) => sum + c.amount, 0);
   // The turnover charts are omitted by the backend for a role without financial KPIs.
   const showCharts = canSeeRevenueKpi && (!data || data.sales_chart !== undefined);
+  const salesChartQuery = useSalesChart(range, showCharts);
+  // While another range loads, the previous points stay and are labelled by their own range.
+  const salesChart = salesChartQuery.data;
   // `recent_orders` is omitted by the backend without `orders.read`: the card
   // is hidden rather than rendered as an empty table.
   // Money columns of recent orders are omitted for OMBORCHI.
@@ -156,12 +159,14 @@ export default function DashboardPage() {
                 title="Sotuv dinamikasi"
                 action={<Tabs items={RANGE_TABS} value={range} onChange={setRange} />}
               />
-              {isLoading || !data ? (
+              {salesChartQuery.isError ? (
+                <ErrorBlock message="Sotuv dinamikasini yuklab bo'lmadi." onRetry={() => salesChartQuery.refetch()} />
+              ) : !salesChart ? (
                 <Skeleton height={280} />
               ) : (
-                <div style={{ height: 280 }}>
+                <div style={{ height: 280, opacity: salesChartQuery.isPlaceholderData ? 0.6 : 1 }}>
                   <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={data.sales_chart ?? []} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                    <AreaChart data={salesChart.points} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                       <defs>
                         <linearGradient id="salesAreaGradient" x1="0" y1="0" x2="0" y2="1">
                           <stop offset="0%" stopColor="var(--brand-500)" stopOpacity={0.25} />
@@ -170,8 +175,9 @@ export default function DashboardPage() {
                       </defs>
                       <CartesianGrid vertical={false} stroke="var(--neutral-200)" />
                       <XAxis
-                        dataKey="month"
-                        tickFormatter={(value: string) => formatMonth(value)}
+                        dataKey="period"
+                        tickFormatter={(value: string) => salesChartTick(salesChart.range, value)}
+                        minTickGap={12}
                         tickLine={false}
                         axisLine={false}
                         tick={{ fontSize: 12, fill: 'var(--text-secondary)' }}
@@ -184,7 +190,7 @@ export default function DashboardPage() {
                         tick={{ fontSize: 12, fill: 'var(--text-secondary)' }}
                       />
                       <Tooltip
-                        labelFormatter={(label) => formatMonth(String(label))}
+                        labelFormatter={(label) => salesChartTooltipLabel(salesChart.range, String(label))}
                         formatter={(value) => [formatMoney(Number(value)), 'Sotuv hajmi']}
                         contentStyle={{
                           borderRadius: 8, border: '1px solid var(--border)', fontSize: 13, boxShadow: 'var(--sh-md)',

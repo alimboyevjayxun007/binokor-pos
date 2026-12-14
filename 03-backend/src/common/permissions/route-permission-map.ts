@@ -121,6 +121,7 @@ export const ROUTE_PERMISSION_MAP: RoutePermissionEntry[] = [
 
   // reports
   { controller: ReportsController, handler: 'dashboard', code: 'reports.dashboard' },
+  { controller: ReportsController, handler: 'salesChart', code: 'reports.dashboard' },
   { controller: ReportsController, handler: 'sales', code: 'reports.sales' },
   { controller: ReportsController, handler: 'stock', code: 'reports.stock' },
   { controller: ReportsController, handler: 'topProducts', code: 'reports.top_products' },

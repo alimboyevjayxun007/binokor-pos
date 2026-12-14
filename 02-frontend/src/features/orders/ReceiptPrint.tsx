@@ -22,13 +22,22 @@ export interface ReceiptFiscalInfo {
 
 interface ReceiptPrintProps {
   order: Order;
-  /** `useFiscalStatus`dan kelgan eng so'nggi urinish — `MUVAFFAQIYATLI` bo'lmasa `undefined`/`null` bo'lishi mumkin. */
+  /**
+   * The latest successful SALE receipt (`latestSaleReceipt`), never a refund
+   * one; `undefined`/`null` while the sale is not fiscalised.
+   */
   fiscalReceipt?: ReceiptFiscalInfo | null;
+  /** ADR-14 — the confirmed REFUND receipt of a cancelled sale. */
+  refundReceipt?: ReceiptFiscalInfo | null;
 }
 
-export function ReceiptPrint({ order, fiscalReceipt }: ReceiptPrintProps) {
+export function ReceiptPrint({ order, fiscalReceipt, refundReceipt }: ReceiptPrintProps) {
   const remaining = Math.max(0, (order.total_amount ?? 0) - (order.paid_amount ?? 0));
-  const isFiscalConfirmed = order.fiscal_status === 'MUVAFFAQIYATLI' && Boolean(fiscalReceipt?.qr_url);
+  // The order status may already describe a later refund receipt, so the
+  // confirmed sale receipt alone decides.
+  const isFiscalConfirmed = Boolean(fiscalReceipt?.qr_url);
+  // A cancelled sale is never printed as a valid one: no sale QR, a clear mark instead.
+  const isCancelled = order.status === 'BEKOR_QILINGAN';
 
   // DE-FIX band 1 (POS-02, soha mutaxassisi qabul auditi) — do'kon
   // STIR/INN, rasmiy nomi, manzil, telefon va kassa/fiskal modul raqami
@@ -36,7 +45,8 @@ export function ReceiptPrint({ order, fiscalReceipt }: ReceiptPrintProps) {
   // faqat "BINOKOR" degan qattiq kodlangan nom bor edi). So'ralgan paytda
   // hali javob kelmagan bo'lsa ("—") ko'rsatiladi — chop etish tugmasi
   // bosilguncha odatda allaqachon keladi (`staleTime` 10 daqiqa).
-  const receiptConfigQuery = useReceiptConfig();
+  // ADR-13 — a sale on a register prints that register's fiscal module and serial numbers.
+  const receiptConfigQuery = useReceiptConfig(order.cash_register_id ?? undefined);
   const shopConfig = receiptConfigQuery.data;
 
   return (
@@ -57,7 +67,7 @@ export function ReceiptPrint({ order, fiscalReceipt }: ReceiptPrintProps) {
         <span>Kassa/fiskal modul №</span>
         <span>{shopConfig?.fiscal_module_number ?? 'sozlanmagan'}</span>
       </div>
-      {/* ADR-13 — register serial number; empty until sales are bound to registers (then `cashRegisterId` feeds it). */}
+      {/* ADR-13 — register serial number; only for a sale made on a register. */}
       {shopConfig?.serial_number ? (
         <div className="receipt-print__row">
           <span>Kassa zavod raqami</span>
@@ -66,6 +76,9 @@ export function ReceiptPrint({ order, fiscalReceipt }: ReceiptPrintProps) {
       ) : null}
       <div className="receipt-print__hr" />
 
+      {isCancelled ? (
+        <div className="receipt-print__center receipt-print__strong">BEKOR QILINGAN — sotuv bekor qilingan</div>
+      ) : null}
       <div className="receipt-print__row">
         <span>Chek №</span>
         <span>{order.order_number}</span>
@@ -141,7 +154,13 @@ export function ReceiptPrint({ order, fiscalReceipt }: ReceiptPrintProps) {
 
       <div className="receipt-print__hr" />
       <div className="receipt-print__center receipt-print__qr">
-        {isFiscalConfirmed ? (
+        {isCancelled ? (
+          <>
+            <div className="receipt-print__strong">BEKOR QILINGAN</div>
+            {fiscalReceipt?.receipt_number ? <div>Sotuv cheki: №{fiscalReceipt.receipt_number}</div> : null}
+            {refundReceipt?.receipt_number ? <div>Qaytarish cheki: №{refundReceipt.receipt_number}</div> : null}
+          </>
+        ) : isFiscalConfirmed ? (
           <>
             <div>Fiskal chek: {fiscalReceipt?.receipt_number ?? '—'}</div>
             <div className="receipt-print__small">{fiscalReceipt?.qr_url}</div>

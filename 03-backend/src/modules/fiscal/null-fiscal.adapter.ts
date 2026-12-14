@@ -14,6 +14,7 @@ import type { FiscalAdapter, FiscalizeOrderInput, FiscalizeResult } from './fisc
 @Injectable()
 export class NullFiscalAdapter implements FiscalAdapter {
   readonly name = 'null' as const;
+  readonly isReal = false;
 
   async fiscalize(_input: FiscalizeOrderInput): Promise<FiscalizeResult> {
     return {

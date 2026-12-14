@@ -112,6 +112,7 @@ const FROZEN_BINDINGS: Record<string, string> = {
   'OrdersController.assignDelivery': 'orders.delivery.assign',
   'OrdersController.completeDelivery': 'orders.delivery.complete',
   'ReportsController.dashboard': 'reports.dashboard',
+  'ReportsController.salesChart': 'reports.dashboard',
   'ReportsController.sales': 'reports.sales',
   'ReportsController.stock': 'reports.stock',
   'ReportsController.topProducts': 'reports.top_products',
@@ -235,10 +236,10 @@ describe('PRM — default matrix, role_permissions and route guards stay consist
   });
 
   describe('route map', () => {
-    it('has 77 entries (75 guarded routes and 2 open ones)', () => {
-      expect(ROUTE_PERMISSION_MAP).toHaveLength(77);
-      expect(mappedIds.size).toBe(77);
-      expect(guardedEntries).toHaveLength(75);
+    it('has 78 entries (76 guarded routes and 2 open ones)', () => {
+      expect(ROUTE_PERMISSION_MAP).toHaveLength(78);
+      expect(mappedIds.size).toBe(78);
+      expect(guardedEntries).toHaveLength(76);
     });
 
     it('binds every handler to exactly the frozen permission', () => {

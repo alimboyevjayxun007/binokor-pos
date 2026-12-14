@@ -65,6 +65,7 @@ export const qk = {
   },
   reports: {
     dashboard: () => ['reports', 'dashboard'] as const,
+    salesChart: (range: string) => ['reports', 'sales-chart', range] as const,
     sales: (params?: ListParams) => ['reports', 'sales', params ?? {}] as const,
   },
   auditLogs: {
@@ -94,7 +95,7 @@ export const qk = {
   // DE-FIX band 1 (POS-02) — chek rekvizitlari (`GET /config/receipt`).
   config: {
     all: () => ['config'] as const,
-    receipt: () => ['config', 'receipt'] as const,
+    receipt: (cashRegisterId?: number) => ['config', 'receipt', cashRegisterId ?? null] as const,
   },
   // SA-01..SA-10 (SA-PANEL-SPEC.md) — superadmin paneli.
   superadminStores: {

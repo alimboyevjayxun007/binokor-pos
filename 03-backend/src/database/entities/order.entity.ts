@@ -9,6 +9,7 @@ import { Warehouse } from './warehouse.entity.js';
 import { numericTransformer } from './numeric.transformer.js';
 import type { OrderItem } from './order-item.entity.js';
 import type { Payment } from './payment.entity.js';
+import type { CashRegister } from './cash-register.entity.js';
 import { Store } from './store.entity.js';
 
 /**
@@ -148,6 +149,19 @@ export class Order {
 
   @Column({ type: 'timestamptz', nullable: true })
   fiscal_last_retry_at: Date | null;
+
+  /**
+   * ADR-14 — the register the sale was rung up on: the creating seller's OWN
+   * open shift in this warehouse, when that shift has a register
+   * (`OrdersService.create`). Never taken from client input; `null` otherwise.
+   */
+  @Index()
+  @Column({ type: 'int', nullable: true })
+  cash_register_id: number | null;
+
+  @ManyToOne('CashRegister', { onDelete: 'RESTRICT', nullable: true })
+  @JoinColumn({ name: 'cash_register_id' })
+  cash_register: CashRegister | null;
 
   @Index()
   @CreateDateColumn({ type: 'timestamptz' })

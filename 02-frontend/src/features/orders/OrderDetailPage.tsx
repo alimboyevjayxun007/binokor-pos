@@ -13,7 +13,7 @@ import { apiErrorMessage, getItem, patchItem, postItem } from '@/shared/lib/api'
 import { formatDateTime, formatMoney, formatQuantity } from '@/shared/lib/format';
 import { qk } from '@/shared/lib/queryKeys';
 import {
-  DELIVERY_STATUS_LABEL, PAYMENT_METHODS, PAYMENT_METHOD_LABEL, PAYMENT_TYPE_LABEL,
+  DELIVERY_STATUS_LABEL, FISCAL_STATUS_BADGE, FISCAL_STATUS_LABEL, PAYMENT_METHODS, PAYMENT_METHOD_LABEL, PAYMENT_TYPE_LABEL,
 } from '@/shared/types/domain';
 import type { DeliveryStatus, Order, OrderStatus, PaymentMethod } from '@/shared/types/domain';
 import { can, isManager, useAuth } from '@/features/auth/auth.store';
@@ -25,7 +25,9 @@ import {
 import { useNow } from '@/shared/hooks';
 // POS-05 (E2) / E1 — fiskal holat ushbu sahifaga ulanadi (`fiscal.api.ts`
 // ATAYLAB alohida modulda, `docs/ishlar/HOLAT.md` izolyatsiya qoidasi).
-import { useFiscalStatus, useRetryFiscal } from '@/features/fiscal/fiscal.api';
+import {
+  FISCAL_RECEIPT_TYPE_LABEL, latestRefundReceipt, latestSaleReceipt, useFiscalStatus, useRetryFiscal,
+} from '@/features/fiscal/fiscal.api';
 // POS-02 — termal chek shabloni (ekranda ko'rinmaydi, faqat chop etishda).
 import { ReceiptPrint } from './ReceiptPrint';
 
@@ -81,7 +83,11 @@ export default function OrderDetailPage() {
   // receipt template comes from this request). UX-2-FIX (🔵 item 5) — it is not
   // sent at all without the permission.
   const fiscalQuery = useFiscalStatus(orderId, canSeeFiscal);
-  const fiscalReceipt = canSeeFiscal ? fiscalQuery.data?.receipts[0] : undefined;
+  const fiscalReceipts = canSeeFiscal ? fiscalQuery.data?.receipts ?? [] : [];
+  // The printed receipt carries the sale's fiscal mark, never a refund's.
+  const saleReceipt = latestSaleReceipt(fiscalReceipts);
+  const refundReceipt = latestRefundReceipt(fiscalReceipts);
+  const confirmedRefund = refundReceipt?.status === 'MUVAFFAQIYATLI' ? refundReceipt : undefined;
   const retryFiscal = useRetryFiscal();
 
   // D3 — only loaded for users who can assign a delivery.
@@ -178,6 +184,8 @@ export default function OrderDetailPage() {
   const showItemMoney = (order.items ?? []).some((item) => item.unit_price !== undefined);
   const remaining = Math.max(0, (order.total_amount ?? 0) - (order.paid_amount ?? 0));
   const isCancelled = order.status === 'BEKOR_QILINGAN';
+  // ADR-14 — a cancelled sale with a confirmed SALE receipt whose REFUND is missing or unconfirmed.
+  const needsRefundRetry = isCancelled && saleReceipt !== undefined && confirmedRefund === undefined;
   // D3 -- delivery_status eski yozuvlarda/mockda yo'q bo'lishi mumkin
   // (ixtiyoriy maydon) -> yo'q bo'lsa hali tayinlanmagan deb qabul qilinadi.
   const deliveryStatus: DeliveryStatus = order.delivery_status ?? 'TAYINLANMAGAN';
@@ -426,6 +434,10 @@ export default function OrderDetailPage() {
               ) : null}
               <DetailRow label="Sotuvchi" value={<span className="t-body-strong">{order.user?.full_name ?? '—'}</span>} />
               <DetailRow label="Ombor" value={<span className="t-body-strong">{order.warehouse?.name ?? '—'}</span>} />
+              {/* ADR-13 — the register of the seller's shift the sale was made on. */}
+              {order.cash_register ? (
+                <DetailRow label="Kassa" value={<span className="t-body-strong">{order.cash_register.name}</span>} />
+              ) : null}
               <DetailRow label="Yaratilgan" value={<span className="t-small">{formatDateTime(order.created_at)}</span>} />
               {/* RET-03 — faqat to'liq to'lanmagan sotuvda bor (qarz yo'q bo'lsa muddat ma'nosiz). */}
               {order.due_date ? (
@@ -455,25 +467,34 @@ export default function OrderDetailPage() {
             <CardHeader title="Fiskal holat" />
             <CardBody className="col gap-3">
               <DetailRow label="Holat" value={<FiscalStatusBadge value={order.fiscal_status ?? 'SOZLANMAGAN'} />} />
-              {fiscalReceipt?.receipt_number ? (
-                <DetailRow
-                  label="Fiskal hujjat №"
-                  value={<span className="t-small strong">{fiscalReceipt.receipt_number}</span>}
-                />
-              ) : null}
-              {fiscalReceipt?.error_message ? (
-                <span className="t-small" style={{ color: 'var(--danger-500)' }}>
-                  {fiscalReceipt.error_message}
-                </span>
-              ) : null}
-              {canRetryFiscal && order.fiscal_status !== 'MUVAFFAQIYATLI' ? (
+              {/* Every attempt, newest first: sale and refund receipts with their errors. */}
+              {fiscalReceipts.map((receipt) => (
+                <div key={receipt.id} className="col gap-1">
+                  <DetailRow
+                    label={FISCAL_RECEIPT_TYPE_LABEL[receipt.receipt_type]}
+                    value={receipt.receipt_number ? (
+                      <span className="t-small strong">{receipt.receipt_number}</span>
+                    ) : (
+                      <Badge className={FISCAL_STATUS_BADGE[receipt.status]}>{FISCAL_STATUS_LABEL[receipt.status]}</Badge>
+                    )}
+                  />
+                  {receipt.error_message ? (
+                    <span className="t-small" style={{ color: 'var(--danger-500)' }}>
+                      {receipt.error_message}
+                    </span>
+                  ) : null}
+                </div>
+              ))}
+              {/* A cancelled fiscalised sale needs a confirmed REFUND receipt; the
+                  same retry endpoint re-sends it (`FiscalService.retry`). */}
+              {canRetryFiscal && (order.fiscal_status !== 'MUVAFFAQIYATLI' || needsRefundRetry) ? (
                 <Button
                   variant="secondary"
                   size="sm"
                   loading={retryFiscal.isPending}
                   onClick={handleRetryFiscal}
                 >
-                  Qayta urinish
+                  {needsRefundRetry ? 'Qaytarish chekini qayta yuborish' : 'Qayta urinish'}
                 </Button>
               ) : null}
             </CardBody>
@@ -604,7 +625,7 @@ export default function OrderDetailPage() {
 
       {/* POS-02 — ekranda ko'rinmaydi (`.receipt-print`), faqat chop etishda. */}
       {/* No receipt without money fields (OMBORCHI, ADR-12): it would print zeros. */}
-      {showOrderMoney ? <ReceiptPrint order={order} fiscalReceipt={fiscalReceipt ?? null} /> : null}
+      {showOrderMoney ? <ReceiptPrint order={order} fiscalReceipt={saleReceipt ?? null} refundReceipt={confirmedRefund ?? null} /> : null}
     </>
   );
 }

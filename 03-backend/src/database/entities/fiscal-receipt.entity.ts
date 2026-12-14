@@ -2,7 +2,7 @@ import {
   Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn, UpdateDateColumn,
 } from 'typeorm';
 import { Order } from './order.entity.js';
-import { FiscalStatus } from './enums.js';
+import { FiscalReceiptType, FiscalStatus } from './enums.js';
 import { numericTransformer } from './numeric.transformer.js';
 import { Store } from './store.entity.js';
 
@@ -41,6 +41,15 @@ export class FiscalReceipt {
 
   @Column({ type: 'varchar', length: 20 })
   status: FiscalStatus;
+
+  /** ADR-14 — `SALE` or `REFUND` (a cancelled, already fiscalized sale). */
+  @Column({ type: 'varchar', length: 10, default: FiscalReceiptType.SALE })
+  receipt_type: FiscalReceiptType;
+
+  /** ADR-14 — for `REFUND`: the successful `SALE` receipt being reversed; `null` for `SALE`. */
+  @Index()
+  @Column({ type: 'int', nullable: true })
+  refund_of_receipt_id: number | null;
 
   /** Fiskal belgi (FB/FM) — faqat `MUVAFFAQIYATLI` holatda bor. */
   @Column({ type: 'varchar', length: 100, nullable: true })

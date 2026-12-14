@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ReportsService } from './reports.service.js';
 import { SalesQueryDto } from './dto/sales-query.dto.js';
 import { TopProductsQueryDto } from './dto/top-products-query.dto.js';
+import { SalesChartQueryDto } from './dto/sales-chart-query.dto.js';
 import { CurrentUser, RequirePermission, type AuthUser } from '../../common/index.js';
 
 @ApiTags('Hisobotlar')
@@ -20,6 +21,18 @@ export class ReportsController {
   @ApiOperation({ summary: 'Boshqaruv paneli statistikasi' })
   dashboard(@CurrentUser() user: AuthUser) {
     return this.reports.dashboard(user.role, user.id, user.storeId, user.permissions ?? []);
+  }
+
+  /**
+   * ADR-14 — dashboard turnover chart by range (month / quarter / year), under
+   * the dashboard permission and the dashboard's role rules (OMBORCHI 403,
+   * SOTUVCHI own sales only).
+   */
+  @Get('sales-chart')
+  @RequirePermission('reports.dashboard')
+  @ApiOperation({ summary: "Bosh sahifa sotuv grafigi (oy / chorak / yil)" })
+  salesChart(@Query() dto: SalesChartQueryDto, @CurrentUser() user: AuthUser) {
+    return this.reports.salesChart(dto.range, user.role, user.id, user.storeId);
   }
 
   /**

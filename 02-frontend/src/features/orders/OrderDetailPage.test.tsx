@@ -4,7 +4,7 @@
  * qo'shish" va "Chop etish" ADMIN/MENEJER/SOTUVCHI uchun (OMBORCHI uchun
  * ikkisi ham yo'q) ko'rinishi tekshiriladi.
  */
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -26,7 +26,7 @@ const { getItemMock, patchItemMock, receiptConfigState } = vi.hoisted(() => ({
       phone: '+998901234567', fiscal_module_number: 'FM-0001',
     } as { legal_name: string; inn: string | null; address: string | null; phone: string | null; fiscal_module_number: string | null; serial_number?: string | null },
   },
-  getItemMock: vi.fn(async (url: string) => {
+  getItemMock: vi.fn(async (url: string, params?: Record<string, unknown>) => {
     if (url === '/orders/1') {
       return {
         id: 1, order_number: 'SOT-2026-000001', customer_id: 1, warehouse_id: 1, user_id: 1,
@@ -97,6 +97,70 @@ const { getItemMock, patchItemMock, receiptConfigState } = vi.hoisted(() => ({
         payments: [],
       };
     }
+    // Order sold on a register (ADR-13) with a refund receipt after the sale.
+    if (url === '/orders/7') {
+      return {
+        id: 7, order_number: 'SOT-2026-000007', customer_id: 1, warehouse_id: 1, user_id: 1,
+        status: 'YANGI', payment_status: 'TOLANGAN', subtotal: 56000, discount: 0, total_amount: 56000,
+        paid_amount: 56000, note: null, created_at: '2026-01-03T10:00:00.000Z', updated_at: '',
+        vat_total: 6000, fiscal_status: 'MUVAFFAQIYATLI',
+        delivery_status: 'TAYINLANMAGAN', delivery_user_id: null,
+        cash_register_id: 7, cash_register: { id: 7, name: 'Kassa 7' },
+        user: { id: 1, full_name: 'Kassir Test' }, items: [], payments: [],
+      };
+    }
+    if (url === '/fiscal/orders/7') {
+      // Newest first, as the backend returns them.
+      return {
+        order_id: 7,
+        fiscal_status: 'MUVAFFAQIYATLI',
+        receipts: [
+          {
+            id: 12, order_id: 7, status: 'MUVAFFAQIYATLI', fiscal_sign: 'FS-REF', qr_url: 'https://ofd.uz/r/ref',
+            receipt_number: 'CHEK-REF-2', error_message: null, attempt_count: 1, created_at: '',
+            receipt_type: 'REFUND', refund_of_receipt_id: 11,
+          },
+          {
+            id: 11, order_id: 7, status: 'MUVAFFAQIYATLI', fiscal_sign: 'FS-SALE', qr_url: 'https://ofd.uz/r/sale',
+            receipt_number: 'CHEK-SALE-1', error_message: null, attempt_count: 2, created_at: '',
+            receipt_type: 'SALE', refund_of_receipt_id: null,
+          },
+          {
+            id: 10, order_id: 7, status: 'XATOLIK', fiscal_sign: null, qr_url: null,
+            receipt_number: null, error_message: "MXIK kodi yo'q: Sement M400", attempt_count: 1, created_at: '',
+            receipt_type: 'SALE', refund_of_receipt_id: null,
+          },
+        ],
+      };
+    }
+    // Cancelled fiscalized sales: 8 — refund failed, 9 — refund confirmed, 10 — no refund yet.
+    const cancelled = /^\/orders\/(8|9|10)$/.exec(url);
+    if (cancelled) {
+      const id = Number(cancelled[1]);
+      return {
+        id, order_number: `SOT-2026-00000${id}`, customer_id: 1, warehouse_id: 1, user_id: 1,
+        status: 'BEKOR_QILINGAN', payment_status: 'TOLANGAN', subtotal: 56000, discount: 0, total_amount: 56000,
+        paid_amount: 56000, note: null, created_at: '2026-01-04T10:00:00.000Z', updated_at: '',
+        vat_total: 6000, fiscal_status: 'MUVAFFAQIYATLI', cash_register_id: null, cash_register: null,
+        delivery_status: 'TAYINLANMAGAN', delivery_user_id: null,
+        user: { id: 1, full_name: 'Kassir Test' }, items: [], payments: [],
+      };
+    }
+    const cancelledFiscal = /^\/fiscal\/orders\/(8|9|10)$/.exec(url);
+    if (cancelledFiscal) {
+      const id = Number(cancelledFiscal[1]);
+      const sale = {
+        id: id * 10, order_id: id, status: 'MUVAFFAQIYATLI', fiscal_sign: 'FS-S', qr_url: `https://ofd.uz/r/sale-${id}`,
+        receipt_number: `CHEK-SALE-${id}`, error_message: null, attempt_count: 1, created_at: '',
+        receipt_type: 'SALE', refund_of_receipt_id: null,
+      };
+      const refund = {
+        id: id * 10 + 1, order_id: id, status: id === 9 ? 'MUVAFFAQIYATLI' : 'XATOLIK', fiscal_sign: null, qr_url: null,
+        receipt_number: id === 9 ? 'CHEK-REF-9' : null, error_message: id === 9 ? null : 'Operator javob bermadi',
+        attempt_count: 1, created_at: '', receipt_type: 'REFUND', refund_of_receipt_id: id * 10,
+      };
+      return { order_id: id, fiscal_status: 'MUVAFFAQIYATLI', receipts: id === 10 ? [sale] : [refund, sale] };
+    }
     if (url === '/orders/delivery-candidates') {
       return [{ id: 1, full_name: 'Test', role: 'OMBORCHI' }, { id: 2, full_name: 'Boshqa xodim', role: 'ADMIN' }];
     }
@@ -109,6 +173,7 @@ const { getItemMock, patchItemMock, receiptConfigState } = vi.hoisted(() => ({
         receipts: [{
           id: 1, order_id: 5, status: 'MUVAFFAQIYATLI', fiscal_sign: 'FS-1', qr_url: 'https://ofd.uz/r/1',
           receipt_number: 'CHEK-000001', error_message: null, attempt_count: 1, created_at: '',
+          receipt_type: 'SALE', refund_of_receipt_id: null,
         }],
       };
     }
@@ -120,6 +185,9 @@ const { getItemMock, patchItemMock, receiptConfigState } = vi.hoisted(() => ({
     // qiladi, ekranda yashirin bo'lsa ham). Javob `receiptConfigState`
     // orqali testlar orasida o'zgartiriladi.
     if (url === '/config/receipt') {
+      if (params?.cashRegisterId === 7) {
+        return { ...receiptConfigState.value, fiscal_module_number: 'FM-KASSA-7', serial_number: 'ZN-KASSA-7' };
+      }
       return receiptConfigState.value;
     }
     throw new Error(`kutilmagan getItem: ${url}`);
@@ -524,5 +592,117 @@ describe('OrderDetailPage — POS-05 fiskal holat', () => {
       expect(screen.getByText(/sozlanmagan/i)).toBeInTheDocument();
     });
     expect(screen.queryByText('Qayta urinish')).not.toBeInTheDocument();
+  });
+});
+
+/** ADR-13 — a sale bound to a cash register; refund receipts (SALE/REFUND). */
+describe('OrderDetailPage — kassa va qaytarish cheki', () => {
+  const receipt = () => document.querySelector<HTMLElement>('.receipt-print')!;
+
+  it("\"Kassa: <nom>\" ko'rinadi va chek kassa rekvizitlarini (cashRegisterId) oladi", async () => {
+    setRole('ADMIN');
+    renderPage(7);
+
+    await screen.findByRole('heading', { name: 'SOT-2026-000007' });
+    expect(screen.getByText('Kassa')).toBeInTheDocument();
+    expect(screen.getByText('Kassa 7')).toBeInTheDocument();
+    await vi.waitFor(() => {
+      expect(within(receipt()).getByText('ZN-KASSA-7')).toBeInTheDocument();
+    });
+    expect(within(receipt()).getByText('FM-KASSA-7')).toBeInTheDocument();
+    expect(getItemMock).toHaveBeenCalledWith('/config/receipt', { cashRegisterId: 7 });
+  });
+
+  it("kassasiz sotuvda \"Kassa\" qatori yo'q va cashRegisterId yuborilmaydi", async () => {
+    setRole('ADMIN');
+    renderPage(5);
+
+    await screen.findByRole('heading', { name: 'SOT-2026-000005' });
+    await vi.waitFor(() => {
+      expect(screen.getByText('FM-0001')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('Kassa')).not.toBeInTheDocument();
+    expect(getItemMock.mock.calls.filter(([url]) => url === '/config/receipt').every(([, p]) => p === undefined)).toBe(true);
+  });
+
+  it("chek QR/fiskal raqamni so'nggi MUVAFFAQIYATLI SOTUV chekidan oladi, qaytarish chekidan emas", async () => {
+    setRole('ADMIN');
+    renderPage(7);
+
+    await screen.findByRole('heading', { name: 'SOT-2026-000007' });
+    await vi.waitFor(() => {
+      expect(within(receipt()).getByText('Fiskal chek: CHEK-SALE-1')).toBeInTheDocument();
+    });
+    expect(within(receipt()).getByText('https://ofd.uz/r/sale')).toBeInTheDocument();
+    expect(within(receipt()).queryByText(/CHEK-REF-2/)).not.toBeInTheDocument();
+    expect(within(receipt()).queryByText('https://ofd.uz/r/ref')).not.toBeInTheDocument();
+  });
+
+  it("fiskal bo'limida \"Sotuv cheki\" va \"Qaytarish cheki\" yorliqlari, MENEJER xato matnini ko'radi", async () => {
+    setRole('MENEJER');
+    renderPage(7);
+
+    await screen.findByRole('heading', { name: 'SOT-2026-000007' });
+    expect(await screen.findByText('Qaytarish cheki')).toBeInTheDocument();
+    expect(screen.getAllByText('Sotuv cheki')).toHaveLength(2);
+    expect(screen.getByText('CHEK-REF-2')).toBeInTheDocument();
+    expect(screen.getByText("MXIK kodi yo'q: Sement M400")).toBeInTheDocument();
+  });
+});
+
+/** ADR-14 — a cancelled fiscalized sale needs a REFUND receipt. */
+describe('OrderDetailPage — bekor qilingan fiskal sotuv', () => {
+  const receipt = () => document.querySelector<HTMLElement>('.receipt-print')!;
+
+  it.each([8, 10])("qaytarish cheki tasdiqlanmagan (/orders/%i): \"Qaytarish chekini qayta yuborish\" ko'rinadi", async (id) => {
+    setRole('ADMIN');
+    renderPage(id);
+
+    await screen.findByRole('heading', { name: `SOT-2026-00000${id}` });
+    expect(await screen.findByRole('button', { name: 'Qaytarish chekini qayta yuborish' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Qayta urinish' })).not.toBeInTheDocument();
+  });
+
+  it("qaytarish cheki tasdiqlangan bo'lsa qayta yuborish tugmasi yo'q", async () => {
+    setRole('ADMIN');
+    renderPage(9);
+
+    await screen.findByRole('heading', { name: 'SOT-2026-000009' });
+    await screen.findByText('Qaytarish cheki');
+    expect(screen.queryByRole('button', { name: 'Qaytarish chekini qayta yuborish' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Qayta urinish' })).not.toBeInTheDocument();
+  });
+
+  it('OMBORCHI uchun qayta yuborish tugmasi yo\'q', async () => {
+    setRole('OMBORCHI');
+    renderPage(8);
+
+    await screen.findByRole('heading', { name: 'SOT-2026-000008' });
+    expect(screen.queryByRole('button', { name: 'Qaytarish chekini qayta yuborish' })).not.toBeInTheDocument();
+  });
+
+  it("chop etiladigan chek \"BEKOR QILINGAN\" belgisi va qaytarish cheki raqamini chiqaradi, QR'siz", async () => {
+    setRole('ADMIN');
+    renderPage(9);
+
+    await screen.findByRole('heading', { name: 'SOT-2026-000009' });
+    await vi.waitFor(() => {
+      expect(within(receipt()).getByText('Qaytarish cheki: №CHEK-REF-9')).toBeInTheDocument();
+    });
+    expect(within(receipt()).getAllByText(/BEKOR QILINGAN/).length).toBeGreaterThan(0);
+    expect(within(receipt()).queryByText('https://ofd.uz/r/sale-9')).not.toBeInTheDocument();
+    expect(within(receipt()).queryByText('FISKAL CHEK EMAS — norasmiy nusxa')).not.toBeInTheDocument();
+  });
+
+  it("qaytarish cheki tasdiqlanmagan bekor sotuv chekida qaytarish raqami yo'q, lekin BEKOR QILINGAN bor", async () => {
+    setRole('ADMIN');
+    renderPage(8);
+
+    await screen.findByRole('heading', { name: 'SOT-2026-000008' });
+    await vi.waitFor(() => {
+      expect(within(receipt()).getAllByText(/BEKOR QILINGAN/).length).toBeGreaterThan(0);
+    });
+    expect(within(receipt()).queryByText(/Qaytarish cheki: №/)).not.toBeInTheDocument();
+    expect(within(receipt()).queryByText('https://ofd.uz/r/sale-8')).not.toBeInTheDocument();
   });
 });

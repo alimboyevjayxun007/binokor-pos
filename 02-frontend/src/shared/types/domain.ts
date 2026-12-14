@@ -577,6 +577,13 @@ export interface Order {
   vat_total?: number;
   /** POS-05 — fiskal (onlayn-NKM) holati. Eski yozuvlar/mockda yo'q bo'lsa "SOZLANMAGAN" deb talqin qilinadi. */
   fiscal_status?: FiscalStatus;
+  /**
+   * ADR-13 — the register of the creator's own open shift, set by the server
+   * when the order is created; `null` for a sale without a register shift.
+   * Optional: older responses lack it.
+   */
+  cash_register_id?: number | null;
+  cash_register?: Pick<CashRegister, 'id' | 'name'> | null;
   created_at: string;
   updated_at: string;
   /**
@@ -674,7 +681,10 @@ export interface DashboardReport {
   low_stock_delta: number;
   unpaid_amount?: number;
   unpaid_delta?: number;
-  /** Omitted for OMBORCHI; for SOTUVCHI it covers own sales only. */
+  /**
+   * Omitted for OMBORCHI; for SOTUVCHI it covers own sales only. The chart
+   * reads `GET /reports/sales-chart`; the field only signals visibility.
+   */
   sales_chart?: { month: string; amount: number }[];
   category_share?: { name: string; amount: number; percent: number }[];
   /** Absent without `orders.read`; the customer `phone` is absent without `customers.read`. */
@@ -687,6 +697,19 @@ export interface DashboardReport {
     min_stock: number;
     unit: string;
   }[];
+}
+
+export const SALES_CHART_RANGES = ['month', 'quarter', 'year'] as const;
+export type SalesChartRange = (typeof SALES_CHART_RANGES)[number];
+
+/**
+ * `GET /reports/sales-chart?range=` — `month`: 30 daily points (`YYYY-MM-DD`),
+ * `quarter`: 13 weekly points (Monday, `YYYY-MM-DD`), `year`: 12 monthly
+ * points (`YYYY-MM`). Oldest first. For SOTUVCHI it covers own sales only.
+ */
+export interface SalesChartReport {
+  range: SalesChartRange;
+  points: { period: string; amount: number }[];
 }
 
 export interface SalesReport {
