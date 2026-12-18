@@ -15,16 +15,30 @@
  * xato sinfining oldini olish).
  */
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { Building2, CircleHelp, LayoutGrid, LogOut, ScrollText, Users } from 'lucide-react';
+import { Banknote, Building2, CircleHelp, ClipboardList, LayoutGrid, LogOut, ScrollText, Tags, Users } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { useAuth } from '@/features/auth/auth.store';
+import { ACCESS, hasAccess, type AccessRule } from '@/features/auth/access';
 import { Avatar, toast } from '@/shared/ui';
 
-const NAV_ITEMS = [
+interface NavItem {
+  to: string;
+  label: string;
+  icon: typeof LayoutGrid;
+  end?: boolean;
+  fullLabel?: string;
+  /** Shown only when the permissions satisfy the rule (ADR-15/16 screens). */
+  access?: AccessRule;
+}
+
+const NAV_ITEMS: NavItem[] = [
   { to: '/superadmin', label: 'Boshqaruv paneli', icon: LayoutGrid, end: true },
   { to: '/superadmin/stores', label: "Do'konlar", icon: Building2 },
   { to: '/superadmin/users', label: 'Foydalanuvchilar', icon: Users },
   { to: '/superadmin/audit', label: '(barcha do\'konlar)', icon: ScrollText, fullLabel: "Audit (barcha do'konlar)" },
+  { to: '/superadmin/tariffs', label: 'Tariflar', icon: Tags, access: ACCESS.tariffs },
+  { to: '/superadmin/subscriptions', label: 'Obunalar', icon: ClipboardList, access: ACCESS.subscriptions },
+  { to: '/superadmin/payments', label: "To'lovlar", icon: Banknote, access: ACCESS.subscriptions },
 ];
 
 export function SuperadminLayout() {
@@ -55,7 +69,7 @@ export function SuperadminLayout() {
 
         <nav className="sidebar__nav" aria-label="Superadmin navigatsiyasi">
           <div className="nav-group-label">Superadmin</div>
-          {NAV_ITEMS.map(({ to, label, icon: Icon, end, fullLabel }) => (
+          {NAV_ITEMS.filter((item) => !item.access || hasAccess(user, item.access)).map(({ to, label, icon: Icon, end, fullLabel }) => (
             <NavLink
               key={to}
               to={to}

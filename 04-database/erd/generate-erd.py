@@ -7,7 +7,7 @@ one, so update EXPECTED after a schema change. erd.png is rendered separately
 """
 import re, json
 
-EXPECTED = (28, 62)  # tables, foreign keys
+EXPECTED = (33, 73)  # tables, foreign keys
 s = open('04-database/sql/01-schema.sql', encoding='utf-8').read()
 TYPE = re.compile(r'(\w+)\s+((?:character varying|timestamp with(?:out)? time zone|double precision|[\w\[\]]+)(?:\(\d+(?:,\s*\d+)?\))?)(.*)', re.I)
 
@@ -77,7 +77,8 @@ GROUPS = [
  ("Ma'lumotnoma va mahsulot", ['categories', 'units', 'products', 'unit_conversions', 'product_prices']),
  ("Ta'minot", ['suppliers', 'supplies', 'supply_items', 'supplier_payments']),
  ("Ombor", ['warehouses', 'stock', 'stock_movements', 'warehouse_transfers', 'warehouse_transfer_items']),
- ("Savdo va kassa", ['customers', 'orders', 'order_items', 'order_number_counters', 'payments', 'cash_shifts', 'fiscal_receipts']),
+ ("Savdo va kassa", ['customers', 'orders', 'order_items', 'order_number_counters', 'payments', 'cash_registers', 'cash_shifts', 'fiscal_receipts']),
+ ("Tarif va obuna", ['tariffs', 'store_subscriptions', 'subscription_invoices', 'payme_transactions']),
  ("Nazorat", ['audit_logs']),
 ]
 listed = [n for _, ns in GROUPS for n in ns]

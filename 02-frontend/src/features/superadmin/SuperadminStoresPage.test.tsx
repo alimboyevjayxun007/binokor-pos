@@ -101,6 +101,18 @@ describe('SuperadminStoresPage — ro\'yxat', () => {
     expect(within(blockedRow!).getByText('Bloklangan')).toBeInTheDocument();
   });
 
+  it('obunasi tugagan do\'konda "Obuna tugagan", qo\'lda cheklanganda "Cheklangan" belgisi chiqadi', async () => {
+    getListMock.mockResolvedValueOnce(response([
+      { ...ACTIVE_STORE, access_restricted: true, restricted_reason: 'SUBSCRIPTION_EXPIRED' },
+      { ...ACTIVE_STORE, id: 3, name: 'Sergeli filiali', access_restricted: true, restricted_reason: 'MANUAL' },
+    ]));
+    renderPage();
+    const expired = (await screen.findByText('Chilonzor filiali')).closest('tr');
+    expect(within(expired!).getByText('Obuna tugagan')).toBeInTheDocument();
+    const manual = screen.getByText('Sergeli filiali').closest('tr');
+    expect(within(manual!).getByText('Cheklangan')).toBeInTheDocument();
+  });
+
   it('qidiruv so\'rov parametriga ta\'sir qiladi', async () => {
     renderPage();
     await screen.findByText('Chilonzor filiali');

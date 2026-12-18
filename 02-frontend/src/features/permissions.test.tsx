@@ -101,6 +101,10 @@ const { fake, getListMock, getItemMock, postItemMock, patchItemMock } = vi.hoist
       case '/reports/dashboard': return state.dashboard;
       case '/reports/sales': return state.sales;
       case '/reports/sales-chart': return { range: 'month', points: [] };
+      case '/reports/abc': return {
+        dimension: 'product', metric: 'revenue', from: '', to: '', a_share: 80, b_share: 95, total: 0, items: [],
+        summary: { A: { count: 0, value: 0, share_pct: 0 }, B: { count: 0, value: 0, share_pct: 0 }, C: { count: 0, value: 0, share_pct: 0 } },
+      };
       case '/orders/1': return state.order;
       case '/orders/delivery-candidates': return [{ id: 7, full_name: 'Yetkazuvchi', role: 'OMBORCHI' }];
       case '/fiscal/orders/1': return { order_id: 1, fiscal_status: 'XATOLIK', receipts: [] };
@@ -164,6 +168,7 @@ import ProductDetailPage from './products/ProductDetailPage';
 import ProductsPage from './products/ProductsPage';
 import ProfilePage from './profile/ProfilePage';
 import ReportsPage from './reports/ReportsPage';
+import AbcReportPage from './reports/AbcReportPage';
 import SupplierDetailPage from './suppliers/SupplierDetailPage';
 import SuppliersPage from './suppliers/SuppliersPage';
 import UsersPage from './users/UsersPage';
@@ -230,6 +235,7 @@ const pages = {
   suppliers: () => renderPage(<SuppliersPage />),
   supplier: () => renderPage(<SupplierDetailPage />, '/suppliers/1', '/suppliers/:id'),
   reports: () => renderPage(<ReportsPage />),
+  abc: () => renderPage(<AbcReportPage />),
   users: () => renderPage(<UsersPage />),
   profile: () => renderPage(<ProfilePage />),
 };
@@ -421,6 +427,7 @@ const READ_CODES: Array<[RegExp, PermissionCode]> = [
   [/^\/reports\/dashboard$/, 'reports.dashboard'],
   [/^\/reports\/sales-chart$/, 'reports.dashboard'],
   [/^\/reports\/sales$/, 'reports.sales'],
+  [/^\/reports\/abc$/, 'reports.abc'],
   [/^\/orders\/delivery-candidates$/, 'orders.delivery_candidates.read'],
   [/^\/orders(\/\d+)?$/, 'orders.read'],
   [/^\/fiscal\/orders\/\d+$/, 'fiscal.status.read'],
@@ -465,6 +472,7 @@ const MINIMAL: Array<[keyof typeof pages, PermissionCode[]]> = [
   ['suppliers', ['suppliers.read']],
   ['supplier', ['suppliers.read']],
   ['reports', ['reports.sales']],
+  ['abc', ['reports.abc']],
   ['users', ['users.manage']],
   ['profile', []],
 ];

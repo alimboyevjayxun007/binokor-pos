@@ -17,6 +17,8 @@ Qurilish mollari do'konlari uchun ko'p-do'konli POS/ERP. Tarix: `docs/ishlar/HOL
 - Global interceptorlar tartibi: tenancy → javob shakli → audit. Xatolar `HttpExceptionFilter` orqali.
 - Javob: obyekt `{ data }`, ro'yxat `{ data, meta: { page, limit, total, totalPages } }`.
 - Sahifalanadigan har bir so'rov `addStableOrder` bilan tugaydi.
+- Obuna (ADR-15/16): `SubscriptionGuard` (`@RequirePermission` dan keyin) cheklangan do'kon foydalanuvchisini 402 bilan to'xtatadi, `@AllowWhenRestricted` yo'llar ochiq. `modules/payme` — `POST /payme` JSON-RPC (ochiq, Basic auth, `@RawResponse`) va Subscribe API klienti; `modules/subscription` — do'kon tomoni; tariflar va obunalar boshqaruvi `modules/superadmin`. Muddat tugashini fon-job (`subscription:expire`) yuritadi.
+- Hisobotlar (`modules/reports`): dashboard, sotuv, ombor, top-mahsulotlar, `sales-chart`, `abc` (ADR-17).
 
 ## Ko'p-do'konlilik (tenant izolyatsiyasi)
 Ikki qatlam: servisdagi `store_id` filtri va PostgreSQL RLS.
@@ -42,7 +44,7 @@ Rol standart ruxsatlarni beradi (`role_permissions`), superadmin bitta xodimga q
 
 ## Ma'lumotlar bazasi
 - Toza o'rnatish: `01-schema.sql` → `02-indexes.sql` → `03-views.sql`.
-- `04..30` fayllar faqat mavjud o'rnatishni yangilash uchun. TypeORM `synchronize` o'chirilgan.
+- `04..33` fayllar faqat mavjud o'rnatishni yangilash uchun. TypeORM `synchronize` o'chirilgan.
 - Yangi o'zgarish: raqamli migratsiya **va** `01/02/03` ga ham.
 - `binokor_db` — haqiqiy ma'lumot; testlar `binokor_test` da (darvoza uni har yurishda qayta yaratadi).
 

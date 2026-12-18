@@ -151,3 +151,24 @@ export interface SalesChartReport {
   range: SalesChartRange;
   points: { period: string; amount: number }[];
 }
+
+/** `GET /reports/abc` (ADR-17): whole list, value DESC, no pagination. */
+export interface AbcReport {
+  dimension: 'product' | 'category' | 'customer';
+  metric: 'revenue' | 'profit' | 'quantity';
+  from: string;
+  to: string;
+  a_share: number;
+  b_share: number;
+  total: number;
+  items: {
+    key: string;
+    id: number;
+    name: string;
+    value: number;
+    share_pct: number;
+    cumulative_pct: number;
+    class: 'A' | 'B' | 'C';
+  }[];
+  summary: Record<'A' | 'B' | 'C', { count: number; value: number; share_pct: number }>;
+}

@@ -49,6 +49,7 @@ const MATRIX: Record<PermissionCode, readonly UserRole[]> = {
   'reports.sales': MANAGERS,
   'reports.stock': MANAGERS,
   'reports.top_products': MANAGERS,
+  'reports.abc': MANAGERS,
   'audit_logs.read': ['ADMIN', 'SUPERADMIN'],
   'cash_shifts.read': MANAGERS,
   'cash_shifts.current.read': SELLERS,
@@ -67,6 +68,10 @@ const MATRIX: Record<PermissionCode, readonly UserRole[]> = {
   'platform.users.manage': PLATFORM,
   'platform.permissions.manage': PLATFORM,
   'platform.audit.read': PLATFORM,
+  'platform.tariffs.manage': PLATFORM,
+  'platform.subscriptions.manage': PLATFORM,
+  'subscription.read': MANAGERS,
+  'subscription.pay': ADMIN,
 };
 
 /** Effective codes of a user with no overrides. */

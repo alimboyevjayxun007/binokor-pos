@@ -35,10 +35,15 @@ vi.mock('@/features/categories/CategoriesPage', () => stub('categories'));
 vi.mock('@/features/suppliers/SuppliersPage', () => stub('suppliers'));
 vi.mock('@/features/suppliers/SupplierDetailPage', () => stub('supplier'));
 vi.mock('@/features/reports/ReportsPage', () => stub('reports'));
+vi.mock('@/features/reports/AbcReportPage', () => stub('abc'));
 vi.mock('@/features/users/UsersPage', () => stub('users'));
 vi.mock('@/features/audit-logs/AuditLogsPage', () => stub('audit'));
 vi.mock('@/features/profile/ProfilePage', () => stub('profile'));
 vi.mock('@/features/superadmin/SuperadminStoresPage', () => stub('sa-stores'));
+vi.mock('@/features/subscription/SubscriptionPage', () => stub('subscription'));
+vi.mock('@/features/superadmin/SuperadminTariffsPage', () => stub('sa-tariffs'));
+vi.mock('@/features/superadmin/SuperadminSubscriptionsPage', () => stub('sa-subscriptions'));
+vi.mock('@/features/superadmin/SuperadminPaymentsPage', () => stub('sa-payments'));
 
 vi.mock('@/shared/lib/api', () => ({
   getList: getListMock,
@@ -87,9 +92,12 @@ const ROUTES: RouteCase[] = [
   { path: '/suppliers', page: 'suppliers', roles: MANAGERS, codes: ['suppliers.read'], nav: 'Yetkazib beruvchilar' },
   { path: '/suppliers/1', page: 'supplier', roles: MANAGERS, codes: ['suppliers.read'] },
   { path: '/reports', page: 'reports', roles: MANAGERS, codes: ['reports.sales'], nav: 'Hisobotlar' },
+  { path: '/reports/abc', page: 'abc', roles: MANAGERS, codes: ['reports.abc'], nav: 'ABC tahlil' },
   { path: '/users', page: 'users', roles: ADMIN_ONLY, codes: ['users.manage'], nav: 'Foydalanuvchilar' },
   // ADR-13: SOTUVCHI holds cash_registers.read for the shift form, but the page is managers only.
   { path: '/cash-registers', page: 'cash-registers', roles: MANAGERS, codes: ['cash_registers.read', 'cash_shifts.read'], nav: 'Kassa apparatlari' },
+  // ADR-15/16: ADMIN pays, MENEJER only reads.
+  { path: '/subscription', page: 'subscription', roles: MANAGERS, codes: ['subscription.read'], nav: 'Obuna' },
   { path: '/audit-logs', page: 'audit', roles: ADMIN_ONLY, codes: ['audit_logs.read'], nav: 'Audit jurnali' },
 ];
 
@@ -223,6 +231,44 @@ describe('role-based areas', () => {
     signIn('ADMIN', [...rolePermissions('ADMIN'), 'platform.stores.manage']);
     renderAt('/superadmin/stores');
     await expectClosed('sa-stores');
+  });
+});
+
+describe('superadmin billing screens (ADR-15/16)', () => {
+  const saNav = () => within(screen.getByRole('navigation', { name: 'Superadmin navigatsiyasi' }));
+  const SCREENS = [
+    { path: '/superadmin/tariffs', page: 'sa-tariffs', code: 'platform.tariffs.manage', nav: 'Tariflar' },
+    { path: '/superadmin/subscriptions', page: 'sa-subscriptions', code: 'platform.subscriptions.manage', nav: 'Obunalar' },
+    { path: '/superadmin/payments', page: 'sa-payments', code: 'platform.subscriptions.manage', nav: "To'lovlar" },
+  ] as const;
+
+  it.each(SCREENS)('SUPERADMIN opens $path and sees "$nav"', async ({ path, page, nav }) => {
+    signIn('SUPERADMIN');
+    renderAt(path);
+    await expectOpen(page);
+    expect(saNav().getByText(nav)).toBeInTheDocument();
+  });
+
+  it.each(SCREENS)('revoking $code closes $path and hides "$nav"', async ({ path, page, code, nav }) => {
+    signIn('SUPERADMIN', rolePermissions('SUPERADMIN').filter((c) => c !== code));
+    renderAt(path);
+    await expectClosed(page);
+    expect(saNav().queryByText(nav)).not.toBeInTheDocument();
+  });
+
+  it.each(SCREENS)('a store ADMIN cannot open $path', async ({ path, page }) => {
+    signIn('ADMIN');
+    renderAt(path);
+    await expectClosed(page);
+  });
+
+  it('only the ADMIN may pay: subscription.pay is not in the MENEJER defaults', () => {
+    expect(rolePermissions('ADMIN')).toEqual(expect.arrayContaining(['subscription.read', 'subscription.pay']));
+    expect(rolePermissions('MENEJER')).toContain('subscription.read');
+    expect(rolePermissions('MENEJER')).not.toContain('subscription.pay');
+    expect(rolePermissions('SOTUVCHI')).not.toContain('subscription.read');
+    expect(rolePermissions('SUPERADMIN')).toEqual(expect.arrayContaining(['platform.tariffs.manage', 'platform.subscriptions.manage']));
+    expect(rolePermissions('ADMIN')).not.toContain('platform.tariffs.manage');
   });
 });
 

@@ -6,8 +6,8 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'rea
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
-  ArrowDownUp, ArrowLeftRight, Bell, Building2, CircleHelp, FolderTree, LayoutGrid, LineChart,
-  LogOut, Mail, Menu, Package, Phone, Printer, ScrollText, Search, Settings, ShoppingCart,
+  ArrowDownUp, ArrowLeftRight, BarChart3, Bell, Building2, CircleHelp, FolderTree, LayoutGrid, LineChart,
+  CreditCard, LogOut, Mail, Menu, Package, Phone, Printer, ScrollText, Search, Settings, ShoppingCart,
   Users, Wallet, Warehouse,
 } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
@@ -20,6 +20,8 @@ import { useAuth } from '@/features/auth/auth.store';
 import { ACCESS, hasAccess, type AccessRule } from '@/features/auth/access';
 import { can } from '@/features/auth/permissions';
 import { Avatar, Badge, Modal, toast } from '@/shared/ui';
+import { SubscriptionBanner } from '@/features/subscription/SubscriptionBanner';
+import { useSubscriptionRedirect } from '@/features/subscription/useSubscriptionRedirect';
 
 interface NavEntry {
   to: string;
@@ -59,13 +61,15 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Boshqaruv',
     items: [
-      { to: '/reports', label: 'Hisobotlar', icon: LineChart, access: ACCESS.reports },
+      { to: '/reports', label: 'Hisobotlar', icon: LineChart, end: true, access: ACCESS.reports },
+      { to: '/reports/abc', label: 'ABC tahlil', icon: BarChart3, access: ACCESS.abcReport },
       { to: '/categories', label: 'Kategoriyalar', icon: FolderTree, access: ACCESS.categories },
       { to: '/suppliers', label: 'Yetkazib beruvchilar', icon: Building2, access: ACCESS.suppliers },
       { to: '/users', label: 'Foydalanuvchilar', icon: Users, access: ACCESS.users },
       // ADR-13
       { to: '/cash-registers', label: 'Kassa apparatlari', icon: Printer, access: ACCESS.cashRegisters },
       { to: '/audit-logs', label: 'Audit jurnali', icon: ScrollText, access: ACCESS.auditLogs },
+      { to: '/subscription', label: 'Obuna', icon: CreditCard, access: ACCESS.subscription },
       { to: '/profile', label: 'Profil va sozlamalar', icon: Settings },
     ],
   },
@@ -124,6 +128,7 @@ export function AppLayout() {
   const logout = useAuth((s) => s.logout);
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
+  useSubscriptionRedirect();
 
   const [searchInput, setSearchInput] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -393,6 +398,7 @@ export function AppLayout() {
         </header>
 
         <main className="content">
+          <SubscriptionBanner />
           <Outlet />
         </main>
       </div>

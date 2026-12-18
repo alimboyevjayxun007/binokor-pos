@@ -23,6 +23,7 @@
  */
 import { fileURLToPath } from 'node:url';
 import { envValidationSchema } from './validation.js';
+import { paymeConfigErrors, paymeConfigWarnings } from './configuration.js';
 
 export interface ProdHostCheckInput {
   nodeEnv: string;
@@ -66,12 +67,20 @@ export function checkProdEnv(env: Record<string, string | undefined>): ProdCheck
     allowUnknown: true,
   });
 
-  if (!error) return { ok: true, issues: [] };
-  return { ok: false, issues: error.details.map((detail) => detail.message) };
+  const issues = [
+    ...(error ? error.details.map((detail) => detail.message) : []),
+    // ADR-16 / L3 — Payme keys without an explicit PAYME_MODE are a hard error in production.
+    ...paymeConfigErrors(candidate),
+  ];
+  return issues.length === 0 ? { ok: true, issues: [] } : { ok: false, issues };
 }
 
 async function main(): Promise<void> {
   const result = checkProdEnv(process.env);
+  // ADR-16 — non-fatal Payme warnings (never print a key value).
+  for (const warning of paymeConfigWarnings({ ...process.env, NODE_ENV: 'production' })) {
+    console.warn(`! prod:check ogohlantirish — ${warning}`);
+  }
 
   if (result.ok) {
     console.log("✓ prod:check — joriy .env production talablariga MOS keladi.");

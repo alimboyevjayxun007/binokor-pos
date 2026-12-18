@@ -141,10 +141,12 @@ print("\n=== 2. MA'LUMOTLAR BAZASI ===")
 # `cash_shifts.cash_register_id` — 28 -> 29 tables, 62 -> 65 foreign keys.
 # ADR-14 (`32-fiscal-payload.sql`): `orders.cash_register_id`,
 # `fiscal_receipts.refund_of_receipt_id` — 29 tables, 65 -> 67 foreign keys.
-check("29 ta jadval", sql("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'") == "29",
-      "29", sql("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"))
-check("67 ta tashqi kalit", sql("SELECT count(*) FROM information_schema.table_constraints WHERE constraint_type='FOREIGN KEY' AND table_schema='public'") == "67",
-      "67", sql("SELECT count(*) FROM information_schema.table_constraints WHERE constraint_type='FOREIGN KEY' AND table_schema='public'"))
+# Migration 33 (ADR-15/16): tariffs, store_subscriptions, subscription_invoices,
+# payme_transactions — 29 -> 33 tables, 67 -> 73 foreign keys.
+check("33 ta jadval", sql("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'") == "33",
+      "33", sql("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'"))
+check("73 ta tashqi kalit", sql("SELECT count(*) FROM information_schema.table_constraints WHERE constraint_type='FOREIGN KEY' AND table_schema='public'") == "73",
+      "73", sql("SELECT count(*) FROM information_schema.table_constraints WHERE constraint_type='FOREIGN KEY' AND table_schema='public'"))
 fk_siz = sql("""SELECT count(*) FROM pg_constraint c
   JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=ANY(c.conkey)
   WHERE c.contype='f' AND c.connamespace='public'::regnamespace

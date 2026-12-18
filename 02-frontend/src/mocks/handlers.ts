@@ -17,6 +17,8 @@ import {
 } from './masking';
 import type { CashRegisterRow } from './db';
 import { rolePermissions } from './permissions';
+import { classifyAbc } from './abc';
+import { createSubscriptionHandlers, isStoreRestricted } from './subscription';
 import { PRINTER_PORT_MESSAGE, isValidPrinterHost, isValidPrinterPort } from '@/features/cash-registers/printer';
 import type {
   AuditLog, CashRegister, CashShift, Category, Customer, DashboardReport, Order, OrderItem, Product, SalesChartRange,
@@ -41,9 +43,9 @@ function list<T>(rows: T[], url: URL) {
   });
 }
 
-function fail(status: number, message: string, error: string, path: string) {
+function fail(status: number, message: string, error: string, path: string, code?: string) {
   return HttpResponse.json(
-    { statusCode: status, message, error, path, timestamp: new Date().toISOString() },
+    { statusCode: status, message, error, path, timestamp: new Date().toISOString(), ...(code ? { code } : {}) },
     { status },
   );
 }
@@ -327,7 +329,7 @@ const authHandlers = [
     await delay(120);
     const { user, response } = requireAuth(request, '/auth/me');
     if (!user) return response!;
-    return ok({ ...user, permissions: rolePermissions(user.role) });
+    return ok({ ...user, permissions: rolePermissions(user.role), store_restricted: user.role === 'SUPERADMIN' ? false : isStoreRestricted() });
   }),
 
   // O'RQ-547 — xodim o'z shaxsiy ma'lumotlarini eksport qiladi. `password_hash`
@@ -1967,6 +1969,64 @@ const reportHandlers = [
     return ok(report);
   }),
 
+  http.get(`${BASE}/reports/abc`, async ({ request }) => {
+    await delay(300);
+    const path = '/reports/abc';
+    const denied = lacks(request, 'reports.abc', path);
+    if (denied) return denied;
+    const url = new URL(request.url);
+    const dimension = url.searchParams.get('dimension') ?? 'product';
+    const metric = url.searchParams.get('metric') ?? 'revenue';
+    const from = url.searchParams.get('from');
+    const to = url.searchParams.get('to');
+    const aShare = Number(url.searchParams.get('aShare') ?? 80);
+    const bShare = Number(url.searchParams.get('bShare') ?? 95);
+    const warehouseId = url.searchParams.get('warehouseId');
+    if (!['product', 'category', 'customer'].includes(dimension) || !['revenue', 'profit', 'quantity'].includes(metric)) {
+      return fail(400, "dimension yoki metric noto'g'ri", 'Bad Request', path);
+    }
+    if (!(aShare > 0 && aShare < bShare && bShare <= 100)) {
+      return fail(400, "aShare va bShare: 0 < a < b <= 100", 'Bad Request', path);
+    }
+    const permissions = sessionPermissions(request);
+    if (permissions && metric === 'profit' && !permissions.includes('reports.stock')) {
+      return fail(403, 'Bu amalni bajarish uchun huquqingiz yetarli emas', 'Forbidden', path);
+    }
+    if (permissions && dimension === 'customer' && !permissions.includes('customers.read')) {
+      return fail(403, 'Bu amalni bajarish uchun huquqingiz yetarli emas', 'Forbidden', path);
+    }
+
+    let scope = orders.filter((o) => o.status !== 'BEKOR_QILINGAN');
+    if (from) scope = scope.filter((o) => o.created_at >= from);
+    if (to) scope = scope.filter((o) => o.created_at <= `${to}T23:59:59.999Z`);
+    if (warehouseId) scope = scope.filter((o) => o.warehouse_id === Number(warehouseId));
+    const orderById = new Map(scope.map((o) => [o.id, o]));
+
+    const buckets = new Map<string, { id: number | null; name: string; value: number }>();
+    for (const item of orderItems) {
+      const order = orderById.get(item.order_id);
+      if (!order) continue;
+      const product = products.find((p) => p.id === item.product_id);
+      if (!product) continue;
+      const amount =
+        metric === 'quantity' ? item.quantity
+        : metric === 'profit' ? (item.total_price ?? 0) - item.quantity * (product.purchase_price ?? 0)
+        : (item.total_price ?? 0);
+      const [key, id, name] =
+        dimension === 'category' ? [`category:${product.category_id}`, product.category_id, categoryOf(product.category_id)?.name ?? '']
+        : dimension === 'customer' ? [`customer:${order.customer_id}`, order.customer_id, customerOf(order.customer_id)?.full_name ?? '']
+        : [`product:${product.id}`, product.id, product.name];
+      const bucket = buckets.get(key as string) ?? { id: id as number, name: name as string, value: 0 };
+      bucket.value += amount;
+      buckets.set(key as string, bucket);
+    }
+
+    const result = classifyAbc([...buckets.entries()].map(([key, b]) => ({ key, ...b })), aShare, bShare);
+    return ok({
+      dimension, metric, from, to, a_share: aShare, b_share: bShare, ...result,
+    });
+  }),
+
   http.get(`${BASE}/reports/sales`, async ({ request }) => {
     await delay(400);
     const url = new URL(request.url);
@@ -2252,6 +2312,8 @@ const shopConfigHandlers = [
   }),
 ];
 
+const subscriptionHandlers = createSubscriptionHandlers({ ok, list, fail, lacks });
+
 export const handlers = [
   ...authHandlers,
   ...referenceHandlers,
@@ -2269,4 +2331,5 @@ export const handlers = [
   ...fiscalHandlers,
   ...reportHandlers,
   ...shopConfigHandlers,
+  ...subscriptionHandlers,
 ];

@@ -34,6 +34,8 @@ export interface AuthUser {
   role: UserRole;
   storeId: number | null;
   permissions?: string[];
+  /** ADR-16 — the user's store is restricted (`stores.access_restricted`); filled by `JwtStrategy.validate()`. */
+  storeRestricted?: boolean;
 }
 
 /**

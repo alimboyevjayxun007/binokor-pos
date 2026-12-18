@@ -117,9 +117,11 @@ Sahifa va menyu foydalanuvchining **effektiv ruxsatlariga** qarab ochiladi
 | `/categories` | Kategoriyalar | `categories.read` + `categories.manage` |
 | `/suppliers` · `/suppliers/:id` | Yetkazib beruvchilar · Tafsilot | `suppliers.read` |
 | `/reports` | Hisobotlar | `reports.sales` |
+| `/reports/abc` | ABC tahlil (Pareto, CSV) | `reports.abc` |
+| `/subscription` | Obuna, tariflar, Payme/karta bilan to'lash, hisob-fakturalar | `subscription.read` (to'lash: `subscription.pay`) |
 | `/users` · `/audit-logs` | Foydalanuvchilar · Audit | `users.manage` · `audit_logs.read` |
 | `/profile` | Profil va sozlamalar | hamma |
-| `/superadmin/...` (5 sahifa) | Do'konlar, xodimlar, ruxsatlar, audit | faqat `SUPERADMIN` roli |
+| `/superadmin/...` (8 sahifa) | Do'konlar, xodimlar, ruxsatlar, audit, tariflar (`platform.tariffs.manage`), obunalar va to'lovlar (`platform.subscriptions.manage`) | faqat `SUPERADMIN` roli |
 
 Tugmalar ham shu ruxsatlarga ergashadi (`can(user, 'kod')`). Narx, mijoz kontakti va
 moliyaviy ko'rsatkichlarni yashirish rolga bog'liq.

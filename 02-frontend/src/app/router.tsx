@@ -35,6 +35,8 @@ const CategoriesPage = lazy(() => import('@/features/categories/CategoriesPage')
 const UsersPage = lazy(() => import('@/features/users/UsersPage'));
 const AuditLogsPage = lazy(() => import('@/features/audit-logs/AuditLogsPage'));
 const ReportsPage = lazy(() => import('@/features/reports/ReportsPage'));
+const AbcReportPage = lazy(() => import('@/features/reports/AbcReportPage'));
+const SubscriptionPage = lazy(() => import('@/features/subscription/SubscriptionPage'));
 const ProfilePage = lazy(() => import('@/features/profile/ProfilePage'));
 const PrivacyPage = lazy(() => import('@/features/legal/PrivacyPage'));
 const NotFoundPage = lazy(() => import('./NotFoundPage'));
@@ -44,6 +46,9 @@ const SuperadminStoresPage = lazy(() => import('@/features/superadmin/Superadmin
 const SuperadminStoreDetailPage = lazy(() => import('@/features/superadmin/SuperadminStoreDetailPage'));
 const SuperadminUsersPage = lazy(() => import('@/features/superadmin/SuperadminUsersPage'));
 const SuperadminUserDetailPage = lazy(() => import('@/features/superadmin/SuperadminUserDetailPage'));
+const SuperadminTariffsPage = lazy(() => import('@/features/superadmin/SuperadminTariffsPage'));
+const SuperadminSubscriptionsPage = lazy(() => import('@/features/superadmin/SuperadminSubscriptionsPage'));
+const SuperadminPaymentsPage = lazy(() => import('@/features/superadmin/SuperadminPaymentsPage'));
 const SuperadminAuditPage = lazy(() => import('@/features/superadmin/SuperadminAuditPage'));
 
 /** Sahifa yuklanayotganda ko'rsatiladigan oraliq holat. */
@@ -97,6 +102,10 @@ export const router = createBrowserRouter([
           { path: 'users', element: page(<SuperadminUsersPage />) },
           { path: 'users/:id', element: page(<SuperadminUserDetailPage />) },
           { path: 'audit', element: page(<SuperadminAuditPage />) },
+          // ADR-15/16: each screen opens with its own platform permission.
+          { path: 'tariffs', element: guarded(ACCESS.tariffs, <SuperadminTariffsPage />) },
+          { path: 'subscriptions', element: guarded(ACCESS.subscriptions, <SuperadminSubscriptionsPage />) },
+          { path: 'payments', element: guarded(ACCESS.subscriptions, <SuperadminPaymentsPage />) },
         ],
       },
     ],
@@ -131,10 +140,12 @@ export const router = createBrowserRouter([
           // RET-05
           { path: 'suppliers/:id', element: guarded(ACCESS.suppliers, <SupplierDetailPage />) },
           { path: 'reports', element: guarded(ACCESS.reports, <ReportsPage />) },
+          { path: 'reports/abc', element: guarded(ACCESS.abcReport, <AbcReportPage />) },
           { path: 'users', element: guarded(ACCESS.users, <UsersPage />) },
           { path: 'cash-registers', element: guarded(ACCESS.cashRegisters, <CashRegistersPage />) },
           { path: 'audit-logs', element: guarded(ACCESS.auditLogs, <AuditLogsPage />) },
 
+          { path: 'subscription', element: guarded(ACCESS.subscription, <SubscriptionPage />) },
           { path: 'profile', element: page(<ProfilePage />) },
           { path: '404', element: page(<NotFoundPage />) },
           { path: '*', element: <Navigate to="/404" replace /> },

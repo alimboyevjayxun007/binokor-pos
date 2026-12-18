@@ -34,11 +34,17 @@ export const ACCESS = {
   movements: { allOf: ['stock_movements.read'] },
   transfers: { allOf: ['warehouse_transfers.manage'] },
   reports: { allOf: ['reports.sales'] },
+  // ADR-17: ABC analysis has its own code; managers hold it by default.
+  abcReport: { allOf: ['reports.abc'] },
   // `categories.read` alone is open to every role; the page was managers only.
   categories: { allOf: ['categories.read', 'categories.manage'] },
   suppliers: { allOf: ['suppliers.read'] },
   users: { allOf: ['users.manage'] },
   auditLogs: { allOf: ['audit_logs.read'], excludeSuperadmin: true },
+  // ADR-15/16: store subscription page and the superadmin tariff screens.
+  subscription: { allOf: ['subscription.read'] },
+  tariffs: { allOf: ['platform.tariffs.manage'] },
+  subscriptions: { allOf: ['platform.subscriptions.manage'] },
 } satisfies Record<string, AccessRule>;
 
 /** Landing candidates, in sidebar order. */
@@ -52,6 +58,7 @@ const SECTIONS: [string, AccessRule][] = [
   ['/warehouse/movements', ACCESS.movements],
   ['/warehouse/transfers', ACCESS.transfers],
   ['/reports', ACCESS.reports],
+  ['/reports/abc', ACCESS.abcReport],
   ['/categories', ACCESS.categories],
   ['/suppliers', ACCESS.suppliers],
   ['/users', ACCESS.users],

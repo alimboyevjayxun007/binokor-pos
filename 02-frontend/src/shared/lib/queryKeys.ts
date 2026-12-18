@@ -66,6 +66,7 @@ export const qk = {
   reports: {
     dashboard: () => ['reports', 'dashboard'] as const,
     salesChart: (range: string) => ['reports', 'sales-chart', range] as const,
+    abc: (params: Record<string, unknown>) => ['reports', 'abc', params] as const,
     sales: (params?: ListParams) => ['reports', 'sales', params ?? {}] as const,
   },
   auditLogs: {
@@ -115,5 +116,24 @@ export const qk = {
   },
   superadminAudit: {
     list: (params?: ListParams) => ['superadmin', 'audit', 'list', params ?? {}] as const,
+  },
+  // ADR-15/16 — subscription and tariffs.
+  subscription: {
+    all: () => ['subscription'] as const,
+    current: () => ['subscription', 'current'] as const,
+    tariffs: () => ['subscription', 'tariffs'] as const,
+    invoices: (params?: ListParams) => ['subscription', 'invoices', params ?? {}] as const,
+  },
+  superadminTariffs: {
+    all: () => ['superadmin', 'tariffs'] as const,
+    list: (params?: ListParams) => ['superadmin', 'tariffs', 'list', params ?? {}] as const,
+  },
+  superadminSubscriptions: {
+    all: () => ['superadmin', 'subscriptions'] as const,
+    list: (params?: ListParams) => ['superadmin', 'subscriptions', 'list', params ?? {}] as const,
+    store: (id: number) => ['superadmin', 'subscriptions', 'store', id] as const,
+  },
+  superadminPayments: {
+    list: (params?: ListParams) => ['superadmin', 'payments', 'list', params ?? {}] as const,
   },
 } as const;

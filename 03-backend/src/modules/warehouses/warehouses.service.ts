@@ -1,6 +1,7 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, MoreThan, Repository } from 'typeorm';
+import { SubscriptionLimitsService } from '../subscription/subscription-limits.service.js';
 import {
   Order, Product, Stock, StockMovement, User, UserStore, Warehouse,
 } from '../../database/entities/index.js';
@@ -30,6 +31,8 @@ export class WarehousesService {
     @InjectRepository(StockMovement) private readonly movementRepo: Repository<StockMovement>,
     @InjectRepository(UserStore) private readonly userStores: Repository<UserStore>,
     private readonly dataSource: DataSource,
+    // ADR-15 — optional so that direct construction in unit tests keeps working.
+    @Optional() private readonly limits?: SubscriptionLimitsService,
   ) {}
 
   async findAll(query: WarehouseQueryDto, currentUser: AuthUser): Promise<{ data: WarehouseResponse[]; meta: ListMeta }> {
@@ -85,6 +88,8 @@ export class WarehousesService {
     if (dto.manager_id !== undefined) await this.assertManagerBelongsToStore(dto.manager_id, storeId);
 
     const savedId = await this.dataSource.transaction(async (manager) => {
+      // M3 — limit check under the `store_subscriptions` row lock, same transaction as the insert.
+      await this.limits?.assertCanAdd(storeId, 'warehouses', manager);
       const warehouse = manager.create(Warehouse, {
         store_id: storeId,
         name: dto.name.trim(),
@@ -118,6 +123,8 @@ export class WarehousesService {
     if (!warehouse) throw new NotFoundException('Ombor topilmadi');
 
     if (dto.manager_id !== undefined) await this.assertManagerBelongsToStore(dto.manager_id, storeId);
+
+    if (dto.is_active === true && !warehouse.is_active) await this.limits?.assertCanAdd(storeId, 'warehouses');
 
     Object.assign(warehouse, {
       ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),

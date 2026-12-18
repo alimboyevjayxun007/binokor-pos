@@ -127,7 +127,38 @@ export interface AppConfig {
     /** Kassa/fiskal modul raqami (943-son Qaror rekviziti). */
     fiscalModuleNumber: string;
   };
+  /**
+   * ADR-16 — Payme (Merchant API + Subscribe API + checkout). Every key is
+   * optional: with no key `POST /payme` rejects every request with -32504 and
+   * the checkout endpoints answer 503 "Payme sozlanmagan". The values are
+   * never logged.
+   */
+  payme: PaymeConfig;
 }
+
+export interface PaymeConfig {
+  /** `test` (default) uses `testKey` and the test hosts, `prod` uses `key`. */
+  mode: 'test' | 'prod';
+  merchantId: string;
+  /** Basic-auth login of the Merchant API; Payme sends `Paycom`. */
+  login: string;
+  key: string;
+  testKey: string;
+  checkoutUrl: string;
+  subscribeApiUrl: string;
+  subscribeId: string;
+  subscribeKey: string;
+  returnUrl: string;
+  /** Fiscal receipt item data (IKPU, package code, VAT %). */
+  ikpuCode: string;
+  packageCode: string;
+  vatPercent: number;
+}
+
+export const PAYME_TEST_CHECKOUT_URL = 'https://test.paycom.uz';
+export const PAYME_PROD_CHECKOUT_URL = 'https://checkout.paycom.uz';
+export const PAYME_TEST_SUBSCRIBE_API_URL = 'https://checkout.test.paycom.uz/api';
+export const PAYME_PROD_SUBSCRIBE_API_URL = 'https://checkout.paycom.uz/api';
 
 /** Outside production the test print may reach loopback and the private ranges. */
 export const DEV_PRINTER_TEST_ALLOWED_CIDRS = '127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16';
@@ -225,5 +256,58 @@ export default (): AppConfig => {
       phone: process.env.SHOP_PHONE ?? '',
       fiscalModuleNumber: process.env.FISCAL_MODULE_NUMBER ?? '',
     },
+    payme: paymeConfigFromEnv(process.env),
   };
 };
+
+/** Reads the `PAYME_*` variables (also used by the standalone scripts). */
+export function paymeConfigFromEnv(env: Record<string, string | undefined>): PaymeConfig {
+  const mode = env.PAYME_MODE === 'prod' ? 'prod' : 'test';
+  return {
+    mode,
+    merchantId: env.PAYME_MERCHANT_ID ?? '',
+    login: env.PAYME_LOGIN || 'Paycom',
+    key: env.PAYME_KEY ?? '',
+    testKey: env.PAYME_TEST_KEY ?? '',
+    checkoutUrl: env.PAYME_CHECKOUT_URL || (mode === 'prod' ? PAYME_PROD_CHECKOUT_URL : PAYME_TEST_CHECKOUT_URL),
+    subscribeApiUrl:
+      env.PAYME_SUBSCRIBE_API_URL || (mode === 'prod' ? PAYME_PROD_SUBSCRIBE_API_URL : PAYME_TEST_SUBSCRIBE_API_URL),
+    subscribeId: env.PAYME_SUBSCRIBE_ID ?? '',
+    subscribeKey: env.PAYME_SUBSCRIBE_KEY ?? '',
+    returnUrl: env.PAYME_RETURN_URL ?? '',
+    ikpuCode: env.PAYME_IKPU_CODE ?? '',
+    packageCode: env.PAYME_PACKAGE_CODE ?? '',
+    vatPercent: Number(env.PAYME_VAT_PERCENT ?? 0),
+  };
+}
+
+/**
+ * Non-fatal configuration warnings (printed at startup and by `prod:check`).
+ * Never contains a key value.
+ */
+export function paymeConfigWarnings(env: Record<string, string | undefined>): string[] {
+  const warnings: string[] = [];
+  const cfg = paymeConfigFromEnv(env);
+  if (env.NODE_ENV === 'production' && cfg.mode === 'test' && (cfg.key || cfg.testKey)) {
+    warnings.push(
+      "NODE_ENV=production, lekin PAYME_MODE=test — Payme sinov kaliti/hosti ishlatiladi. Haqiqiy to'lov uchun PAYME_MODE=prod qiling.",
+    );
+  }
+  return warnings;
+}
+
+/**
+ * L3 — HARD startup errors: in production, Payme keys with no explicit `PAYME_MODE` would silently
+ * run in the default `test` mode (test host, test key). `main.ts` refuses to start and `prod:check`
+ * fails on these.
+ */
+export function paymeConfigErrors(env: Record<string, string | undefined>): string[] {
+  const hasKeys = Boolean((env.PAYME_KEY ?? '').trim() || (env.PAYME_TEST_KEY ?? '').trim());
+  const modeSet = (env.PAYME_MODE ?? '').trim() !== '';
+  if (env.NODE_ENV === 'production' && hasKeys && !modeSet) {
+    return [
+      "NODE_ENV=production va Payme kalitlari berilgan, lekin PAYME_MODE aniq ko'rsatilmagan (standart 'test' bo'lib qoladi). PAYME_MODE=prod yoki PAYME_MODE=test deb ANIQ yozing.",
+    ];
+  }
+  return [];
+}

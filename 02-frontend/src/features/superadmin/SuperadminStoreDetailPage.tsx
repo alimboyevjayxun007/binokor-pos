@@ -24,6 +24,9 @@ import {
 import { apiErrorMessage } from '@/shared/lib/api';
 import { formatDate } from '@/shared/lib/format';
 import { USER_ROLE_LABEL } from '@/shared/types/domain';
+import { useAuth } from '@/features/auth/auth.store';
+import { can } from '@/features/auth/permissions';
+import { StoreSubscriptionSection } from './StoreSubscriptionSection';
 import {
   useAssignUserToStore, usePlatformUsers, useRemoveUserFromStore, useSuperadminStore,
 } from './superadmin.api';
@@ -31,6 +34,7 @@ import {
 export default function SuperadminStoreDetailPage() {
   const { id } = useParams<{ id: string }>();
   const storeId = Number(id);
+  const canManageSubscription = can(useAuth((s) => s.user), 'platform.subscriptions.manage');
 
   const [assignOpen, setAssignOpen] = useState(false);
   const [selectedUserId, setSelectedUserId] = useState<number | ''>('');
@@ -151,6 +155,8 @@ export default function SuperadminStoreDetailPage() {
               </TableWrap>
             )}
           </Card>
+
+          {canManageSubscription ? <StoreSubscriptionSection storeId={storeId} /> : null}
         </div>
 
         <div className="flex flex-col gap-5">

@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ReportsService } from './reports.service.js';
 import { SalesQueryDto } from './dto/sales-query.dto.js';
 import { TopProductsQueryDto } from './dto/top-products-query.dto.js';
+import { AbcQueryDto } from './dto/abc-query.dto.js';
 import { SalesChartQueryDto } from './dto/sales-chart-query.dto.js';
 import { CurrentUser, RequirePermission, type AuthUser } from '../../common/index.js';
 
@@ -66,5 +67,16 @@ export class ReportsController {
   @ApiOperation({ summary: "Eng ko'p sotilgan mahsulotlar (davr bo'yicha)" })
   topProducts(@Query() dto: TopProductsQueryDto, @CurrentUser() user: AuthUser) {
     return this.reports.topProducts(dto, user.storeId);
+  }
+
+  /**
+   * ADR-17 — ABC analysis. `reports.abc` (ADMIN, MENEJER); profit additionally
+   * needs `reports.stock`, the customer dimension `customers.read`.
+   */
+  @Get('abc')
+  @RequirePermission('reports.abc')
+  @ApiOperation({ summary: 'ABC tahlil (mahsulot / kategoriya / mijoz)' })
+  abc(@Query() dto: AbcQueryDto, @CurrentUser() user: AuthUser) {
+    return this.reports.abc(dto, user.storeId, user.permissions ?? []);
   }
 }

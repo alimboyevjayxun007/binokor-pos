@@ -1,6 +1,6 @@
 %% BINOKOR — ma'lumotlar bazasi ER diagrammasi
 %% Qurilish materiallarini sotish va ombor hisobini yuritish tizimi
-%% PostgreSQL 18 · 28 jadval · 62 tashqi kalit
+%% PostgreSQL 18 · 33 jadval · 73 tashqi kalit
 %% Manba: 04-database/sql/01-schema.sql. Qayta yaratish: python3 04-database/erd/generate-erd.py
 %% Bog'lanish yozuvi — tashqi kalit ustuni. ||--o{ : majburiy, |o--o{ : ixtiyoriy.
 %%
@@ -58,6 +58,7 @@ erDiagram
     customers ||--o{ orders : "customer_id"
     warehouses ||--o{ orders : "warehouse_id"
     users ||--o{ orders : "user_id"
+    cash_registers |o--o{ orders : "cash_register_id"
     users |o--o{ orders : "delivery_user_id"
     stores ||--o{ orders : "store_id"
     orders ||--o{ order_items : "order_id"
@@ -66,12 +67,23 @@ erDiagram
     stores ||--o{ order_number_counters : "store_id"
     users ||--o{ payments : "user_id"
     orders ||--o{ payments : "order_id"
+    stores ||--o{ cash_registers : "store_id"
+    warehouses ||--o{ cash_registers : "warehouse_id"
     warehouses ||--o{ cash_shifts : "warehouse_id"
     users ||--o{ cash_shifts : "opened_by"
     users |o--o{ cash_shifts : "closed_by"
+    cash_registers |o--o{ cash_shifts : "cash_register_id"
     stores ||--o{ cash_shifts : "store_id"
     orders ||--o{ fiscal_receipts : "order_id"
+    fiscal_receipts |o--o{ fiscal_receipts : "refund_of_receipt_id"
     stores ||--o{ fiscal_receipts : "store_id"
+    %% --- Tarif va obuna
+    stores ||--o{ store_subscriptions : "store_id"
+    tariffs ||--o{ store_subscriptions : "tariff_id"
+    stores ||--o{ subscription_invoices : "store_id"
+    tariffs ||--o{ subscription_invoices : "tariff_id"
+    stores ||--o{ payme_transactions : "store_id"
+    subscription_invoices ||--o{ payme_transactions : "invoice_id"
     %% --- Nazorat
     users |o--o{ audit_logs : "user_id"
     stores |o--o{ audit_logs : "store_id"
@@ -98,6 +110,9 @@ erDiagram
         boolean is_active
         timestamptz created_at
         timestamptz updated_at
+        boolean access_restricted
+        varchar restricted_reason
+        timestamptz restricted_at
     }
     user_stores {
         int id PK
@@ -314,6 +329,7 @@ erDiagram
         varchar fiscal_status
         int fiscal_retry_count
         timestamptz fiscal_last_retry_at
+        int cash_register_id FK
         int store_id FK
     }
     order_items {
@@ -344,6 +360,22 @@ erDiagram
         text note
         varchar type
     }
+    cash_registers {
+        int id PK
+        int store_id FK
+        int warehouse_id FK
+        varchar name
+        varchar printer_connection
+        varchar printer_host
+        int printer_port
+        varchar printer_name
+        smallint paper_width
+        varchar serial_number
+        varchar fiscal_module_number
+        boolean is_active
+        timestamptz created_at
+        timestamptz updated_at
+    }
     cash_shifts {
         serial id PK
         int warehouse_id FK
@@ -357,6 +389,7 @@ erDiagram
         numeric difference
         varchar status
         boolean is_forced
+        int cash_register_id FK
         int store_id FK
     }
     fiscal_receipts {
@@ -371,7 +404,69 @@ erDiagram
         numeric total_amount
         timestamptz created_at
         timestamptz updated_at
+        varchar receipt_type
+        int refund_of_receipt_id FK
         int store_id FK
+    }
+
+    %% --- Tarif va obuna
+    tariffs {
+        int id PK
+        varchar code
+        varchar name
+        text description
+        numeric price
+        int period_days
+        int trial_days
+        int max_users
+        int max_warehouses
+        int max_products
+        jsonb features
+        boolean is_active
+        int sort_order
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    store_subscriptions {
+        int id PK
+        int store_id FK
+        int tariff_id FK
+        varchar status
+        timestamptz trial_ends_at
+        timestamptz period_start
+        timestamptz period_end
+        int last_reminder_days
+        timestamptz expired_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    subscription_invoices {
+        int id PK
+        int store_id FK
+        int tariff_id FK
+        numeric amount
+        int period_days
+        varchar status
+        timestamptz paid_at
+        timestamptz created_at
+        int prev_tariff_id
+        varchar prev_status
+        timestamptz prev_period_start
+        timestamptz prev_period_end
+    }
+    payme_transactions {
+        int id PK
+        int store_id FK
+        int invoice_id FK
+        varchar payme_id
+        bigint payme_time
+        bigint amount_tiyin
+        smallint state
+        smallint reason
+        bigint create_time
+        bigint perform_time
+        bigint cancel_time
+        timestamptz created_at
     }
 
     %% --- Nazorat

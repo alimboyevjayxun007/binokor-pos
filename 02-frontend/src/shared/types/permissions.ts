@@ -17,6 +17,7 @@ export type PermissionCode =
   | 'orders.delivery_candidates.read' | 'orders.read' | 'orders.create' | 'orders.update_status'
   | 'orders.payments.create' | 'orders.delivery.assign' | 'orders.delivery.complete'
   | 'reports.dashboard' | 'reports.sales' | 'reports.stock' | 'reports.top_products'
+  | 'reports.abc'
   | 'audit_logs.read'
   | 'cash_shifts.read' | 'cash_shifts.current.read' | 'cash_shifts.open' | 'cash_shifts.close'
   | 'cash_shifts.force_close'
@@ -26,4 +27,6 @@ export type PermissionCode =
   | 'shop_config.read'
   | 'users.manage'
   | 'platform.stores.manage' | 'platform.users.manage' | 'platform.permissions.manage'
-  | 'platform.audit.read';
+  | 'platform.audit.read'
+  | 'platform.tariffs.manage' | 'platform.subscriptions.manage'
+  | 'subscription.read' | 'subscription.pay';

@@ -228,4 +228,23 @@ export const envValidationSchema = Joi.object({
   SHOP_PHONE: Joi.string().allow('').default(''),
   /** Kassa/fiskal modul raqami (943-son Qaror). Bo'sh — chekda "sozlanmagan". */
   FISCAL_MODULE_NUMBER: Joi.string().allow('').default(''),
+
+  /**
+   * ADR-16 — Payme. All keys are optional (empty: `POST /payme` answers -32504
+   * to everything and checkout answers 503). `PAYME_MODE=prod` selects
+   * `PAYME_KEY`, `test` (default) selects `PAYME_TEST_KEY`.
+   */
+  PAYME_MODE: Joi.string().valid('test', 'prod').default('test'),
+  PAYME_MERCHANT_ID: Joi.string().allow('').default(''),
+  PAYME_LOGIN: Joi.string().allow('').default('Paycom'),
+  PAYME_KEY: Joi.string().allow('').default(''),
+  PAYME_TEST_KEY: Joi.string().allow('').default(''),
+  PAYME_CHECKOUT_URL: Joi.string().uri().allow('').default(''),
+  PAYME_SUBSCRIBE_API_URL: Joi.string().uri().allow('').default(''),
+  PAYME_SUBSCRIBE_ID: Joi.string().allow('').default(''),
+  PAYME_SUBSCRIBE_KEY: Joi.string().allow('').default(''),
+  PAYME_RETURN_URL: Joi.string().allow('').default(''),
+  PAYME_IKPU_CODE: Joi.string().allow('').default(''),
+  PAYME_PACKAGE_CODE: Joi.string().allow('').default(''),
+  PAYME_VAT_PERCENT: Joi.number().min(0).max(100).default(0),
 });

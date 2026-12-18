@@ -3,6 +3,8 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { QueryFailedError } from 'typeorm';
+import { isPaymeRequest, paymeFilterBody } from '../../modules/payme/payme-filter.util.js';
+import { PAYME_ERROR, PaymeError, paymeErrorBody } from '../../modules/payme/payme.errors.js';
 
 /** PostgreSQL xato kodlari — https://www.postgresql.org/docs/current/errcodes-appendix.html */
 const PG_UNIQUE_VIOLATION = '23505';
@@ -32,9 +34,28 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
 
+    // ADR-16 — `POST /payme` speaks JSON-RPC: body-parser errors (-32700), a wrong
+    // HTTP method (-32300) and anything else (-32400) are answered with HTTP 200 and
+    // a JSON-RPC error, never with the REST error shape.
+    if (isPaymeRequest(request)) {
+      const throttled = exception instanceof HttpException && exception.getStatus() === HttpStatus.TOO_MANY_REQUESTS;
+      if (!(exception instanceof HttpException)) {
+        this.logger.error(
+          `Payme so'rovida kutilmagan xato: ${exception instanceof Error ? exception.message : String(exception)}`,
+          exception instanceof Error ? exception.stack : undefined,
+        );
+      }
+      // Failed-auth throttle (M4) keeps HTTP 429; everything else is HTTP 200 (JSON-RPC).
+      response.status(throttled ? HttpStatus.TOO_MANY_REQUESTS : HttpStatus.OK)
+        .json(throttled ? paymeErrorBody(null, new PaymeError(PAYME_ERROR.AUTH)) : paymeFilterBody(exception));
+      return;
+    }
+
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
     let message: string | string[] = 'Serverda kutilmagan xatolik yuz berdi';
     let error = 'Internal Server Error';
+    // ADR-15/16 — optional machine-readable code (`SUBSCRIPTION_REQUIRED`, `TARIFF_LIMIT_REACHED`).
+    let code: string | undefined;
 
     if (exception instanceof HttpException) {
       status = exception.getStatus();
@@ -42,9 +63,10 @@ export class HttpExceptionFilter implements ExceptionFilter {
       if (typeof body === 'string') {
         message = body;
       } else if (typeof body === 'object' && body !== null) {
-        const parsed = body as { message?: string | string[]; error?: string };
+        const parsed = body as { message?: string | string[]; error?: string; code?: string };
         message = parsed.message ?? exception.message;
         error = parsed.error ?? error;
+        if (typeof parsed.code === 'string') code = parsed.code;
       }
       if (error === 'Internal Server Error') error = exception.name.replace('Exception', '');
       // SYS-01 — `@nestjs/throttler` statusni to'g'ri (429) qo'yadi, lekin
@@ -83,6 +105,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
       statusCode: status,
       message,
       error,
+      ...(code ? { code } : {}),
       path: request.url,
       timestamp: new Date().toISOString(),
     });

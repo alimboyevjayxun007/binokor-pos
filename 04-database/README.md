@@ -13,7 +13,7 @@
 |---|---|
 | DBMS | PostgreSQL 18 |
 | Baza nomi | `binokor_db` (testlar: `binokor_test`) |
-| Jadvallar | **28 ta** (minimal talab — 4 ta) |
+| Jadvallar | **33 ta** (minimal talab — 4 ta) |
 | Tashqi kalitlar | 62 ta, hammasi indekslangan |
 | ENUM tiplari | 7 ta |
 | Ko'rinishlar (VIEW) | 7 ta |
@@ -58,7 +58,7 @@ bilan ulanishi shart. `audit_logs` da `store_id` bor, lekin RLS ataylab yoqilmag
 
 ### ER diagramma
 
-> Diagramma barcha 28 jadval va 62 tashqi kalitni ko'rsatadi; u `sql/01-schema.sql` dan
+> Diagramma manbalari (`erd.mmd`, `erd.html`) 33 jadval va 73 tashqi kalit bo'yicha qayta yaratilgan; `erd.png` rasmi hali eski (28/62) — uni `erd.html` dan qayta olish kerak; u `sql/01-schema.sql` dan
 > `python3 04-database/erd/generate-erd.py` bilan yaratiladi. `erd.png` — `erd.html` ning
 > brauzerdagi tasviri.
 
@@ -79,7 +79,7 @@ Manba fayllar: [`erd/erd.mmd`](erd/erd.mmd) (Mermaid) · [`erd/erd.html`](erd/er
 | [`reset-test-db.sh`](reset-test-db.sh) | `binokor_test` ni o'chirib qayta yaratadi (nom qattiq yozilgan) |
 
 **Yangilash:** avval `pg_dump` bilan zaxira oling, so'ng faqat hali qo'llanmagan fayllarni
-raqam tartibida qo'llang. Toza bazaga `04–29` qo'llanmaydi.
+raqam tartibida qo'llang. Toza bazaga `04–33` qo'llanmaydi.
 
 ### Nega alohida indeks fayli kerak bo'ldi
 

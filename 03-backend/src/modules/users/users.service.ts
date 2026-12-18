@@ -1,8 +1,11 @@
 import {
-  BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException,
+  BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional,
 } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Not, Repository } from 'typeorm';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import {
+  DataSource, EntityManager, Not, Repository,
+} from 'typeorm';
+import { SubscriptionLimitsService } from '../subscription/subscription-limits.service.js';
 import bcrypt from 'bcrypt';
 import {
   Order, Payment, RolePermission, StockMovement, User, UserPermission, UserRole, UserStore,
@@ -46,6 +49,9 @@ export class UsersService {
     @InjectRepository(UserStore) private readonly userStores: Repository<UserStore>,
     @InjectRepository(UserPermission) private readonly userPermissions: Repository<UserPermission>,
     @InjectRepository(RolePermission) private readonly rolePermissions: Repository<RolePermission>,
+    // ADR-15 — optional so that direct `new UsersService(...)` in unit tests keeps working.
+    @Optional() private readonly limits?: SubscriptionLimitsService,
+    @Optional() @InjectDataSource() private readonly dataSource?: DataSource,
   ) {}
 
   async findAll(dto: QueryUserDto, currentUser: AuthUser): Promise<{ data: User[]; meta: ListMeta }> {
@@ -224,22 +230,24 @@ export class UsersService {
       role: dto.role,
       is_active: dto.is_active ?? true,
     });
-    const saved = await this.users.save(user);
 
     // MT-01/A.6 — yangi xodim DARHOL yaratuvchi ADMINning do'koniga
-    // biriktiriladi (SA-04 — "qo'lda keyin biriktirish" paneli hali
-    // Bosqich-3'da). Bu Bosqich-1'da YAGONA yo'l — shuning uchun
-    // `currentUser.storeId` har doim mavjud (ADMIN o'zi bir do'konga
-    // biriktirilmasa, bu endpointga umuman kira olmaydi).
-    await this.userStores.save(
-      this.userStores.create({
-        user_id: saved.id,
-        store_id: currentUser.storeId!,
-        assigned_by: currentUser.id,
-      }),
-    );
-
-    return saved;
+    // biriktiriladi (`currentUser.storeId` har doim mavjud). ADR-15 — the tariff limit is checked
+    // under a `store_subscriptions` row lock inside the same transaction as the inserts (M3).
+    const persist = async (
+      userRepo: Repository<User>, userStoreRepo: Repository<UserStore>, manager?: EntityManager,
+    ): Promise<User> => {
+      if (this.limits) await this.limits.assertCanAdd(currentUser.storeId!, 'users', manager);
+      const created = await userRepo.save(user);
+      await userStoreRepo.save(
+        userStoreRepo.create({ user_id: created.id, store_id: currentUser.storeId!, assigned_by: currentUser.id }),
+      );
+      return created;
+    };
+    // Unit tests build the service without a DataSource: plain repositories, no transaction.
+    if (!this.dataSource) return persist(this.users, this.userStores);
+    return this.dataSource.transaction((manager) =>
+      persist(manager.getRepository(User), manager.getRepository(UserStore), manager));
   }
 
   async update(id: number, dto: UpdateUserDto, currentUser: AuthUser): Promise<User> {
@@ -261,6 +269,10 @@ export class UsersService {
     if (dto.full_name !== undefined) user.full_name = dto.full_name;
     if (dto.phone !== undefined) user.phone = dto.phone ?? null;
     if (dto.role !== undefined) user.role = dto.role;
+    if (dto.is_active === true && !user.is_active && currentUser.storeId) {
+      // M3 — reactivation takes a tariff seat again.
+      await this.limits?.assertCanAdd(currentUser.storeId, 'users');
+    }
     if (dto.is_active !== undefined) user.is_active = dto.is_active;
     if (dto.password) user.password_hash = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
 

@@ -98,6 +98,25 @@ Har do'kon ADMINi rekvizitlarni "Kassa apparatlari" sahifasida (`PATCH /store/re
 - [ ] `PRINTER_TEST_ALLOWED_CIDRS`: bulutdagi serverda bo'sh qoldiriladi (server orqali sinov cheki o'chiq); faqat do'kon tarmog'idagi serverda shu tarmoq yoziladi, masalan `192.168.1.0/24`.
 - [ ] Migratsiya `31-cash-registers.sql` dan oldin bitta foydalanuvchida ikkita ochiq smena yo'qligini tekshiring (migratsiya sarlavhasidagi SQL), aks holda migratsiya to'liq bekor bo'ladi.
 
+## 4c. Payme va obuna (ADR-15/16)
+
+- [ ] Payme Business kabinetida veb-kassa yarating; **Merchant ID**, **key** (ishchi) va **TEST_KEY** (sandbox) ni oling. Kassa sozlamalarida Endpoint URL: `https://<domen>/api/v1/payme`.
+- [ ] `03-backend/.env` ga (kalitlar repoga yozilmaydi; `.env.example` da faqat joy-to'ldiruvchi):
+  - `PAYME_MODE=test` (sandbox, standart) yoki `prod`; `PAYME_MERCHANT_ID`, `PAYME_LOGIN` (standart `Paycom`), `PAYME_KEY`, `PAYME_TEST_KEY`;
+  - `PAYME_CHECKOUT_URL` — sandbox `https://test.paycom.uz`, ishchi `https://checkout.paycom.uz`;
+  - `PAYME_RETURN_URL` — to'lovdan keyin qaytish manzili (masalan `https://<domen>/subscription`);
+  - `PAYME_IKPU_CODE`, `PAYME_PACKAGE_CODE`, `PAYME_VAT_PERCENT` — fiskal `detail` uchun (xizmat IKPU kodi; soliq maslahatchisi bilan aniqlashtiring);
+  - ixtiyoriy karta yo'li (Subscribe API): `PAYME_SUBSCRIBE_API_URL` (sandbox `https://checkout.test.paycom.uz/api`, ishchi `https://checkout.paycom.uz/api`), `PAYME_SUBSCRIBE_ID`, `PAYME_SUBSCRIBE_KEY`.
+- [ ] Kalitlar bo'sh bo'lsa `/payme` barcha so'rovni -32504 bilan rad etadi, to'lov yaratish 503 "Payme sozlanmagan" beradi. Production da `PAYME_MODE=test` bo'lsa ishga tushishda ogohlantirish chiqadi.
+- [ ] **Sandbox tekshiruvi** (Payme "pesochnitsa"): test kabinetida ikki senariy — tasdiqlanmagan tranzaksiyani yaratib bekor qilish; yaratib, tasdiqlab, bekor qilish. Noto'g'ri autentifikatsiya -32504, noto'g'ri summa -31001, mavjud bo'lmagan hisob-faktura -31050 qaytarishi kerak. Create/Perform/Cancel ikki marta yuboriladi va javob bir xil bo'lishi kerak. Test karta va SMS kodi (`666666`) Payme hujjatida.
+- [ ] Birinchi ishga tushirishdan oldin: `trial` tarifi va mavjud do'konlarga 30 kunlik TRIAL migratsiya 33 bilan beriladi; superadmin panelida haqiqiy tariflarni yarating.
+- [ ] Fon-job (kuniga kamida bir marta, tavsiya: har soatda) `/etc/cron.d/binokor-subscription-expire`:
+  ```
+  0 * * * * www-data cd /opt/binokor/03-backend && npm run subscription:expire >> /var/log/binokor/subscription-expire.log 2>&1
+  ```
+  Job muddati o'tgan do'konlarni cheklaydi va 7/3/1 kun eslatmasini auditga yozadi. Eslatma faqat ilova ichida (banner) ko'rinadi; SMS/email yuborilmaydi.
+- [ ] Cheklangan do'kon ma'lumoti o'chirilmaydi. Superadmin uni `POST /superadmin/stores/:id/unrestrict` yoki obuna muddatini o'zgartirish bilan ochadi.
+
 ## 5. Fiskal operator (POS-05) — eng og'ir va eng muhim band
 
 > **⚠️ Kalitsiz tizim rasmiy fiskal savdo qila olmaydi** (943-son Qaror talabi).
@@ -176,7 +195,7 @@ Shuning uchun quyidagi cron namunalari endi serverga o'rnatilishi mumkin:
 - [ ] **Yangi server:** faqat `01-schema.sql` → `02-indexes.sql` → `03-views.sql`.
   `01-schema.sql` ga `-v app_password=...` bilan `binokor_app` roli paroli beriladi
   (repoda parol saqlanmaydi; shu qiymat `DB_APP_PASSWORD` ga yoziladi).
-- [ ] **Mavjud serverni yangilash:** hali qo'llanmagan `04..29` fayllar raqam
+- [ ] **Mavjud serverni yangilash:** hali qo'llanmagan `04..33` fayllar raqam
   tartibida. Ular toza bazaga qayta qo'llanmaydi (mazmuni `01-03` da).
 - [ ] Parol repoda ilgari yozilgan edi va git tarixida qolgan — mavjud
   o'rnatishlarda uni almashtiring: `ALTER ROLE binokor_app PASSWORD '...'`.

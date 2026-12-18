@@ -887,6 +887,9 @@ input, select, textarea {
 .badge--tolanmagan    { background: var(--danger-50);  color: var(--danger-500); }
 .badge--kirim         { background: var(--success-50); color: var(--success-500); }
 .badge--chiqim        { background: var(--danger-50);  color: var(--danger-500); }
+.badge--abc-a         { background: var(--success-50); color: var(--success-500); }
+.badge--abc-b         { background: var(--warning-50); color: var(--accent-700); }
+.badge--abc-c         { background: var(--neutral-100); color: var(--text-secondary); }
 .badge--korreksiya    { background: var(--warning-50); color: var(--accent-700); }
 
 /* ===== CARD ===== */
@@ -1451,3 +1454,12 @@ textarea:focus-visible,
 .receipt-print__qr {
   margin: 4px 0;
 }
+
+/* ADR-15/16 — subscription banner above the page content */
+.subscription-banner {
+  display: flex; align-items: center; gap: var(--space-2, 8px);
+  padding: 10px 16px; margin-bottom: 16px; border-radius: var(--radius-md, 8px);
+  background: var(--warning-50); color: var(--accent-700); font-size: 14px;
+}
+.subscription-banner[data-kind='restricted'] { background: var(--danger-50); color: var(--danger-500); }
+.subscription-banner a { text-decoration: underline; font-weight: 600; color: inherit; }

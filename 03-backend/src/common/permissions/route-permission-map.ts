@@ -18,6 +18,7 @@ import { FiscalController } from '../../modules/fiscal/fiscal.controller.js';
 import { ShopConfigController } from '../../modules/shop-config/shop-config.controller.js';
 import { StoreRequisitesController } from '../../modules/shop-config/store-requisites.controller.js';
 import { CashRegistersController } from '../../modules/cash-registers/cash-registers.controller.js';
+import { SubscriptionController } from '../../modules/subscription/subscription.controller.js';
 
 export interface RoutePermissionEntry {
   controller: Type<unknown>;
@@ -125,6 +126,7 @@ export const ROUTE_PERMISSION_MAP: RoutePermissionEntry[] = [
   { controller: ReportsController, handler: 'sales', code: 'reports.sales' },
   { controller: ReportsController, handler: 'stock', code: 'reports.stock' },
   { controller: ReportsController, handler: 'topProducts', code: 'reports.top_products' },
+  { controller: ReportsController, handler: 'abc', code: 'reports.abc' },
 
   // audit-logs — the same code for the store ADMIN and SUPERADMIN (AUD-02)
   { controller: AuditLogsController, handler: 'findAll', code: 'audit_logs.read' },
@@ -146,6 +148,16 @@ export const ROUTE_PERMISSION_MAP: RoutePermissionEntry[] = [
   // store requisites (ADR-13)
   { controller: StoreRequisitesController, handler: 'getRequisites', code: 'shop_config.read' },
   { controller: StoreRequisitesController, handler: 'updateRequisites', code: 'stores.requisites.manage' },
+
+  // subscription (ADR-16)
+  { controller: SubscriptionController, handler: 'current', code: 'subscription.read' },
+  { controller: SubscriptionController, handler: 'tariffs', code: 'subscription.read' },
+  { controller: SubscriptionController, handler: 'createInvoice', code: 'subscription.pay' },
+  { controller: SubscriptionController, handler: 'invoices', code: 'subscription.read' },
+  { controller: SubscriptionController, handler: 'createCard', code: 'subscription.pay' },
+  { controller: SubscriptionController, handler: 'cardVerifyCode', code: 'subscription.pay' },
+  { controller: SubscriptionController, handler: 'cardVerify', code: 'subscription.pay' },
+  { controller: SubscriptionController, handler: 'payByCard', code: 'subscription.pay' },
 
   // fiscal
   { controller: FiscalController, handler: 'offlineWarnings', code: 'fiscal.offline_warnings.read' },

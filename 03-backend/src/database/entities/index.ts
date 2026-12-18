@@ -29,6 +29,10 @@ export * from './cash-shift.entity.js';
 export * from './permission.entity.js';
 export * from './role-permission.entity.js';
 export * from './user-permission.entity.js';
+export * from './tariff.entity.js';
+export * from './store-subscription.entity.js';
+export * from './subscription-invoice.entity.js';
+export * from './payme-transaction.entity.js';
 
 import { Store } from './store.entity.js';
 import { UserStore } from './user-store.entity.js';
@@ -58,6 +62,10 @@ import { CashShift } from './cash-shift.entity.js';
 import { Permission } from './permission.entity.js';
 import { RolePermission } from './role-permission.entity.js';
 import { UserPermission } from './user-permission.entity.js';
+import { Tariff } from './tariff.entity.js';
+import { StoreSubscription } from './store-subscription.entity.js';
+import { SubscriptionInvoice } from './subscription-invoice.entity.js';
+import { PaymeTransaction } from './payme-transaction.entity.js';
 
 /**
  * YAGONA entity ro'yxati — TypeORM konfiguratsiyasi (`app.module.ts`) VA
@@ -84,4 +92,5 @@ export const ALL_ENTITIES = [
   FiscalReceipt,
   CashRegister, CashShift,
   Permission, RolePermission, UserPermission,
+  Tariff, StoreSubscription, SubscriptionInvoice, PaymeTransaction,
 ];

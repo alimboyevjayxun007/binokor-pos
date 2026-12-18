@@ -41,6 +41,17 @@ export class Store {
   @Column({ type: 'boolean', default: true })
   is_active: boolean;
 
+  /** ADR-16 — `true`: staff may only reach `@AllowWhenRestricted()` routes (402 SUBSCRIPTION_REQUIRED otherwise). */
+  @Column({ type: 'boolean', default: false })
+  access_restricted: boolean;
+
+  /** ADR-16 — `SUBSCRIPTION_EXPIRED` (set by the expiry job, lifted by payment) or `MANUAL` (SUPERADMIN only). */
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  restricted_reason: 'SUBSCRIPTION_EXPIRED' | 'MANUAL' | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  restricted_at: Date | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   created_at: Date;
 

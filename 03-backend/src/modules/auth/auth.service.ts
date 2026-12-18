@@ -1,14 +1,15 @@
 import {
-  BadRequestException, ConflictException, ForbiddenException, Injectable, UnauthorizedException,
+  BadRequestException, ConflictException, ForbiddenException, Injectable, Optional, UnauthorizedException,
 } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import type ms from 'ms';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import bcrypt from 'bcrypt';
 import { Store, User, UserRole, UserStore } from '../../database/entities/index.js';
 import { runWithTenantContext } from '../../common/tenancy/tenant-context.js';
+import { SubscriptionLimitsService } from '../subscription/subscription-limits.service.js';
 import type {
   ChangePasswordDto, LoginDto, RegisterDto, SelectStoreDto, UpdateProfileDto,
 } from './dto/auth.dto.js';
@@ -82,6 +83,9 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
     private readonly loginAttempts: LoginAttemptsService,
+    // ADR-15 — optional so that direct construction in unit tests keeps working.
+    @Optional() private readonly limits?: SubscriptionLimitsService,
+    @Optional() @InjectDataSource() private readonly dataSource?: DataSource,
   ) {}
 
   async register(dto: RegisterDto): Promise<AuthResult | PendingRegistrationResult> {
@@ -103,26 +107,36 @@ export class AuthService {
       role: UserRole.SOTUVCHI,
       is_active: autoActivate,
     });
-    const saved = await this.users.save(user);
-
     // MT-01/A.6 — Bosqich-1'da ko'p-do'konli ro'yxatdan o'tish oqimi (SA-06)
     // hali YO'Q, shuning uchun ochiq ro'yxatdan o'tgan foydalanuvchi
     // "Asosiy do'kon"ga biriktiriladi (MT-08 — ID QATTIQ KODLANMAYDI, nom
     // orqali qidiriladi). Bir nechta do'kon bo'lsa HAM, bu yagona mavjud
     // "standart" — ANIQ backlog (SA-06'gacha).
     const defaultStore = await this.stores.findOne({ where: { name: "Asosiy do'kon" } });
-    if (defaultStore) {
-      // MT-06 — bu so'rov AUTENTIFIKATSIYASIZ (hali `AuthUser`/`storeId`
-      // yo'q), shuning uchun `TenancyInterceptor` hech qanday kontekst
-      // o'rnata olmagan (standart — "hech narsa ko'rinmaydi/yozilmaydi").
-      // `user_stores` jadvalida RLS bor (26-stores-and-tenancy.sql) —
-      // INSERT'ning WITH CHECK qoidasi `store_id = app.current_store_id`ni
-      // talab qiladi. Bu yerda MAQSADLI do'kon ANIQ ma'lum (standart
-      // "Asosiy do'kon") — to'liq bypass EMAS, aynan shu do'kon konteksti
-      // bilan yoziladi (A.3 — "ANIQ chaqiriladigan", eng kichik huquq).
-      await runWithTenantContext({ storeId: defaultStore.id, bypass: false }, () =>
-        this.userStores.save(this.userStores.create({ user_id: saved.id, store_id: defaultStore.id })),
-      );
+    let saved: User;
+    if (defaultStore && this.dataSource) {
+      // MT-06 — this request is unauthenticated, so no tenant context exists; `user_stores` is under
+      // RLS and the target store is known, so the write runs in exactly THAT store's context
+      // (not a full bypass). The user insert and the assignment are one transaction, and an
+      // auto-activated account takes a tariff seat under the `store_subscriptions` row lock (M3).
+      // A pending (inactive) account does not count; the limit is checked when the ADMIN activates it.
+      const storeId = defaultStore.id;
+      saved = await runWithTenantContext({ storeId, bypass: false }, () =>
+        this.dataSource!.transaction(async (manager) => {
+          if (autoActivate) await this.limits?.assertCanAdd(storeId, 'users', manager);
+          const created = await manager.getRepository(User).save(user);
+          await manager.getRepository(UserStore).save(
+            manager.getRepository(UserStore).create({ user_id: created.id, store_id: storeId }),
+          );
+          return created;
+        }));
+    } else {
+      saved = await this.users.save(user);
+      if (defaultStore) {
+        await runWithTenantContext({ storeId: defaultStore.id, bypass: false }, () =>
+          this.userStores.save(this.userStores.create({ user_id: saved.id, store_id: defaultStore.id })),
+        );
+      }
     }
 
     if (!autoActivate) {

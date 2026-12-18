@@ -11,6 +11,7 @@
  */
 import axios, { AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
 import { emitForbidden } from './forbidden';
+import { emitSubscriptionRequired, isSubscriptionExempt } from './subscriptionRequired';
 
 /**
  * Backend manzili — standart holatda Vite dev-proksi (`vite.config.ts`)
@@ -51,6 +52,8 @@ export interface ApiErrorBody {
   error: string;
   path?: string;
   timestamp?: string;
+  /** Machine code, e.g. SUBSCRIPTION_REQUIRED, TARIFF_LIMIT_REACHED, PAYME_ERROR. */
+  code?: string;
 }
 
 /** Ro'yxat endpointlari uchun umumiy so'rov parametrlari (brief 6-bo'lim oxiri) */
@@ -103,9 +106,14 @@ export function apiErrorMessage(error: unknown): string {
         return 'Sessiya tugadi. Iltimos, qaytadan tizimga kiring.';
       case 403:
         return 'Bu amalni bajarish uchun huquqingiz yetarli emas.';
+      case 402:
+        return "Obuna muddati tugagan. Davom etish uchun obunani to'lang.";
       case 404:
         return "So'ralgan ma'lumot topilmadi.";
       case 409:
+        if (err.response?.data?.code === 'TARIFF_LIMIT_REACHED') {
+          return "Tarif limiti to'ldi. Davom etish uchun tarifni yangilang.";
+        }
         return "Amalni bajarib bo'lmadi: ma'lumotlar bir-biriga zid.";
       default:
         return "Kutilmagan xatolik yuz berdi. Qaytadan urinib ko'ring.";
@@ -136,6 +144,16 @@ api.interceptors.response.use(
     // Permissions may have changed since login — let the auth store reload them.
     // `/auth/` calls are excluded so that the reload cannot trigger itself.
     if (error.response?.status === 403 && !isAuthCall) emitForbidden();
+
+    // ADR-15/16: a restricted store gets 402 everywhere except auth and subscription calls.
+    // Those stay exempt, so the redirect target can never trigger the redirect itself.
+    if (
+      error.response?.status === 402 &&
+      (error.response.data as ApiErrorBody | undefined)?.code === 'SUBSCRIPTION_REQUIRED' &&
+      !isSubscriptionExempt(originalRequest?.url)
+    ) {
+      emitSubscriptionRequired();
+    }
 
     // 401 xatosi kelsa, bu /auth/ so'rovi bo'lmasa va bu so'rov hali qayta urinilmagan bo'lsa:
     // _retry bayrog'i cheksiz tsikl (infinite loop) yuzaga kelishining oldini oladi —

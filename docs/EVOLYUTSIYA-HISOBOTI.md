@@ -547,6 +547,37 @@ o'sha rol ruxsatlarini olishi mumkin. Qolgan ochiq bandlar `STATE.md` da.
 
 ---
 
+## 9-bosqich — Tarif, Payme obunasi va ABC tahlil (2026-12-18)
+
+### Talab
+Platformaga pul va muddat tushunchasini qo'shish: superadmin tariflarni boshqaradi, do'kon obunani Payme orqali to'laydi, muddat tugasa do'kon ma'lumotini yo'qotmasdan avtomatik cheklanadi; boshqaruv uchun ABC (Pareto) tahlil.
+
+### Qaror va yechim
+- ADR-15 (tariflar va limitlar), ADR-16 (Payme + cheklash), ADR-17 (ABC). Tafsilot: `docs/DECISIONS.md`.
+- Payme protokoli rasmiy hujjatdan olindi; hujjatda aniq bo'lmagan joylar (Basic auth logini, qaytarish muddati) sozlanadigan yoki hujjatlangan tanlov sifatida qoldirildi.
+- Ish bo'lingan: backend (tarif/Payme), backend (ABC), ikki frontend agenti, so'ng mustaqil reviewer.
+
+### Jarayonda topilgan jiddiy muammolar
+- **Deadlock:** Create bir tartibda (hisob-faktura → tranzaksiya), Perform/Cancel teskari tartibda qulflagan. Mavjud parallel testlar faqat bir xil metodlarni juftlagan edi, shuning uchun topilmagan; Create + Perform + Cancel testi eski tartibda yiqilishi tekshirildi.
+- **Cheklash cron'ga bog'liq edi:** job ishlamasa muddati o'tgan do'kon ishlayveradi. Endi har so'rovda `period_end` tekshiriladi.
+- **Limit teshiklari:** faqat uchta `create` tekshirilgan edi; ro'yxatdan o'tish, biriktirish va qayta faollashtirish aylanib o'tardi.
+- **Sana 500:** `IsDateString` vaqtli qiymatni o'tkazib yuborib, servisda `RangeError` berdi.
+- Integratsiya skriptining kutilgan jadval/FK soni (29/67) yangi migratsiyadan keyin eskirib, darvozani yiqitdi.
+
+### Yakuniy o'lchov
+| Tekshiruv | Natija |
+|---|---|
+| Backend unit (2 marta) | 709/709 |
+| Backend e2e (3 marta) | 669/669 |
+| Frontend vitest | 781/781 (gate 780 ×2 + do'kon ro'yxati belgisi testi) |
+| Integratsiya | 174/174 (kutilgan jadval/FK soni 33/73 ga yangilangandan keyin) |
+| tsc, lint, build, invariantlar | toza |
+
+### Ochiq qolgan
+Haqiqiy Payme kalitlari bilan sinov, `binokor_db` ga migratsiya 33, SMS/email eslatma, ko'p nusxali throttle, UI ni brauzerda qo'lda ko'rish.
+
+---
+
 ## Umumiy xulosa
 
 ### Raqamlarda

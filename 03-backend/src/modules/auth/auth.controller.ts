@@ -5,7 +5,7 @@ import { AuthService } from './auth.service.js';
 import {
   ChangePasswordDto, LoginDto, RefreshDto, RegisterDto, SelectStoreDto, UpdateProfileDto,
 } from './dto/auth.dto.js';
-import { CurrentUser, Public, type AuthUser } from '../../common/index.js';
+import { AllowWhenRestricted, CurrentUser, Public, type AuthUser } from '../../common/index.js';
 
 /**
  * SYS-01 — `/auth/register`, `/auth/login`, `/auth/refresh` ochiq (public)
@@ -32,6 +32,8 @@ const AUTH_THROTTLE = {
 };
 
 @ApiTags('Autentifikatsiya')
+// ADR-16 — login/profile stay reachable while the store is restricted (the ADMIN must be able to pay).
+@AllowWhenRestricted()
 @Controller('auth')
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
@@ -106,7 +108,8 @@ export class AuthController {
     // shundan foydalanadi. `User` entity'siga ustun QO'SHILMAYDI (DB
     // ustuni emas, faqat shu javobga QO'SHIB qo'yiladi).
     const dbUser = await this.auth.findById(user.id);
-    return Object.assign(dbUser, { permissions: user.permissions });
+    // ADR-16 — `store_restricted` lets the frontend redirect to /subscription.
+    return Object.assign(dbUser, { permissions: user.permissions, store_restricted: user.storeRestricted === true });
   }
 
   @Get('me/export')

@@ -36,7 +36,7 @@ const AUTH_SELF_SERVICE = [
 ].map((handler) => `AuthController.${handler}`);
 
 /** Unauthenticated routes (`@Public()`): no user exists, so no role or permission applies. */
-const PUBLIC_ROUTES = ['HealthController.database'];
+const PUBLIC_ROUTES = ['HealthController.database', 'PaymeController.handle'];
 
 /** Mapped routes that stay undecorated: open to all roles, and SUPERADMIN needs them. */
 const OPEN_ROUTES = ['UnitsController.findAll', 'ShopConfigController.getReceiptConfig'];
@@ -47,6 +47,8 @@ const SUPERADMIN_CONTROLLERS: Record<string, string[] | undefined> = {
   SuperadminUserPermissionsController: ['platform.permissions.manage'],
   SuperadminStoresController: ['platform.stores.manage'],
   SuperadminUsersController: ['platform.users.manage'],
+  SuperadminTariffsController: ['platform.tariffs.manage'],
+  SuperadminSubscriptionsController: ['platform.subscriptions.manage'],
 };
 
 /**
@@ -116,6 +118,7 @@ const FROZEN_BINDINGS: Record<string, string> = {
   'ReportsController.sales': 'reports.sales',
   'ReportsController.stock': 'reports.stock',
   'ReportsController.topProducts': 'reports.top_products',
+  'ReportsController.abc': 'reports.abc',
   'AuditLogsController.findAll': 'audit_logs.read',
   'CashShiftsController.findAll': 'cash_shifts.read',
   'CashShiftsController.current': 'cash_shifts.current.read',
@@ -129,6 +132,14 @@ const FROZEN_BINDINGS: Record<string, string> = {
   'CashRegistersController.testPrint': 'cash_registers.manage',
   'StoreRequisitesController.getRequisites': 'shop_config.read',
   'StoreRequisitesController.updateRequisites': 'stores.requisites.manage',
+  'SubscriptionController.current': 'subscription.read',
+  'SubscriptionController.tariffs': 'subscription.read',
+  'SubscriptionController.createInvoice': 'subscription.pay',
+  'SubscriptionController.invoices': 'subscription.read',
+  'SubscriptionController.createCard': 'subscription.pay',
+  'SubscriptionController.cardVerifyCode': 'subscription.pay',
+  'SubscriptionController.cardVerify': 'subscription.pay',
+  'SubscriptionController.payByCard': 'subscription.pay',
   'FiscalController.offlineWarnings': 'fiscal.offline_warnings.read',
   'FiscalController.getStatus': 'fiscal.status.read',
   'FiscalController.retry': 'fiscal.retry',
@@ -223,7 +234,7 @@ describe('PRM — default matrix, role_permissions and route guards stay consist
 
     it('platform.* codes belong to SUPERADMIN only', () => {
       const platform = Object.entries(DEFAULT_ROLE_MATRIX).filter(([code]) => code.startsWith('platform.'));
-      expect(platform).toHaveLength(4);
+      expect(platform).toHaveLength(6);
       for (const [code, roles] of platform) expect(roles, code).toEqual([UserRole.SUPERADMIN]);
     });
 
@@ -236,10 +247,10 @@ describe('PRM — default matrix, role_permissions and route guards stay consist
   });
 
   describe('route map', () => {
-    it('has 78 entries (76 guarded routes and 2 open ones)', () => {
-      expect(ROUTE_PERMISSION_MAP).toHaveLength(78);
-      expect(mappedIds.size).toBe(78);
-      expect(guardedEntries).toHaveLength(76);
+    it('has 87 entries (85 guarded routes and 2 open ones)', () => {
+      expect(ROUTE_PERMISSION_MAP).toHaveLength(87);
+      expect(mappedIds.size).toBe(87);
+      expect(guardedEntries).toHaveLength(85);
     });
 
     it('binds every handler to exactly the frozen permission', () => {

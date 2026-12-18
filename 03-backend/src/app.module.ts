@@ -8,7 +8,9 @@ import configuration from './config/configuration.js';
 import { envValidationSchema } from './config/validation.js';
 import { ALL_ENTITIES } from './database/entities/index.js';
 
-import { HttpExceptionFilter, ResponseInterceptor, RolesGuard, PermissionsGuard } from './common/index.js';
+import {
+  HttpExceptionFilter, ResponseInterceptor, RolesGuard, PermissionsGuard, SubscriptionGuard,
+} from './common/index.js';
 import { TenancyInterceptor } from './common/interceptors/tenancy.interceptor.js';
 import { ensurePgRlsPatchApplied } from './common/tenancy/pg-rls.patch.js';
 import { JwtAuthGuard } from './modules/auth/jwt-auth.guard.js';
@@ -42,6 +44,8 @@ import { CashRegistersModule } from './modules/cash-registers/cash-registers.mod
 import { ShopConfigModule } from './modules/shop-config/shop-config.module.js';
 import { SuperadminModule } from './modules/superadmin/superadmin.module.js';
 import { HealthModule } from './modules/health/health.module.js';
+import { PaymeModule } from './modules/payme/payme.module.js';
+import { SubscriptionModule } from './modules/subscription/subscription.module.js';
 
 @Module({
   imports: [
@@ -112,6 +116,9 @@ import { HealthModule } from './modules/health/health.module.js';
     ShopConfigModule,
     // PRM-01/02/04/06/07 — SUPERADMIN ruxsat boshqaruvi (`/superadmin/*`).
     SuperadminModule,
+    // ADR-15/16 — store subscription (`/subscription/*`, tariff limits) and Payme (`POST /payme`).
+    SubscriptionModule,
+    PaymeModule,
     // Public, non-production `GET /health/database` for the integration script.
     HealthModule,
   ],
@@ -125,6 +132,8 @@ import { HealthModule } from './modules/health/health.module.js';
     // PRM-01/02/03 — runs after `RolesGuard` and checks `@RequirePermission(...)`
     // against the effective (role + per-user override) permissions.
     { provide: APP_GUARD, useClass: PermissionsGuard },
+    // ADR-16 — restricted store (expired subscription / manual): 402 except `@AllowWhenRestricted()`.
+    { provide: APP_GUARD, useClass: SubscriptionGuard },
     // MT-06 — BIRINCHI interceptor: RLS kontekstini (`app.current_store_id`)
     // ResponseInterceptor/AuditInterceptor VA butun controller/servis
     // zanjiridan OLDIN o'rnatadi (Guard'lar — demak `request.user` —

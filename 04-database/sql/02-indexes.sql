@@ -129,6 +129,17 @@ CREATE INDEX IF NOT EXISTS idx_suppliers_name_trgm
   ON suppliers USING gin (name gin_trgm_ops);
 
 -- -----------------------------------------------------------------------------
+-- ADR-15/16 — tariflar/obunalar/Payme jadvallari (`33-subscriptions.sql`)
+-- -----------------------------------------------------------------------------
+CREATE INDEX IF NOT EXISTS idx_store_subscriptions_tariff ON store_subscriptions (tariff_id);
+CREATE INDEX IF NOT EXISTS idx_store_subscriptions_status_period_end ON store_subscriptions (status, period_end);
+CREATE INDEX IF NOT EXISTS idx_subscription_invoices_store ON subscription_invoices (store_id);
+CREATE INDEX IF NOT EXISTS idx_subscription_invoices_tariff ON subscription_invoices (tariff_id);
+CREATE INDEX IF NOT EXISTS idx_payme_transactions_store ON payme_transactions (store_id);
+CREATE INDEX IF NOT EXISTS idx_payme_transactions_invoice ON payme_transactions (invoice_id);
+CREATE INDEX IF NOT EXISTS idx_payme_transactions_create_time ON payme_transactions (create_time);
+
+-- -----------------------------------------------------------------------------
 -- 5. Statistikani yangilash
 -- -----------------------------------------------------------------------------
 -- Yangi indekslardan so'ng rejalashtiruvchi (planner) yangi statistikaga

@@ -4,7 +4,10 @@ import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { RolePermission, User, UserPermission, UserRole, UserStore } from '../../database/entities/index.js';
+import {
+  RolePermission, StoreSubscription, User, UserPermission, UserRole, UserStore,
+} from '../../database/entities/index.js';
+import { effectiveRestriction } from '../subscription/subscription-billing.util.js';
 import type { AuthUser } from '../../common/index.js';
 import { runWithTenantContext } from '../../common/tenancy/tenant-context.js';
 
@@ -40,6 +43,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     @InjectRepository(UserStore) private readonly userStores: Repository<UserStore>,
     @InjectRepository(RolePermission) private readonly rolePermissions: Repository<RolePermission>,
     @InjectRepository(UserPermission) private readonly userPermissions: Repository<UserPermission>,
+    @InjectRepository(StoreSubscription) private readonly subscriptions: Repository<StoreSubscription>,
   ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
@@ -178,6 +182,21 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     }
 
     const permissions = await this.resolveEffectivePermissions(user.role, user.id, activeAssignment.store_id);
-    return { id: user.id, email: user.email, role: user.role, storeId: activeAssignment.store_id, permissions };
+    // ADR-16 — `SubscriptionGuard` reads this flag (the store row is already loaded above).
+    // M1 (lazy restriction): the stored flag OR a subscription that is not TRIAL/ACTIVE / is past its end,
+    // so a store is restricted at the right moment even when the expiry cron has not run yet.
+    const store = activeAssignment.store;
+    const subscription = await runWithTenantContext({ storeId: null, bypass: true }, () =>
+      this.subscriptions.findOne({
+        where: { store_id: activeAssignment.store_id },
+        select: { id: true, status: true, period_end: true },
+      }),
+    );
+    const storeRestricted = effectiveRestriction(
+      { access_restricted: store?.access_restricted === true, restricted_reason: store?.restricted_reason ?? null },
+      subscription,
+      new Date(),
+    ).restricted;
+    return { id: user.id, email: user.email, role: user.role, storeId: activeAssignment.store_id, permissions, storeRestricted };
   }
 }

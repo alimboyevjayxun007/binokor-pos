@@ -5,6 +5,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { AppModule } from './app.module.js';
 import { looksLikeProductionHost } from './config/prod-check.js';
+import { paymeConfigErrors, paymeConfigWarnings } from './config/configuration.js';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -37,6 +38,13 @@ async function bootstrap() {
     );
     logger.warn('='.repeat(78));
   }
+
+  // ADR-16 / L3 — production with Payme keys but no explicit PAYME_MODE: refuse to start.
+  const paymeErrors = paymeConfigErrors({ ...process.env, NODE_ENV: nodeEnv });
+  if (paymeErrors.length > 0) throw new Error(paymeErrors.join(' '));
+
+  // ADR-16 — Payme sinov rejimi productionda qolib ketmasin (kalit qiymati chiqarilmaydi).
+  for (const warning of paymeConfigWarnings({ ...process.env, NODE_ENV: nodeEnv })) logger.warn(warning);
 
   // Reverse-proxy (nginx va h.k.) orqasida ishga tushganda haqiqiy mijoz IP
   // manzilini `X-Forwarded-For` dan olish uchun — SYS-01 rate-limit va

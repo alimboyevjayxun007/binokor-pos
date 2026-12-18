@@ -1,5 +1,6 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { SubscriptionLimitsService } from '../subscription/subscription-limits.service.js';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Repository, type SelectQueryBuilder } from 'typeorm';
 import {
@@ -139,6 +140,8 @@ export class ProductsService {
     private readonly dataSource: DataSource,
     private readonly auditLogs: AuditLogsService,
     private readonly config: ConfigService,
+    // ADR-15 — optional so that direct construction in unit tests keeps working.
+    @Optional() private readonly limits?: SubscriptionLimitsService,
   ) {}
 
   async findAll(dto: QueryProductDto, currentUser: AuthUser) {
@@ -296,6 +299,8 @@ export class ProductsService {
     await this.assertUnitConversionsValid(dto.unit_conversions, baseUnitId);
 
     const productId = await this.dataSource.transaction(async (manager) => {
+      // M3 — limit check under the `store_subscriptions` row lock, same transaction as the insert.
+      await this.limits?.assertCanAdd(storeId, 'products', manager);
       const product = manager.create(Product, {
         store_id: storeId,
         sku: dto.sku,
@@ -395,6 +400,7 @@ export class ProductsService {
     if (dto.sale_price !== undefined) product.sale_price = dto.sale_price;
     if (dto.min_stock !== undefined) product.min_stock = dto.min_stock;
     if (dto.description !== undefined) product.description = dto.description;
+    if (dto.is_active === true && !product.is_active) await this.limits?.assertCanAdd(storeId, 'products');
     if (dto.is_active !== undefined) product.is_active = dto.is_active;
     // POS-04 — boshqa maydonlar bilan BIR XIL naqsh: `undefined` — o'zgarishsiz.
     if (dto.mxik_code !== undefined) product.mxik_code = dto.mxik_code;

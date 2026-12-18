@@ -94,6 +94,10 @@ function resolveSuperadminAction(entity: string, segments: string[], method: str
     if (method === 'PATCH' && segments.length === 3 && isPlainRecord(body) && typeof body.is_active === 'boolean') {
       return body.is_active ? 'STORE_REACTIVATED' : 'STORE_DEACTIVATED';
     }
+    // ADR-16 — `/superadmin/stores/:id/restrict|unrestrict` and `PATCH .../subscription`.
+    if (method === 'POST' && segments.length === 4 && segments[3] === 'restrict') return 'STORE_RESTRICTED';
+    if (method === 'POST' && segments.length === 4 && segments[3] === 'unrestrict') return 'STORE_UNRESTRICTED';
+    if (method === 'PATCH' && segments.length === 4 && segments[3] === 'subscription') return 'SUBSCRIPTION_ASSIGNED';
     return null;
   }
   if (entity === 'superadmin/users' && segments[3] === 'stores') {
@@ -102,6 +106,16 @@ function resolveSuperadminAction(entity: string, segments: string[], method: str
     if (method === 'DELETE') return 'USER_REMOVED_FROM_STORE';
   }
   return null;
+}
+
+/**
+ * ADR-16 — routes whose request body must never reach the generic audit trail:
+ * `POST /payme` (JSON-RPC, audited by `PaymeService` itself as PAYME_*) and the
+ * card endpoints `/subscription/cards*` (card number, expiry, SMS code).
+ */
+function isAuditExcluded(segments: string[]): boolean {
+  if (segments[0] === 'payme') return true;
+  return segments[0] === 'subscription' && segments[1] === 'cards';
 }
 
 function resolveAction(
@@ -330,6 +344,7 @@ export class AuditInterceptor implements NestInterceptor {
 
     const res = context.switchToHttp().getResponse<Response>();
     const { path, entity, secondSegment, segments } = parsePath(req.originalUrl ?? req.url);
+    if (isAuditExcluded(segments)) return next.handle();
     const entityClass = AUDIT_ENTITY_REGISTRY[entity];
     const pathEntityId = entityIdFromPath(secondSegment);
 

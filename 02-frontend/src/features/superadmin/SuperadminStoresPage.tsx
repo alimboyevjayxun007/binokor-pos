@@ -202,6 +202,11 @@ export default function SuperadminStoresPage() {
                           ) : (
                             <Badge className="badge--bekor">Bloklangan</Badge>
                           )}
+                          {store.access_restricted && (
+                            <Badge className="badge--bekor ml-1">
+                              {store.restricted_reason === 'MANUAL' ? 'Cheklangan' : 'Obuna tugagan'}
+                            </Badge>
+                          )}
                         </td>
                         <td>{formatDate(store.created_at)}</td>
                         <td>

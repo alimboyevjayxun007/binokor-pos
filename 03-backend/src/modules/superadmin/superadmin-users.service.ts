@@ -1,5 +1,5 @@
 import {
-  BadRequestException, ConflictException, Injectable, NotFoundException,
+  BadRequestException, ConflictException, Injectable, NotFoundException, Optional,
 } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
@@ -11,6 +11,7 @@ import {
 import type { AuthUser } from '../../common/index.js';
 import { addStableOrder, paginated, type ListMeta } from '../../common/index.js';
 import { runWithTenantContext } from '../../common/tenancy/tenant-context.js';
+import { SubscriptionLimitsService } from '../subscription/subscription-limits.service.js';
 import type { CreateSuperadminUserDto } from './dto/create-superadmin-user.dto.js';
 import type { UpdateSuperadminUserDto } from './dto/update-superadmin-user.dto.js';
 import type { QueryPlatformUserDto } from './dto/query-platform-user.dto.js';
@@ -81,6 +82,8 @@ export class SuperadminUsersService {
     @InjectRepository(SupplierPayment) private readonly supplierPayments: Repository<SupplierPayment>,
     @InjectRepository(WarehouseTransfer) private readonly warehouseTransfers: Repository<WarehouseTransfer>,
     @InjectDataSource() private readonly dataSource: DataSource,
+    // ADR-15 — optional so that direct construction in unit tests keeps working.
+    @Optional() private readonly limits?: SubscriptionLimitsService,
   ) {}
 
   /**
@@ -193,7 +196,13 @@ export class SuperadminUsersService {
     // takror → 409) — kodni ikki marta yozmaslik uchun `assignStore()`ga
     // uzatiladi.
     if (dto.store_id !== undefined) {
-      await this.assignStore(saved.id, dto.store_id, actor);
+      try {
+        await this.assignStore(saved.id, dto.store_id, actor);
+      } catch (error) {
+        // M3 — a refused assignment (unknown store, tariff limit, ...) must not leave an orphan user behind.
+        await this.users.delete(saved.id);
+        throw error;
+      }
     }
 
     return saved;
@@ -224,9 +233,12 @@ export class SuperadminUsersService {
         throw new ConflictException('Foydalanuvchi allaqachon shu do\'konga biriktirilgan');
       }
 
-      const assignment = await this.userStores.save(
-        this.userStores.create({ user_id: userId, store_id: storeId, assigned_by: actor.id }),
-      );
+      // M3 — an ACTIVE user takes a tariff seat: checked under the subscription row lock in one transaction.
+      const assignment = await this.dataSource.transaction(async (manager) => {
+        if (user.is_active) await this.limits?.assertCanAdd(storeId, 'users', manager);
+        const repo = manager.getRepository(UserStore);
+        return repo.save(repo.create({ user_id: userId, store_id: storeId, assigned_by: actor.id }));
+      });
       return { id: store.id, name: store.name, is_active: store.is_active, assigned_at: assignment.assigned_at };
     });
   }
@@ -298,6 +310,12 @@ export class SuperadminUsersService {
     if (dto.full_name !== undefined) user.full_name = dto.full_name;
     if (dto.phone !== undefined) user.phone = dto.phone ?? null;
     if (dto.role !== undefined) user.role = dto.role;
+    if (dto.is_active === true && !user.is_active && this.limits) {
+      // M3 — reactivation takes a seat in every store the user belongs to.
+      const memberships = await runWithTenantContext({ storeId: null, bypass: true }, () =>
+        this.userStores.find({ where: { user_id: id } }));
+      for (const membership of memberships) await this.limits.assertCanAdd(membership.store_id, 'users');
+    }
     if (dto.is_active !== undefined) user.is_active = dto.is_active;
     if (dto.password) user.password_hash = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
 

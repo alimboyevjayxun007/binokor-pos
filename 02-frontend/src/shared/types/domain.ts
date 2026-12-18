@@ -258,6 +258,8 @@ export interface User {
   updated_at: string;
   /** Effective permission codes. Only `GET /auth/me` returns them. */
   permissions?: string[];
+  /** `GET /auth/me` only: the store's access is restricted (subscription ended or manual). */
+  store_restricted?: boolean;
   /** `GET /users` only: `false` when the caller may not edit or delete this account. */
   manageable?: boolean;
 }
@@ -794,6 +796,9 @@ export interface SuperadminStore {
   employee_count: number;
   active_warehouse_count: number;
   last_sale_at: string | null;
+  /** ADR-16 — obuna tugagani yoki qo'lda cheklangani; ro'yxatda belgi chiqadi. */
+  access_restricted?: boolean;
+  restricted_reason?: 'SUBSCRIPTION_EXPIRED' | 'MANUAL' | null;
 }
 
 /** SA-02 — `GET /superadmin/stores/:id` dagi `staff[]` elementi. */

@@ -22,6 +22,19 @@ function validProdEnv(overrides: Record<string, string> = {}): Record<string, st
   };
 }
 
+describe('checkProdEnv — Payme (L3)', () => {
+  it('fails when keys are set but PAYME_MODE is not explicit', () => {
+    const result = checkProdEnv(validProdEnv({ PAYME_KEY: 'k'.repeat(20) }));
+    expect(result.ok).toBe(false);
+    expect(result.issues.join(' ')).toContain('PAYME_MODE');
+    expect(result.issues.join(' ')).not.toContain('kkkk');
+  });
+  it('passes with an explicit mode, or with no Payme keys at all', () => {
+    expect(checkProdEnv(validProdEnv({ PAYME_KEY: 'k'.repeat(20), PAYME_MODE: 'prod' })).ok).toBe(true);
+    expect(checkProdEnv(validProdEnv()).ok).toBe(true);
+  });
+});
+
 describe('checkProdEnv', () => {
   it("to'liq to'g'ri production .env uchun ok:true, issues bo'sh qaytaradi", () => {
     const result = checkProdEnv(validProdEnv());

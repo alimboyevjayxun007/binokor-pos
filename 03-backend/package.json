@@ -23,7 +23,8 @@
     "prod:check": "node --env-file=.env dist/config/prod-check.js",
     "superadmin:promote": "node --env-file=.env dist/database/promote-superadmin.js",
     "audit:prune": "node --env-file=.env dist/database/audit-prune.js",
-    "fiscal:retry": "node --env-file=.env dist/database/fiscal-retry.js"
+    "fiscal:retry": "node --env-file=.env dist/database/fiscal-retry.js",
+    "subscription:expire": "node --env-file=.env dist/database/subscription-expiry.js"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",

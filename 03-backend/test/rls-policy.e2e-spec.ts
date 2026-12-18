@@ -121,6 +121,8 @@ describe('MT-06/MT-09 — RLS strukturaviy muvofiqlik (e2e)', () => {
       'user_permissions',
       // ADR-13 (31-cash-registers.sql) — kassa apparatlari, do'kon-skopli.
       'cash_registers',
+      // ADR-15/16 (33-subscriptions.sql) — obuna, hisob-faktura va Payme tranzaksiyalari.
+      'store_subscriptions', 'subscription_invoices', 'payme_transactions',
       // audit_logs — store_id BOR, lekin RLS'dan istisno (yuqoridagi testlar).
       'audit_logs',
     ]);

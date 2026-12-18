@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
   canSeeCustomerContact, canSeeFinancialKpi, canSeeMoney, CRITICAL_STOCK_SQL, holdsCustomersRead,
@@ -11,8 +11,10 @@ import {
 import { averageCheck, netProfit, percentDelta, sharePercent } from './report-math.util.js';
 import type { SalesQueryDto } from './dto/sales-query.dto.js';
 import type { TopProductsQueryDto } from './dto/top-products-query.dto.js';
+import type { AbcQueryDto } from './dto/abc-query.dto.js';
+import { ABC_DEFAULT_A_SHARE, ABC_DEFAULT_B_SHARE, classifyAbc, isValidAbcThresholds } from './abc-math.util.js';
 import type {
-  DashboardRecentOrder, DashboardReport, SalesChartReport, SalesReport, StockReport, TopProductRow,
+  AbcReport, DashboardRecentOrder, DashboardReport, SalesChartReport, SalesReport, StockReport, TopProductRow,
 } from './report.types.js';
 import { CHART_BUCKET_SQL, chartBuckets, fillChartPoints, type SalesChartRange } from './sales-chart.util.js';
 
@@ -629,6 +631,83 @@ export class ReportsService {
       quantity: num(r.quantity),
       revenue: num(r.revenue),
     }));
+  }
+
+  /* ============================= GET /reports/abc ============================ */
+
+  /**
+   * ADR-17 — ABC (Pareto) analysis over sale lines. Days are Asia/Tashkent
+   * (`from` 00:00 inclusive .. day after `to` 00:00 exclusive), cancelled
+   * orders are excluded, revenue is the prorated one (see `PRORATED_REVENUE_SQL`)
+   * and profit = revenue - quantity * the sale-time `oi.purchase_price`.
+   * `metric=profit` needs `reports.stock` (cost analysis), `dimension=customer`
+   * needs `customers.read`; otherwise 403. Customers: orders without a
+   * customer are not part of that dimension. Not paginated.
+   */
+  async abc(dto: AbcQueryDto, storeId: number | null, permissions: readonly string[]): Promise<AbcReport> {
+    const aShare = dto.aShare ?? ABC_DEFAULT_A_SHARE;
+    const bShare = dto.bShare ?? ABC_DEFAULT_B_SHARE;
+    if (!isValidAbcThresholds(aShare, bShare)) {
+      throw new BadRequestException("Chegaralar 0 < aShare < bShare <= 100 shartini bajarishi kerak");
+    }
+    if (dto.from > dto.to) throw new BadRequestException("'from' sanasi 'to' dan keyin bo'lishi mumkin emas");
+    if (dto.metric === 'profit' && !permissions.includes('reports.stock')) {
+      throw new ForbiddenException("Foyda bo'yicha ABC tannarx tahlilini ko'rish huquqini talab qiladi");
+    }
+    if (dto.dimension === 'customer' && !holdsCustomersRead(permissions)) {
+      throw new ForbiddenException("Mijozlar bo'yicha ABC mijozlarni ko'rish huquqini talab qiladi");
+    }
+
+    const start = new Date(`${dto.from}T00:00:00+05:00`);
+    const endDay = new Date(`${dto.to}T00:00:00Z`);
+    endDay.setUTCDate(endDay.getUTCDate() + 1);
+    const end = new Date(`${endDay.toISOString().slice(0, 10)}T00:00:00+05:00`);
+
+    const qb = this.orderItems
+      .createQueryBuilder('oi')
+      .innerJoin('oi.order', 'o')
+      .innerJoin('oi.product', 'p')
+      .where('o.store_id = :storeId', { storeId })
+      .andWhere('o.status != :cancelled', { cancelled: OrderStatus.BEKOR_QILINGAN })
+      .andWhere('o.created_at >= :start', { start })
+      .andWhere('o.created_at < :end', { end });
+    if (dto.warehouseId) qb.andWhere('o.warehouse_id = :warehouseId', { warehouseId: dto.warehouseId });
+
+    if (dto.dimension === 'product') {
+      qb.select('p.id', 'id').addSelect('p.name', 'name').groupBy('p.id').addGroupBy('p.name');
+    } else if (dto.dimension === 'category') {
+      // LEFT JOIN: a product without a category (impossible today, `category_id` is NOT NULL) would
+      // still be counted, under "Kategoriyasiz", instead of silently dropping out of the total.
+      qb.leftJoin('p.category', 'c')
+        .select('COALESCE(c.id, 0)', 'id').addSelect("COALESCE(c.name, 'Kategoriyasiz')", 'name')
+        .groupBy('c.id').addGroupBy('c.name');
+    } else {
+      qb.innerJoin('o.customer', 'customer')
+        .select('customer.id', 'id').addSelect('customer.full_name', 'name')
+        .groupBy('customer.id').addGroupBy('customer.full_name');
+    }
+    const valueSql = {
+      revenue: `SUM(${PRORATED_REVENUE_SQL})`,
+      profit: `SUM(${PRORATED_REVENUE_SQL}) - SUM(oi.quantity * oi.purchase_price)`,
+      quantity: 'SUM(oi.quantity)',
+    }[dto.metric];
+    qb.addSelect(`COALESCE(${valueSql}, 0)`, 'value');
+
+    const rows = await qb.getRawMany<{ id: string; name: string; value: string }>();
+    const result = classifyAbc(
+      rows.map((r) => ({ key: String(r.id), id: Number(r.id), name: r.name, value: num(r.value) })),
+      aShare,
+      bShare,
+    );
+    return {
+      dimension: dto.dimension,
+      metric: dto.metric,
+      from: dto.from,
+      to: dto.to,
+      a_share: aShare,
+      b_share: bShare,
+      ...result,
+    };
   }
 
   /* =========================== GET /reports/stock =========================== */

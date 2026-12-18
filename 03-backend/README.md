@@ -53,6 +53,7 @@ npm run start:dev
 | `npm run prod:check` | Production sozlamalarini tekshirish |
 | `npm run audit:prune` | Eskirgan audit yozuvlarini tozalash |
 | `npm run fiscal:retry` | Yuborilmagan fiskal cheklarni qayta yuborish |
+| `npm run subscription:expire` | Muddati tugagan obunalarni yopish va eslatma yozish (cron) |
 
 ### Tanlangan sozlamalar
 
@@ -193,6 +194,143 @@ kiradi. Cheklovlar:
   bera olmaydi; boshqa do'konga ham biriktirilgan hisobni faqat SUPERADMIN boshqaradi.
 - Kontaktni ko'ra olmaydigan rol mijozni faqat ism bo'yicha qidiradi.
 - Narx, mijoz kontakti va moliyaviy ko'rsatkichlarni niqoblash rolga bog'liq.
+
+---
+
+## Tariflar, obuna va Payme (ADR-15, ADR-16)
+
+Har do'konning bitta obunasi bor (`store_subscriptions`): tarif, holat
+(`TRIAL`, `ACTIVE`, `PAST_DUE`, `EXPIRED`) va tugash vaqti (`period_end`). Yangi
+do'kon (`POST /superadmin/stores`) `trial` tarifi bilan 30 kunlik `TRIAL` oladi;
+migratsiya (`33-subscriptions.sql`) mavjud do'konlarga ham shuni beradi.
+
+### Modullar
+
+| Modul | Vazifa |
+|---|---|
+| `superadmin` (tariflar, obunalar) | Tarif CRUD, do'konga tarif/muddat/holat tayinlash, qo'lda cheklash/ochish, obunalar va to'lovlar ro'yxati |
+| `subscription` | Do'konning o'z obunasi, tariflar, hisob-fakturalar, Payme checkout havolasi, kartali to'lov; tarif limitlari (`SubscriptionLimitsService`) |
+| `payme` | `POST /payme` — Payme Merchant API (JSON-RPC 2.0) va Subscribe API mijozi |
+
+Ruxsatlar: `platform.tariffs.manage`, `platform.subscriptions.manage`
+(SUPERADMIN), `subscription.read` (ADMIN, MENEJER), `subscription.pay` (ADMIN).
+
+### Kirishni cheklash
+
+`stores.access_restricted = true` bo'lsa, do'kon xodimlarining har bir so'rovi
+**402** `SUBSCRIPTION_REQUIRED` bilan rad etiladi (`SubscriptionGuard`, global,
+`PermissionsGuard` dan keyin). Faqat `@AllowWhenRestricted()` belgili yo'llar
+ochiq: `/auth/*` va `/subscription/*` — ADMIN kirib to'lay olishi uchun.
+Ma'lumot o'chirilmaydi. SUPERADMIN hech qachon cheklanmaydi. Xato javobida
+`code: "SUBSCRIPTION_REQUIRED"` maydoni bor; `GET /auth/me` ham
+`store_restricted` qaytaradi.
+
+Cheklash sababi (`restricted_reason`): `SUBSCRIPTION_EXPIRED` (fon-job qo'yadi,
+to'lov olib tashlaydi) yoki `MANUAL` (faqat SUPERADMIN qo'yadi va oladi).
+
+**Lazy cheklash.** Fon-job ishlamagan bo'lsa ham do'kon cheklangan hisoblanadi:
+obuna holati `TRIAL`/`ACTIVE` bo'lmasa yoki `period_end < hozir` bo'lsa, `JwtStrategy`
+har so'rovda `storeRestricted = true` beradi (`GET /subscription` va `/auth/me` ham
+shu samarali qiymatni qaytaradi). `PATCH /superadmin/stores/:id/subscription` da
+`EXPIRED`/`PAST_DUE` holat yoki o'tgan `period_end` do'konni darhol cheklaydi.
+
+**`unrestrict` qoidasi.** Obuna hayotda bo'lmasa (holat `TRIAL`/`ACTIVE` emas yoki
+`period_end` o'tgan) `POST /superadmin/stores/:id/unrestrict` **409** "avval muddatni
+uzaytiring" qaytaradi: avval `PATCH .../subscription` bilan muddatni uzaytiring
+(bu `SUBSCRIPTION_EXPIRED` cheklovni o'zi olib tashlaydi, `MANUAL` ga tegmaydi).
+
+### Muddat tugashi (fon-job)
+
+`npm run subscription:expire` (avval `npm run build`) — `fiscal:retry` kabi mustaqil
+skript. Cron namunasi (har soatda):
+
+```
+5 * * * * cd /path/to/03-backend && node --env-file=.env dist/database/subscription-expiry.js >> /var/log/binokor-subscription-expire.log 2>&1
+```
+
+- `TRIAL`/`ACTIVE` obuna `period_end < hozir` bo'lsa (va har qanday `PAST_DUE` obuna): `EXPIRED`, do'kon cheklanadi
+  (`SUBSCRIPTION_EXPIRED`), audit `SUBSCRIPTION_EXPIRED`.
+- Tugashiga 7, 3 va 1 kun qolganda `last_reminder_days` yoziladi va audit
+  `SUBSCRIPTION_REMINDER` qo'shiladi (har chegara uchun bir marta).
+- Qayta ishga tushirish xavfsiz (idempotent); `MANUAL` cheklovga tegmaydi.
+
+### Payme sozlamalari
+
+`.env.example` dagi `PAYME_*` o'zgaruvchilari (haqiqiy kalitlar faqat `.env` da):
+
+| O'zgaruvchi | Izoh |
+|---|---|
+| `PAYME_MODE` | `test` (standart) yoki `prod`. `test` — `PAYME_TEST_KEY`, `prod` — `PAYME_KEY` |
+| `PAYME_MERCHANT_ID` | Checkout havolasi uchun; bo'sh bo'lsa hisob-faktura yaratish 503 "Payme sozlanmagan" |
+| `PAYME_LOGIN` | Merchant API login (standart `Paycom`) |
+| `PAYME_KEY`, `PAYME_TEST_KEY` | Merchant API kaliti; faol rejim kaliti bo'sh bo'lsa `/payme` har so'rovni -32504 bilan rad etadi |
+| `PAYME_CHECKOUT_URL` | Bo'sh: test `https://test.paycom.uz`, prod `https://checkout.paycom.uz` |
+| `PAYME_SUBSCRIBE_API_URL` | Bo'sh: test `https://checkout.test.paycom.uz/api`, prod `https://checkout.paycom.uz/api` |
+| `PAYME_SUBSCRIBE_ID`, `PAYME_SUBSCRIBE_KEY` | Kartali to'lov (Subscribe API) |
+| `PAYME_RETURN_URL` | To'lovdan keyin qaytish manzili |
+| `PAYME_IKPU_CODE`, `PAYME_PACKAGE_CODE`, `PAYME_VAT_PERCENT` | Fiskal chek qatori |
+
+`NODE_ENV=production` bilan `PAYME_MODE=test` va kalit birga bo'lsa, ishga tushishda
+(va `prod:check` da) ogohlantirish chiqadi. `NODE_ENV=production` da kalit berilgan,
+lekin `PAYME_MODE` aniq yozilmagan bo'lsa — XATO: `main.ts` ishga tushmaydi, `prod:check`
+yiqiladi (jim "test" rejimiga tushib qolmaslik uchun). Kalitlar logga yozilmaydi.
+
+Payme kabinetida Merchant API manzili: `https://<domen>/api/v1/payme`, kirish
+`Authorization: Basic base64(Paycom:<kalit>)`.
+
+### Payme Merchant API (`POST /payme`)
+
+Yagona JSON-RPC 2.0 endpoint; JWT, tezlik cheklovi va `{data}` o'rami yo'q; HTTP
+holati doim 200, xato javob tanasida. `account` = `{"invoice_id": "<id>"}`,
+summa tiyinda (`round(narx * 100)`).
+
+| Metod | Natija |
+|---|---|
+| `CheckPerformTransaction` | `allow: true` + fiskal `detail` (`receipt_type: 0`, `items`) |
+| `CreateTransaction` | `state 1`; bir xil `id` qayta kelsa o'sha natija; boshqa faol tranzaksiya bo'lsa -31008 |
+| `PerformTransaction` | `state 2`; hisob-faktura `PAID`, obuna `max(hozir, period_end) + period_days` ga uzayadi (bitta DB tranzaksiya) |
+| `CancelTransaction` | `state 1` -> `-1`; `state 2` -> `-2` (qaytarish, obuna muddati orqaga qaytadi) |
+| `CheckTransaction`, `GetStatement` | Holat; `create_time` oralig'idagi ro'yxat |
+
+Xato kodlari: -32300 (POST emas), -32700 (JSON), -32600, -32601, -32504 (auth),
+-32400, -31001 (summa), -31003 (tranzaksiya yo'q), -31007 (bekor qilib bo'lmaydi),
+-31008 (holat mos emas), -31050 (hisob-faktura topilmadi/to'langan, `data: "invoice_id"`).
+
+- 12 soat (43 200 000 ms) ichida bajarilmagan `state 1` tranzaksiya `-1` (sabab 4) ga o'tadi.
+- Qaytarish (`state 2` -> `-2`) faqat do'konning **oxirgi** to'langan hisob-fakturasi
+  uchun va to'langan davr deyarli ishlatilmagan bo'lsa (24 soat ichida yoki muddat hali
+  boshlanmagan) mumkin; aks holda -31007. Hisob-faktura to'langanda obunaning oldingi
+  holati (`prev_tariff_id`, `prev_status`, `prev_period_start`, `prev_period_end`) yoziladi
+  va qaytarishda tarif va muddat AYNAN shu holatga tiklanadi. Tiklangan obuna hayotda
+  bo'lmasa do'kon qayta cheklanadi.
+- Bloklash tartibi doim bir xil: hisob-faktura qatori, keyin tranzaksiya qatori
+  (Create/Perform/Cancel orasida deadlock yo'q). `GetStatement` ko'pi bilan 10 000 qator.
+- Noto'g'ri autentifikatsiya IP bo'yicha cheklanadi: bir daqiqada 10 ta muvaffaqiyatsiz
+  urinishdan keyin shu IP ga HTTP 429 (sarlavha va kalit logga yozilmaydi, faqat urinish soni).
+  To'g'ri so'rovlar hisoblanmaydi va umumiy throttler'ga tushmaydi.
+- Har o'zgarish audit jurnaliga yoziladi: `PAYME_CREATE`, `PAYME_PERFORM`,
+  `PAYME_CANCEL`, `SUBSCRIPTION_PAID`, `SUBSCRIPTION_REVERTED`. Karta ma'lumoti yozilmaydi.
+
+### Kartali to'lov (Subscribe API)
+
+`POST /subscription/cards` -> `/cards/verify-code` -> `/cards/verify` ->
+`POST /subscription/invoices/:id/pay-by-card`. Har bir karta endpointi foydalanuvchi
+va endpoint bo'yicha daqiqasiga 5 ta so'rov bilan cheklangan (keyin 429). Karta raqami va tokeni faqat Payme
+ga uzatiladi: bazaga, logga va auditga yozilmaydi (`/subscription/cards*` yo'llari
+umumiy audit interseptoridan chiqarilgan). HTTP transport `PAYME_FETCH` tokeni orqali
+almashtiriladi (testlarda soxta fetch).
+
+### Tarif limitlari
+
+`max_users`, `max_warehouses`, `max_products` (`NULL` — cheksiz). Xodim, ombor va
+mahsulot yaratishda `SubscriptionLimitsService.assertCanAdd` tekshiradi (yaratish
+tranzaksiyasi ichida `store_subscriptions` qatori `FOR UPDATE` bilan bloklanadi —
+parallel so'rovlar limitdan oshira olmaydi); limit to'lsa **409** `TARIFF_LIMIT_REACHED`.
+Limit yana tekshiriladigan yo'llar: `POST /superadmin/users` (`store_id` bilan; rad
+etilsa foydalanuvchi qoldirilmaydi), `POST /superadmin/users/:id/stores`, ochiq
+`POST /auth/register` (faol hisob), hamda nofaol xodim/ombor/mahsulotni qayta faollashtirish
+(`is_active: true`). Sanaladi: faol xodimlar, faol omborlar, faol mahsulotlar.
+`GET /subscription` limit va joriy foydalanishni ko'rsatadi.
 
 ---
 

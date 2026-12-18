@@ -6,6 +6,7 @@ import {
 } from '../../database/entities/index.js';
 import { addStableOrder, paginated, type ListMeta } from '../../common/index.js';
 import { runWithTenantContext } from '../../common/tenancy/tenant-context.js';
+import { ensureDefaultSubscription } from '../subscription/subscription-billing.util.js';
 import type { CreateStoreDto } from './dto/create-store.dto.js';
 import type { QueryStoreDto } from './dto/query-store.dto.js';
 
@@ -20,6 +21,9 @@ export interface StoreListItem {
   address: string | null;
   phone: string | null;
   is_active: boolean;
+  /** ADR-16 — manual/expiry access restriction. */
+  access_restricted: boolean;
+  restricted_reason: Store['restricted_reason'];
   created_at: Date;
   updated_at: Date;
   /** SA-02 — `user_stores` COUNT, N+1 YO'Q (batch). */
@@ -79,7 +83,16 @@ export class SuperadminStoresService {
       address: dto.address ?? null,
       phone: dto.phone ?? null,
     });
-    return this.stores.save(store);
+    // ADR-15 — a new store starts on the default `trial` tariff (TRIAL), in the same transaction.
+    // The connection takes its RLS settings at checkout, so the bypass must wrap the whole
+    // transaction (`store_subscriptions` is under RLS and the SUPERADMIN has no store context).
+    return runWithTenantContext({ storeId: null, bypass: true }, () =>
+      this.stores.manager.transaction(async (manager) => {
+        const saved = await manager.getRepository(Store).save(store);
+        await ensureDefaultSubscription(manager, saved.id);
+        return saved;
+      }),
+    );
   }
 
   async findAll(dto: QueryStoreDto): Promise<{ data: StoreListItem[]; meta: ListMeta }> {
@@ -208,6 +221,8 @@ export class SuperadminStoresService {
       address: store.address,
       phone: store.phone,
       is_active: store.is_active,
+      access_restricted: store.access_restricted,
+      restricted_reason: store.restricted_reason,
       created_at: store.created_at,
       updated_at: store.updated_at,
       // SA-02 chekka holati — 0 xodimli yangi do'kon `0` ko'rsatadi, xato bermaydi.
