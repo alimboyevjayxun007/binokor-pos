@@ -269,6 +269,7 @@ skript. Cron namunasi (har soatda):
 | `PAYME_SUBSCRIBE_ID`, `PAYME_SUBSCRIBE_KEY` | Kartali to'lov (Subscribe API) |
 | `PAYME_RETURN_URL` | To'lovdan keyin qaytish manzili |
 | `PAYME_IKPU_CODE`, `PAYME_PACKAGE_CODE`, `PAYME_VAT_PERCENT` | Fiskal chek qatori |
+| `SUBSCRIPTION_REFUND_GRACE_HOURS` | To'lovni qaytarish oynasi, soat (standart 24) |
 
 `NODE_ENV=production` bilan `PAYME_MODE=test` va kalit birga bo'lsa, ishga tushishda
 (va `prod:check` da) ogohlantirish chiqadi. `NODE_ENV=production` da kalit berilgan,
@@ -297,12 +298,19 @@ Xato kodlari: -32300 (POST emas), -32700 (JSON), -32600, -32601, -32504 (auth),
 -31008 (holat mos emas), -31050 (hisob-faktura topilmadi/to'langan, `data: "invoice_id"`).
 
 - 12 soat (43 200 000 ms) ichida bajarilmagan `state 1` tranzaksiya `-1` (sabab 4) ga o'tadi.
-- Qaytarish (`state 2` -> `-2`) faqat do'konning **oxirgi** to'langan hisob-fakturasi
-  uchun va to'langan davr deyarli ishlatilmagan bo'lsa (24 soat ichida yoki muddat hali
-  boshlanmagan) mumkin; aks holda -31007. Hisob-faktura to'langanda obunaning oldingi
-  holati (`prev_tariff_id`, `prev_status`, `prev_period_start`, `prev_period_end`) yoziladi
-  va qaytarishda tarif va muddat AYNAN shu holatga tiklanadi. Tiklangan obuna hayotda
-  bo'lmasa do'kon qayta cheklanadi.
+- **Qaytarish qoidasi** (`CancelTransaction`, `state 2` -> `-2`):
+  1. Do'konning HAR QANDAY to'langan hisob-fakturasi qaytarilishi mumkin, agar uning
+     o'z to'lov bloki hali ishlatilmagan bo'lsa:
+     `block_start = max(paid_at, prev_period_end ?? paid_at)`; ruxsat `hozir - block_start <= grace`.
+     `grace` = `SUBSCRIPTION_REFUND_GRACE_HOURS` (soat, `>= 0`, standart 24). Aks holda -31007.
+  2. Ta'sir NISBIY: `period_end -= period_days` — SUPERADMIN qo'lda o'zgartirgan muddat saqlanadi.
+  3. Tarif va holat hisob-faktura saqlagan oldingi holatdan (`prev_tariff_id`, `prev_status`)
+     faqat shu hisob-faktura do'konning OXIRGI to'langani bo'lsa VA obuna tarifi hali shu
+     hisob-faktura tarifiga teng bo'lsa tiklanadi; aks holda joriy tarif/holat qoladi.
+  4. Natijada obuna hayotda bo'lmasa (`TRIAL`/`ACTIVE` emas yoki `period_end < hozir`) u
+     `EXPIRED` bo'ladi va do'kon cheklanadi (`SUBSCRIPTION_EXPIRED`); eslatma belgisi tozalanadi.
+  5. Hisob-faktura `CANCELLED`, tranzaksiya `state -2`; audit `SUBSCRIPTION_REVERTED`
+     (eski/yangi qiymat va sabab kodi). Qayta `CancelTransaction` o'sha natijani qaytaradi.
 - Bloklash tartibi doim bir xil: hisob-faktura qatori, keyin tranzaksiya qatori
   (Create/Perform/Cancel orasida deadlock yo'q). `GetStatement` ko'pi bilan 10 000 qator.
 - Noto'g'ri autentifikatsiya IP bo'yicha cheklanadi: bir daqiqada 10 ta muvaffaqiyatsiz

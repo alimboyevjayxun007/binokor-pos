@@ -107,6 +107,7 @@ Har do'kon ADMINi rekvizitlarni "Kassa apparatlari" sahifasida (`PATCH /store/re
   - `PAYME_RETURN_URL` — to'lovdan keyin qaytish manzili (masalan `https://<domen>/subscription`);
   - `PAYME_IKPU_CODE`, `PAYME_PACKAGE_CODE`, `PAYME_VAT_PERCENT` — fiskal `detail` uchun (xizmat IKPU kodi; soliq maslahatchisi bilan aniqlashtiring);
   - ixtiyoriy karta yo'li (Subscribe API): `PAYME_SUBSCRIBE_API_URL` (sandbox `https://checkout.test.paycom.uz/api`, ishchi `https://checkout.paycom.uz/api`), `PAYME_SUBSCRIBE_ID`, `PAYME_SUBSCRIBE_KEY`.
+- [ ] Qaytarish oynasi: `SUBSCRIPTION_REFUND_GRACE_HOURS` (soat, standart 24; `.env` da bo'lmasa ham standart ishlaydi) — to'lov bloki ishlatilmagan qaytarish muddati (ADR-16).
 - [ ] Kalitlar bo'sh bo'lsa `/payme` barcha so'rovni -32504 bilan rad etadi, to'lov yaratish 503 "Payme sozlanmagan" beradi. Production da `PAYME_MODE=test` bo'lsa ishga tushishda ogohlantirish chiqadi.
 - [ ] **Sandbox tekshiruvi** (Payme "pesochnitsa"): test kabinetida ikki senariy — tasdiqlanmagan tranzaksiyani yaratib bekor qilish; yaratib, tasdiqlab, bekor qilish. Noto'g'ri autentifikatsiya -32504, noto'g'ri summa -31001, mavjud bo'lmagan hisob-faktura -31050 qaytarishi kerak. Create/Perform/Cancel ikki marta yuboriladi va javob bir xil bo'lishi kerak. Test karta va SMS kodi (`666666`) Payme hujjatida.
 - [ ] Birinchi ishga tushirishdan oldin: `trial` tarifi va mavjud do'konlarga 30 kunlik TRIAL migratsiya 33 bilan beriladi; superadmin panelida haqiqiy tariflarni yarating.

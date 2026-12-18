@@ -567,9 +567,9 @@ Platformaga pul va muddat tushunchasini qo'shish: superadmin tariflarni boshqara
 ### Yakuniy o'lchov
 | Tekshiruv | Natija |
 |---|---|
-| Backend unit (2 marta) | 709/709 |
-| Backend e2e (3 marta) | 669/669 |
-| Frontend vitest | 781/781 (gate 780 ×2 + do'kon ro'yxati belgisi testi) |
+| Backend unit (2 marta) | 717/717 |
+| Backend e2e (3 marta) | 674/674 |
+| Frontend vitest (2 marta) | 781/781 |
 | Integratsiya | 174/174 (kutilgan jadval/FK soni 33/73 ga yangilangandan keyin) |
 | tsc, lint, build, invariantlar | toza |
 

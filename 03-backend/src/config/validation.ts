@@ -247,4 +247,5 @@ export const envValidationSchema = Joi.object({
   PAYME_IKPU_CODE: Joi.string().allow('').default(''),
   PAYME_PACKAGE_CODE: Joi.string().allow('').default(''),
   PAYME_VAT_PERCENT: Joi.number().min(0).max(100).default(0),
+  SUBSCRIPTION_REFUND_GRACE_HOURS: Joi.number().min(0).default(24),
 });

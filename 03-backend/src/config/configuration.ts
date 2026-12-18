@@ -153,6 +153,8 @@ export interface PaymeConfig {
   ikpuCode: string;
   packageCode: string;
   vatPercent: number;
+  /** `SUBSCRIPTION_REFUND_GRACE_HOURS` — refund window after the paid block started (default 24). */
+  refundGraceHours: number;
 }
 
 export const PAYME_TEST_CHECKOUT_URL = 'https://test.paycom.uz';
@@ -261,6 +263,12 @@ export default (): AppConfig => {
 };
 
 /** Reads the `PAYME_*` variables (also used by the standalone scripts). */
+function refundGraceHoursFromEnv(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === '') return 24;
+  const hours = Number(raw);
+  return Number.isFinite(hours) && hours >= 0 ? hours : 24;
+}
+
 export function paymeConfigFromEnv(env: Record<string, string | undefined>): PaymeConfig {
   const mode = env.PAYME_MODE === 'prod' ? 'prod' : 'test';
   return {
@@ -278,6 +286,7 @@ export function paymeConfigFromEnv(env: Record<string, string | undefined>): Pay
     ikpuCode: env.PAYME_IKPU_CODE ?? '',
     packageCode: env.PAYME_PACKAGE_CODE ?? '',
     vatPercent: Number(env.PAYME_VAT_PERCENT ?? 0),
+    refundGraceHours: refundGraceHoursFromEnv(env.SUBSCRIPTION_REFUND_GRACE_HOURS),
   };
 }
 

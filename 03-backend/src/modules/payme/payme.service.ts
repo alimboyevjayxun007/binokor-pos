@@ -294,8 +294,10 @@ export class PaymeService {
       // state 2 — a refund of a performed payment: revert the subscription if it is still unused.
       const invoice = await this.lockInvoice(m, tx.invoice_id);
       if (!invoice) return { err: new PaymeError(PAYME_ERROR.CANNOT_CANCEL) };
-      const reverted = await revertInvoicePayment(m, invoice, new Date(nowMs));
-      // `consumed`: the paid period is already in use; `not_latest`: a later payment depends on it.
+      const reverted = await revertInvoicePayment(m, invoice, new Date(nowMs), {
+        graceMs: this.settings.refundGraceMs, reason,
+      });
+      // `consumed`: this invoice's paid block is already in use.
       if (reverted !== 'reverted') return { err: new PaymeError(PAYME_ERROR.CANNOT_CANCEL) };
 
       invoice.status = 'CANCELLED';

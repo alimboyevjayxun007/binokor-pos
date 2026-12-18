@@ -268,7 +268,7 @@ describe('PaymeService (Merchant API)', () => {
     it('unknown transaction -> -31003', async () => {
       expect(errCode(await rpc('CancelTransaction', { id: 'missing', reason: 1 }))).toBe(-31003);
     });
-    it('M5: only the LATEST paid invoice of a store is refundable; the previous tariff is restored', async () => {
+    it('refund policy: stacked A then B — A refundable while unused (shrinks by A days, tariff kept); B restores the snapshot', async () => {
       const f = await fresh(5);
       const tariff2 = await createTariff(ds, `psvc2${SUFFIX}${seq}`, { price: 500000, period_days: 30 });
       try {
@@ -277,28 +277,24 @@ describe('PaymeService (Merchant API)', () => {
         const idB = `m5b${SUFFIX}`.slice(0, 24);
         result(await rpc('CreateTransaction', { id: idA, time: T0, amount: f.tiyin, account: f.account }, T0));
         result(await rpc('PerformTransaction', { id: idA }, T0 + 1));
-        result(await rpc('CreateTransaction', {
-          id: idB, time: T0, amount: 50_000_000, account: { invoice_id: String(second.id) },
-        }, T0 + 2));
+        result(await rpc('CreateTransaction', { id: idB, time: T0, amount: 50_000_000, account: { invoice_id: String(second.id) } }, T0 + 2));
         result(await rpc('PerformTransaction', { id: idB }, T0 + 3));
         expect((await sub(f.storeId)).tariff_id).toBe(tariff2.id);
         expect((await sub(f.storeId)).period_end.getTime()).toBe(T0 + 65 * DAY_MS);
 
-        // The older payment cannot be refunded while a later one depends on it.
-        expect(errCode(await rpc('CancelTransaction', { id: idA, reason: 5 }, T0 + 10))).toBe(-31007);
-        expect(result(await rpc('CheckTransaction', { id: idA })).state).toBe(2);
-        expect((await sub(f.storeId)).period_end.getTime()).toBe(T0 + 65 * DAY_MS);
+        // A is not the latest: only the period shrinks by its days, the current (B's) tariff stays.
+        expect(result(await rpc('CancelTransaction', { id: idA, reason: 5 }, T0 + 10)).state).toBe(-2);
+        const afterA = await sub(f.storeId);
+        expect(afterA.tariff_id).toBe(tariff2.id);
+        expect(afterA.period_end.getTime()).toBe(T0 + 35 * DAY_MS);
+        expect((await invoice(f.invoice.id)).status).toBe('CANCELLED');
 
-        // The latest one is, and the subscription goes back to exactly what it was (tariff + period).
+        // B is the latest paid one and still has its own tariff: the snapshot restores tariff + status.
         expect(result(await rpc('CancelTransaction', { id: idB, reason: 5 }, T0 + 20)).state).toBe(-2);
-        const restored = await sub(f.storeId);
-        expect(restored.tariff_id).toBe(tariff.id);
-        expect(restored.period_end.getTime()).toBe(T0 + 35 * DAY_MS);
-        expect(restored.status).toBe('ACTIVE');
-
-        // Now A is the latest paid one again.
-        expect(result(await rpc('CancelTransaction', { id: idA, reason: 5 }, T0 + 30)).state).toBe(-2);
-        expect((await sub(f.storeId)).period_end.getTime()).toBe(T0 + 5 * DAY_MS);
+        const afterB = await sub(f.storeId);
+        expect(afterB.tariff_id).toBe(tariff.id);
+        expect(afterB.status).toBe('ACTIVE');
+        expect(afterB.period_end.getTime()).toBe(T0 + 5 * DAY_MS);
       } finally {
         await bypass(async () => {
           await ds.query('DELETE FROM payme_transactions WHERE store_id = $1', [f.storeId]);
@@ -307,6 +303,44 @@ describe('PaymeService (Merchant API)', () => {
           await ds.query('DELETE FROM tariffs WHERE id = $1', [tariff2.id]);
         });
       }
+    });
+    it('refund policy: an older invoice whose own block is consumed is refused (-31007) even if a later one exists', async () => {
+      const f = await fresh(5);
+      const second = await createInvoice(ds, f.storeId, tariff);
+      const idA = `m5c${SUFFIX}`.slice(0, 24);
+      const idB = `m5d${SUFFIX}`.slice(0, 24);
+      result(await rpc('CreateTransaction', { id: idA, time: T0, amount: f.tiyin, account: f.account }, T0));
+      result(await rpc('PerformTransaction', { id: idA }, T0 + 1));
+      result(await rpc('CreateTransaction', { id: idB, time: T0, amount: f.tiyin, account: { invoice_id: String(second.id) } }, T0 + 2));
+      result(await rpc('PerformTransaction', { id: idB }, T0 + 3));
+      // A's block started at T0+5d (previous end); 6 days later it is consumed (grace 24h), B's (T0+35d) is not.
+      const later = T0 + 6 * DAY_MS + 3_600_000 * 2;
+      expect(errCode(await rpc('CancelTransaction', { id: idA, reason: 5 }, later))).toBe(-31007);
+      expect(result(await rpc('CheckTransaction', { id: idA })).state).toBe(2);
+      expect(result(await rpc('CancelTransaction', { id: idB, reason: 5 }, later)).state).toBe(-2);
+    });
+    it('refund policy: a manual period edit is respected (relative math) and the snapshot is not applied over a changed tariff', async () => {
+      const f = await fresh(5);
+      const id = `m5e${SUFFIX}`.slice(0, 24);
+      result(await rpc('CreateTransaction', { id, time: T0, amount: f.tiyin, account: f.account }, T0));
+      result(await rpc('PerformTransaction', { id }, T0 + 1));
+      // The superadmin adds 10 manual days after the payment.
+      await bypass(() => ds.query("UPDATE store_subscriptions SET period_end = period_end + interval '10 day' WHERE store_id = $1", [f.storeId]));
+      result(await rpc('CancelTransaction', { id, reason: 5 }, T0 + 1000));
+      expect((await sub(f.storeId)).period_end.getTime()).toBe(T0 + 15 * DAY_MS);
+    });
+    it('refund policy: the configured grace is honoured (0 hours refuses almost immediately)', async () => {
+      const strict = new PaymeService(ds, new PaymeSettingsService({
+        get: () => paymeConfigFromEnv({ PAYME_TEST_KEY: KEY, SUBSCRIPTION_REFUND_GRACE_HOURS: '0' }),
+      } as unknown as ConfigService));
+      const f = await fresh(-1, 'EXPIRED');
+      const id = `m5f${SUFFIX}`.slice(0, 24);
+      const call = (method: string, params: Record<string, unknown>, now: number) =>
+        strict.handle({ jsonrpc: '2.0', id: 1, method, params }, AUTH, now);
+      result(await call('CreateTransaction', { id, time: T0, amount: f.tiyin, account: f.account }, T0));
+      result(await call('PerformTransaction', { id }, T0));
+      expect(errCode(await call('CancelTransaction', { id, reason: 5 }, T0 + 1000))).toBe(-31007);
+      expect(result(await call('CancelTransaction', { id, reason: 5 }, T0)).state).toBe(-2);
     });
   });
 

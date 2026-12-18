@@ -13,6 +13,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const PAYME_KEY = `e2e-test-key-${Date.now()}`;
 process.env.PAYME_MODE = 'test';
+// Each fixture store logs in once; keep the shared-IP login throttle out of the way.
+process.env.AUTH_THROTTLE_LIMIT = '10000';
 process.env.PAYME_TEST_KEY = PAYME_KEY;
 process.env.PAYME_MERCHANT_ID = 'e2e-merchant';
 process.env.PAYME_RETURN_URL = 'https://app.example.test/subscription';
@@ -511,6 +513,124 @@ describe('ADR-15/16 — subscriptions, restriction and Payme (e2e)', () => {
         const store = await bypass(() => ds.getRepository(Store).findOneByOrFail({ id: storeId }));
         expect(store).toMatchObject({ access_restricted: true, restricted_reason: 'SUBSCRIPTION_EXPIRED' });
       }
+    });
+  });
+
+  // ------------------------------------------------------------------------------------------
+  describe('refund policy (Payme CancelTransaction of a performed payment)', () => {
+    const DAY = 86_400_000;
+    let txSeq = 0;
+    const subOf = (storeId: number) => bypass(() => ds.getRepository(StoreSubscription).findOneByOrFail({ store_id: storeId }));
+    const invoiceOf = (id: number) => bypass(() => ds.getRepository(SubscriptionInvoice).findOneByOrFail({ id }));
+
+    async function pay(token: string, tariff: { id: number; price: number }) {
+      const inv = await createInvoice(token, tariff.id);
+      txSeq += 1;
+      const id = `rf${Date.now()}${txSeq}`.slice(0, 24);
+      const account = { invoice_id: String(inv.id) };
+      await payme('CreateTransaction', { id, time: Date.now(), amount: tariff.price * 100, account }).expect(200);
+      const done = await payme('PerformTransaction', { id }).expect(200);
+      expect(done.body.result.state).toBe(2);
+      return { id, invoiceId: inv.id };
+    }
+    const cancel = (id: string, reason = 5) => payme('CancelTransaction', { id, reason }).expect(200);
+
+    it('single refund within the grace: period shrinks, invoice CANCELLED, repeat Cancel is idempotent', async () => {
+      const t = await createTariffApi({ price: 100000 });
+      const { admin, storeId } = await newStore('rf1');
+      const before = await subOf(storeId);
+      const paid = await pay(admin.token, t);
+      expect((await subOf(storeId)).period_end.getTime()).toBe(before.period_end.getTime() + 30 * DAY);
+
+      const first = await cancel(paid.id);
+      expect(first.body.result).toMatchObject({ state: -2 });
+      const after = await subOf(storeId);
+      expect(after.period_end.getTime()).toBe(before.period_end.getTime());
+      expect((await invoiceOf(paid.invoiceId)).status).toBe('CANCELLED');
+
+      const repeat = await cancel(paid.id);
+      expect(repeat.body.result).toEqual(first.body.result);
+      expect((await subOf(storeId)).period_end.getTime()).toBe(before.period_end.getTime());
+    });
+
+    it('refund after the grace (block already running) -> -31007 and nothing changes', async () => {
+      const t = await createTariffApi({ price: 100000 });
+      const { admin, storeId } = await newStore('rf2');
+      const paid = await pay(admin.token, t);
+      // Make the block look 3 days old: payment and previous period end both moved back.
+      await bypass(() => ds.query(
+        "UPDATE subscription_invoices SET paid_at = now() - interval '3 day', prev_period_end = now() - interval '3 day' WHERE id = $1", [paid.invoiceId]));
+      const endBefore = (await subOf(storeId)).period_end.getTime();
+      const res = await cancel(paid.id);
+      expect(res.body.error.code).toBe(-31007);
+      expect((await subOf(storeId)).period_end.getTime()).toBe(endBefore);
+      expect((await invoiceOf(paid.invoiceId)).status).toBe('PAID');
+    });
+
+    it('stacked A then B: A refundable while unused (tariff kept), B (latest) restores the snapshot; consumed A refused', async () => {
+      const t1 = await createTariffApi({ price: 100000 });
+      const t2 = await createTariffApi({ price: 200000 });
+      const { admin, storeId } = await newStore('rf3');
+      const start = await subOf(storeId);
+      const trialTariff = start.tariff_id;
+      const a = await pay(admin.token, t1);
+      const b = await pay(admin.token, t2);
+      expect((await subOf(storeId))).toMatchObject({ tariff_id: t2.id });
+      expect((await subOf(storeId)).period_end.getTime()).toBe(start.period_end.getTime() + 60 * DAY);
+
+      const refundA = await cancel(a.id);
+      expect(refundA.body.result.state).toBe(-2);
+      const afterA = await subOf(storeId);
+      expect(afterA.tariff_id).toBe(t2.id);
+      expect(afterA.period_end.getTime()).toBe(start.period_end.getTime() + 30 * DAY);
+
+      const refundB = await cancel(b.id);
+      expect(refundB.body.result.state).toBe(-2);
+      const afterB = await subOf(storeId);
+      expect(afterB.tariff_id).toBe(t1.id); // B's snapshot (the tariff before B)
+      expect(afterB.period_end.getTime()).toBe(start.period_end.getTime());
+      expect(trialTariff).not.toBe(t1.id);
+
+      // A second store: A consumed (moved back in time) is refused while B is fine.
+      const other = await newStore('rf3b');
+      const a2 = await pay(other.admin.token, t1);
+      const b2 = await pay(other.admin.token, t2);
+      await bypass(() => ds.query(
+        "UPDATE subscription_invoices SET paid_at = now() - interval '3 day', prev_period_end = now() - interval '3 day' WHERE id = $1", [a2.invoiceId]));
+      expect((await cancel(a2.id)).body.error.code).toBe(-31007);
+      expect((await cancel(b2.id)).body.result.state).toBe(-2);
+    });
+
+    it('a manual period edit by SUPERADMIN is respected (relative math)', async () => {
+      const t = await createTariffApi({ price: 100000 });
+      const { admin, storeId } = await newStore('rf4');
+      const paid = await pay(admin.token, t);
+      const manualEnd = new Date(Date.now() + 100 * DAY);
+      await request(server()).patch(`/api/v1/superadmin/stores/${storeId}/subscription`).set(as(sa.token))
+        .send({ period_end: manualEnd.toISOString() }).expect(200);
+      await cancel(paid.id);
+      expect((await subOf(storeId)).period_end.getTime()).toBe(manualEnd.getTime() - 30 * DAY);
+    });
+
+    it('a refund that leaves the subscription not live expires it and restricts the store', async () => {
+      const t = await createTariffApi({ price: 100000 });
+      const { admin, storeId } = await newStore('rf5');
+      const paid = await pay(admin.token, t);
+      await request(server()).patch(`/api/v1/superadmin/stores/${storeId}/subscription`).set(as(sa.token))
+        .send({ period_end: new Date(Date.now() + 10 * DAY).toISOString() }).expect(200);
+      await request(server()).get('/api/v1/categories').set(as(admin.token)).expect(200);
+
+      await cancel(paid.id);
+      const after = await subOf(storeId);
+      expect(after.status).toBe('EXPIRED');
+      expect(after.last_reminder_days).toBeNull();
+      expect(await bypass(() => ds.getRepository(Store).findOneByOrFail({ id: storeId })))
+        .toMatchObject({ access_restricted: true, restricted_reason: 'SUBSCRIPTION_EXPIRED' });
+      await request(server()).get('/api/v1/categories').set(as(admin.token)).expect(402);
+
+      const audit = await bypass(() => ds.getRepository(AuditLog).find({ where: { store_id: storeId, action: 'SUBSCRIPTION_REVERTED' } }));
+      expect(audit).toHaveLength(1);
+      expect(JSON.stringify(audit[0]!.new_value)).toContain('"reason":5');
     });
   });
 

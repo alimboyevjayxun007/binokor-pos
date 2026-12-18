@@ -21,6 +21,11 @@ export class PaymeSettingsService {
     return this.merchantKey !== '';
   }
 
+  /** How long after the paid block started a refund is still allowed (ms). */
+  get refundGraceMs(): number {
+    return this.cfg.refundGraceHours * 3_600_000;
+  }
+
   /** The hosted checkout link can be built only with a merchant id. */
   get checkoutConfigured(): boolean {
     return this.cfg.merchantId !== '';

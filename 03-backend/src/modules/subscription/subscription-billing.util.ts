@@ -8,9 +8,9 @@ export const DAY_MS = 86_400_000;
 /** `trial` — the default tariff given to every new store (seeded by `33-subscriptions.sql`). */
 export const DEFAULT_TARIFF_CODE = 'trial';
 /**
- * A refund (Payme CancelTransaction of a performed payment) may revert the
- * subscription only while the paid period is practically unused: at most this
- * much time may have passed since the paid block started. Later: -31007.
+ * Default refund grace (`SUBSCRIPTION_REFUND_GRACE_HOURS` overrides it): a refund (Payme
+ * CancelTransaction of a performed payment) is allowed while at most this much time has passed
+ * since the paid block started (see `isRefundAllowed`). Later: -31007.
  */
 export const REFUND_GRACE_MS = 24 * 3_600_000;
 /** Expiry reminders are sent when 7, 3 and 1 day(s) are left. */
@@ -202,48 +202,75 @@ export async function applyInvoicePayment(
 }
 
 /**
+ * Pure refund decision (ADR-16). The paid block of an invoice starts when the payment was made or
+ * when the previous subscription period ended, whichever is LATER (a payment made while time was
+ * still left only starts being consumed after that time ran out):
+ *
+ *   block_start = max(paid_at, prev_period_end ?? paid_at)
+ *
+ * The refund is allowed iff `now - block_start <= graceMs`. A block that has not started yet
+ * (`block_start > now`) is always refundable. Legacy invoices without a snapshot use `paid_at`.
+ */
+export function refundBlockStart(invoice: { paid_at: Date | null; prev_period_end: Date | null }): number {
+  const paidAt = invoice.paid_at?.getTime() ?? 0;
+  return Math.max(paidAt, invoice.prev_period_end?.getTime() ?? paidAt);
+}
+
+export function isRefundAllowed(
+  invoice: { paid_at: Date | null; prev_period_end: Date | null },
+  now: Date,
+  graceMs: number,
+): boolean {
+  return now.getTime() - refundBlockStart(invoice) <= graceMs;
+}
+
+/**
  * Reverts a refunded payment (Payme CancelTransaction of a performed transaction).
  *
- * Allowed only when
- *   1. this is the store's LATEST paid invoice (a refund of an older one would corrupt the periods
- *      of the later payments) — otherwise `'not_latest'`;
- *   2. the paid block is practically unused: `now - revertedEnd <= REFUND_GRACE_MS` — otherwise
- *      `'consumed'`.
- * The subscription is restored from the invoice's snapshot (tariff, status, period); without a
- * snapshot (legacy rows) the end is just moved back by `period_days` and the tariff is kept. When the
- * restored subscription is not live the store is restricted (SUBSCRIPTION_EXPIRED).
+ * Policy:
+ *   1. ANY paid invoice of the store may be refunded while ITS OWN paid block is unused
+ *      (`isRefundAllowed`, grace = `SUBSCRIPTION_REFUND_GRACE_HOURS`, default 24); otherwise
+ *      `'consumed'` (the caller answers -31007).
+ *   2. The effect is RELATIVE: `period_end -= invoice.period_days`, so manual SUPERADMIN edits of
+ *      the period are respected (never overwritten by an absolute snapshot value).
+ *   3. The tariff and status are restored from the invoice's snapshot ONLY when this is the store's
+ *      latest paid invoice AND the subscription still has the tariff this invoice set; otherwise
+ *      the current tariff/status stay.
+ *   4. If the result is not live (status other than TRIAL/ACTIVE, or `period_end < now`) the
+ *      subscription becomes EXPIRED and the store is restricted (SUBSCRIPTION_EXPIRED).
+ *      Reminders are reset.
  */
 export async function revertInvoicePayment(
   manager: EntityManager,
   invoice: SubscriptionInvoice,
   now: Date,
-): Promise<'reverted' | 'consumed' | 'not_latest'> {
+  opts: { graceMs?: number; reason?: number | null } = {},
+): Promise<'reverted' | 'consumed'> {
+  if (!isRefundAllowed(invoice, now, opts.graceMs ?? REFUND_GRACE_MS)) return 'consumed';
   const sub = await lockSubscription(manager, invoice.store_id);
   if (!sub) return 'reverted';
 
-  const later = await manager.getRepository(SubscriptionInvoice).createQueryBuilder('i')
+  const laterPaid = await manager.getRepository(SubscriptionInvoice).createQueryBuilder('i')
     .where('i.store_id = :storeId AND i.status = :paid AND i.id <> :id', { storeId: invoice.store_id, paid: 'PAID', id: invoice.id })
     .andWhere('(i.paid_at > :paidAt OR (i.paid_at = :paidAt AND i.id > :id))', { paidAt: invoice.paid_at, id: invoice.id })
     .getCount();
-  if (later > 0) return 'not_latest';
-
-  const revertedEnd = new Date(sub.period_end.getTime() - invoice.period_days * DAY_MS);
-  if (now.getTime() - revertedEnd.getTime() > REFUND_GRACE_MS) return 'consumed';
+  const isLatest = laterPaid === 0;
 
   const before = { status: sub.status, tariff_id: sub.tariff_id, period_end: sub.period_end.toISOString() };
-  if (invoice.prev_period_end && invoice.prev_tariff_id && invoice.prev_status) {
-    sub.tariff_id = invoice.prev_tariff_id;
+  sub.period_end = new Date(sub.period_end.getTime() - invoice.period_days * DAY_MS);
+  const restoreSnapshot = isLatest && sub.tariff_id === invoice.tariff_id
+    && invoice.prev_tariff_id !== null && invoice.prev_status !== null;
+  if (restoreSnapshot) {
+    sub.tariff_id = invoice.prev_tariff_id!;
     sub.status = invoice.prev_status as StoreSubscription['status'];
-    sub.period_start = invoice.prev_period_start ?? sub.period_start;
-    sub.period_end = invoice.prev_period_end;
-  } else {
-    sub.period_end = revertedEnd;
   }
   sub.last_reminder_days = null;
   const live = isSubscriptionLive(sub, now);
   if (!live) {
     sub.status = 'EXPIRED';
     sub.expired_at = sub.expired_at ?? now;
+  } else {
+    sub.expired_at = null;
   }
   await manager.getRepository(StoreSubscription).save(sub);
   if (!live) await restrictForExpiry(manager, invoice.store_id, now);
@@ -257,7 +284,13 @@ export async function revertInvoicePayment(
     path: '/payme',
     summary: `Obuna to'lovi qaytarildi: hisob-faktura ${invoice.id}, -${invoice.period_days} kun`,
     old_value: before,
-    new_value: { status: sub.status, tariff_id: sub.tariff_id, period_end: sub.period_end.toISOString() },
+    new_value: {
+      status: sub.status,
+      tariff_id: sub.tariff_id,
+      period_end: sub.period_end.toISOString(),
+      reason: opts.reason ?? null,
+      snapshot_restored: restoreSnapshot,
+    },
   });
   return 'reverted';
 }
