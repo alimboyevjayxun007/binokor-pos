@@ -1983,6 +1983,7 @@ e2e yiqilishi hamon sababi noma'lum bo'lib qolgan.
 6. `PATCH /superadmin/stores/:id` faqat `{is_active}` qabul qiladi (do'kon
    ma'lumotini tahrirlash endpointi yo'q — UI da ham ataylab yo'q).
 
+- 2026-12-18 | arxitektor | tashqi kod ko'rigi: ro'yxatdagi barcha da'volar kodda tekshirildi — 18 tasi tasdiqlanib tuzatildi (avval yiqiladigan test, keyin tuzatish), 1 tasi qisman noto'g'ri (`suppliers/:id/statement?from=abc` 500 emas 200), 1 tasi ochiq (`Barcha qurilmalardan chiqish` serverda token bekor qilmaydi — `users.token_version` kerak), qolganlari nuqson emas | muhim: SQL view'lar RLS ni aylanib o'tardi (migratsiya 34, ADR-18), 7 xil audit yozuvi `store_id=NULL` edi, `POST /users` formasi parolni yubormasdi, `GET /auth/me` 401 da refresh qilinmasdi | tafsilot: docs/NUQSONLAR-REGISTRI.md 9-bo'lim | testlar: ✅ `./tekshiruvlar.sh --integratsiya 1` PASS (unit 717 ×2, e2e 680 ×3, frontend 801 ×2, integratsiya 174/174, invariantlar 01..34) | migratsiya 34 `binokor_db` ga HALI qo'llanmagan
 ## ADR-15/16/17 — tarif, Payme obunasi, ABC tahlil (2026-12-18)
 
 **Topshiriq:** superadmin boshqaradigan tarif tizimi; Payme (Merchant API va Subscribe API) to'liq integratsiyasi; obuna tugaganda do'konni avtomatik cheklash; ABC tahlil.
@@ -1996,12 +1997,12 @@ e2e yiqilishi hamon sababi noma'lum bo'lib qolgan.
 
 **Reviewer topilmalari (barchasi tuzatildi):** Create/Perform/Cancel deadlock (yagona qulf tartibi + parallel test), ABC noto'g'ri sana 500 → 400, cron'ga qaramlik (lazy cheklash), qo'lda EXPIRED/unrestrict teshigi, limitni aylanib o'tish yo'llari, Payme auth throttle, qaytarish qoidasi (oxirgi to'lov, `prev_*` tiklash), karta throttle, prod'da `PAYME_MODE` majburiyligi.
 
-**Darvoza:** `./tekshiruvlar.sh --integratsiya 1` PASS — unit 709 ×2, e2e 669 ×3, frontend 781, integratsiya 174/174, tsc/lint/build/invariantlar toza. Birinchi yurishda integratsiya skripti kutilgan jadval/FK sonini (29/67) yangilanmagani uchun yiqildi (33/73 bo'lishi kerak edi); skript tuzatilib qayta yuritildi.
+**Darvoza:** `./tekshiruvlar.sh --integratsiya 1` PASS — unit 717 ×2, e2e 674 ×3, frontend 781 ×2, integratsiya 174/174, tsc/lint/build/invariantlar toza. Birinchi yurishda integratsiya skripti kutilgan jadval/FK sonini (29/67) yangilanmagani uchun yiqildi (33/73 bo'lishi kerak edi); skript tuzatilib qayta yuritildi.
 
 **Ochiq / siz qiladigan ishlar**
 - ~~Migratsiya 33 ni `binokor_db` ga qo'llash~~ — bajarildi (2026-12-18): zaxira `~/binokor_db-2026-12-18.dump`, natija permissions 58, role_permissions 137, 33 jadval, 73 FK, RLS+FORCE yoqilgan, do'kon 2027-01-17 gacha TRIAL.
 - Payme kalitlari va sandbox sinovi; hujjatda Basic auth logini aniq emas (`PAYME_LOGIN`, standart `Paycom`).
-- Refund qoidasi (24 soat, faqat oxirgi to'lov) — bizning tanlov, tasdiqlash kerak.
+- Refund qoidasi to'liq qayta ishlandi (2026-12-18): istalgan to'langan hisob-faktura, uning bloki ishlatilmagan bo'lsa (`SUBSCRIPTION_REFUND_GRACE_HOURS`, standart 24), nisbiy muddat hisobi, tarif faqat oxirgi to'lovda tiklanadi; tafsilot ADR-16. Biznes tomonidan tasdiqlash kerak.
 - Eslatmalar faqat audit va banner (SMS/email yo'q). Throttle hisoblagichlari jarayon xotirasida.
 - UI brauzerda qo'lda ko'rilmagan; frontend mock kontrakt bo'yicha yozilgan.
 - `/superadmin/stores` ro'yxatida cheklov belgisi qo'shildi (Obuna tugagan / Cheklangan).

@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button, Field, Input, Modal, toast } from '@/shared/ui';
+import { refreshUser } from '@/features/auth/auth.store';
 import { formatMoney } from '@/shared/lib/format';
 import type { InvoiceView, TariffView } from '@/shared/types/subscription';
 import { createCard, createInvoice, payByCard, requestCardCode, verifyCard } from './subscription.api';
@@ -98,7 +99,8 @@ export function CardPaymentModal({ tariff, onClose }: { tariff: TariffView | nul
         setStep('done');
         toast.success("To'lov qabul qilindi", 'Obuna muddati uzaytirildi.');
         await qc.invalidateQueries({ queryKey: ['subscription'] });
-        await qc.invalidateQueries({ queryKey: ['auth'] });
+        // The restriction flag lives in the auth store, so the user is reloaded explicitly.
+        await refreshUser();
       } else {
         setError("To'lov hali tasdiqlanmadi. Hisob-fakturalar ro'yxatini tekshiring.");
         setStep('card');

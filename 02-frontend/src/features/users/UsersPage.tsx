@@ -62,8 +62,12 @@ function buildUserSchema(isCreate: boolean) {
       password: z.string(),
     })
     .superRefine((data, ctx) => {
-      if (isCreate && data.password.trim().length < 6) {
-        ctx.addIssue({ code: 'custom', path: ['password'], message: "Parol kamida 6 ta belgidan iborat bo'lishi kerak" });
+      // Same rule as the backend `CreateUserDto`: 8+ characters with a letter and a digit.
+      if (isCreate && (data.password.length < 8 || !/(?=.*[A-Za-z])(?=.*\d)/.test(data.password))) {
+        ctx.addIssue({
+          code: 'custom', path: ['password'],
+          message: "Parol kamida 8 ta belgi, harf va raqamdan iborat bo'lishi kerak",
+        });
       }
     });
 }
@@ -175,6 +179,7 @@ export default function UsersPage() {
       postItem<User>('/users', {
         full_name: payload.full_name,
         email: payload.email,
+        password: payload.password,
         phone: payload.phone || null,
         role: payload.role,
         is_active: payload.is_active,

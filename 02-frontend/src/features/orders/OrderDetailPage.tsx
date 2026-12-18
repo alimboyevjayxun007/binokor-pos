@@ -344,7 +344,7 @@ export default function OrderDetailPage() {
                           <span className="t-body-strong">{item.product?.name ?? '—'}</span>
                           {item.product?.sku ? <span className="t-caption muted"> · {item.product.sku}</span> : null}
                         </td>
-                        <td className="table__num">{formatQuantity(item.quantity, item.product?.unit?.short_name)}</td>
+                        <td className="table__num">{formatQuantity(item.quantity, item.unit?.short_name ?? item.product?.unit?.short_name)}</td>
                         {item.unit_price !== undefined ? (
                         <td className="table__num">
                           {isOverridden ? (

@@ -139,6 +139,7 @@ export interface PaymentDetail {
   order_id: number;
   amount: number;
   method: Payment['method'];
+  type: Payment['type'];
   user_id: number;
   paid_at: Date;
   note: string | null;
@@ -1160,6 +1161,7 @@ export class OrdersService {
         order_id: payment.order_id,
         amount: payment.amount,
         method: payment.method,
+        type: payment.type,
         user_id: payment.user_id,
         paid_at: payment.paid_at,
         note: payment.note,

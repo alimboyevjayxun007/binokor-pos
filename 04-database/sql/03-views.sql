@@ -18,7 +18,7 @@
 -- -----------------------------------------------------------------------------
 -- 1. Ombor qoldiqlari — to'liq ma'lumot bilan
 -- -----------------------------------------------------------------------------
-CREATE OR REPLACE VIEW v_stock_overview AS
+CREATE OR REPLACE VIEW v_stock_overview WITH (security_invoker = true) AS
 SELECT
   s.id                AS stock_id,
   p.id                AS product_id,
@@ -51,7 +51,7 @@ COMMENT ON VIEW v_stock_overview IS
 -- -----------------------------------------------------------------------------
 -- 2. Kritik qoldiqlar — darhol choralar ko'rish kerak bo'lganlar
 -- -----------------------------------------------------------------------------
-CREATE OR REPLACE VIEW v_critical_stock AS
+CREATE OR REPLACE VIEW v_critical_stock WITH (security_invoker = true) AS
 SELECT *
 FROM v_stock_overview
 WHERE holat = 'KRITIK'
@@ -63,7 +63,7 @@ COMMENT ON VIEW v_critical_stock IS
 -- -----------------------------------------------------------------------------
 -- 3. Sotuvlar — mijoz, ombor va sotuvchi nomlari bilan
 -- -----------------------------------------------------------------------------
-CREATE OR REPLACE VIEW v_orders_detail AS
+CREATE OR REPLACE VIEW v_orders_detail WITH (security_invoker = true) AS
 SELECT
   o.id,
   o.order_number      AS raqam,
@@ -91,7 +91,7 @@ COMMENT ON VIEW v_orders_detail IS
 -- -----------------------------------------------------------------------------
 -- 4. Mijozlar qarzi
 -- -----------------------------------------------------------------------------
-CREATE OR REPLACE VIEW v_customer_debt AS
+CREATE OR REPLACE VIEW v_customer_debt WITH (security_invoker = true) AS
 SELECT
   c.id,
   c.full_name         AS mijoz,
@@ -114,7 +114,7 @@ COMMENT ON VIEW v_customer_debt IS
 -- -----------------------------------------------------------------------------
 -- 5. Oylik sotuv dinamikasi
 -- -----------------------------------------------------------------------------
-CREATE OR REPLACE VIEW v_monthly_sales AS
+CREATE OR REPLACE VIEW v_monthly_sales WITH (security_invoker = true) AS
 SELECT
   to_char(o.created_at, 'YYYY-MM')              AS oy,
   count(*)                                      AS sotuvlar_soni,
@@ -133,7 +133,7 @@ COMMENT ON VIEW v_monthly_sales IS
 -- -----------------------------------------------------------------------------
 -- 6. Eng ko'p sotilgan mahsulotlar
 -- -----------------------------------------------------------------------------
-CREATE OR REPLACE VIEW v_top_products AS
+CREATE OR REPLACE VIEW v_top_products WITH (security_invoker = true) AS
 SELECT
   p.id                AS product_id,
   p.sku,
@@ -168,7 +168,7 @@ COMMENT ON VIEW v_top_products IS
 -- Agar bu ko'rinish BIRORTA qator qaytarsa — demak qayerdadir qoldiq
 -- harakatsiz o'zgartirilgan va bu jiddiy xato.
 --
-CREATE OR REPLACE VIEW v_stock_consistency AS
+CREATE OR REPLACE VIEW v_stock_consistency WITH (security_invoker = true) AS
 SELECT
   p.sku,
   p.name          AS mahsulot,

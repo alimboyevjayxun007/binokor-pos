@@ -49,7 +49,11 @@ export function HomeRoute({ children }: { children: ReactNode }) {
 
 /** Faqat berilgan rollarga ruxsat beradi. */
 export function RequireRole({ roles, children }: { roles: UserRole[]; children?: ReactNode }) {
-  const user = useAuth((s) => s.user);
-  if (!user || !roles.includes(user.role)) return <NoAccess />;
+  const { user, initialized } = useAuth();
+  const location = useLocation();
+  if (!initialized) return <LoadingBlock label="Tizim yuklanmoqda..." />;
+  // A guest gets the login page, not a dead end.
+  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  if (!roles.includes(user.role)) return <NoAccess />;
   return children ? <>{children}</> : <Outlet />;
 }

@@ -31,6 +31,7 @@ import {
 import { can, isManager, useAuth } from '@/features/auth/auth.store';
 import { useCart } from './useCart';
 import { getProductUnits, resolveUnitPrice } from './pricing.util';
+import { initialPayment } from './order-payment';
 import { useDebouncedValue } from '@/shared/hooks';
 import {
   extractBarcode, isScannerSequence, type ScanKeystroke,
@@ -52,7 +53,7 @@ interface NewOrderBody {
   discount: number;
   /** RET-01 — `unit_id` tanlangan sotuv birligini bildiradi (serverda bazaviyga konvertatsiya qilinadi). */
   items: { product_id: number; quantity: number; unit_id: number; unit_price: number }[];
-  payment: { amount: number; method: PaymentMethod };
+  payment?: { amount: number; method: PaymentMethod };
   /**
    * DE-FIX band 4 (D/E-bo'lim soha mutaxassisi qabul auditi, RET-03) — bir
    * martalik qarz limiti override'i (faqat ADMIN/MENEJER, server tekshiradi).
@@ -71,6 +72,7 @@ interface NewCustomerBody {
   full_name: string;
   type: CustomerType;
   phone?: string;
+  inn?: string;
 }
 
 export default function NewOrderPage() {
@@ -105,6 +107,7 @@ export default function NewOrderPage() {
   const [newCustomerName, setNewCustomerName] = useState('');
   const [newCustomerType, setNewCustomerType] = useState<CustomerType>('JISMONIY');
   const [newCustomerPhone, setNewCustomerPhone] = useState('');
+  const [newCustomerInn, setNewCustomerInn] = useState('');
 
   // POS-01 — tezkor klaviatura: F2 qidiruvga fokus, F4 to'lov summasiga
   // fokus, Enter (matn maydonidan TASHQARIDA) sotuvni yakunlaydi, Esc
@@ -221,6 +224,7 @@ export default function NewOrderPage() {
       setCustomerModalOpen(false);
       setNewCustomerName('');
       setNewCustomerPhone('');
+      setNewCustomerInn('');
       setNewCustomerType('JISMONIY');
       toast.success("Mijoz qo'shildi", customer.full_name);
     },
@@ -249,7 +253,8 @@ export default function NewOrderPage() {
         unit_id: l.unitId,
         unit_price: lineUnitPrice(l),
       })),
-      payment: { amount: Math.min(paidAmount, total), method: paymentMethod },
+      // The backend rejects a zero payment; a fully-on-credit sale sends none at all.
+      ...initialPayment(paidAmount, total, paymentMethod),
       ...(allowOverLimit ? { allow_over_limit: true } : {}),
     };
   }
@@ -322,10 +327,16 @@ export default function NewOrderPage() {
       toast.error('Mijoz nomini kiriting');
       return;
     }
+    // The backend demands a 9-digit INN for a legal entity.
+    if (newCustomerType === 'YURIDIK' && !/^\d{9}$/.test(newCustomerInn.trim())) {
+      toast.error("INN 9 ta raqamdan iborat bo'lishi kerak");
+      return;
+    }
     createCustomer.mutate({
       full_name: newCustomerName.trim(),
       type: newCustomerType,
       phone: newCustomerPhone.trim() || undefined,
+      ...(newCustomerType === 'YURIDIK' ? { inn: newCustomerInn.trim() } : {}),
     });
   }
 
@@ -774,6 +785,17 @@ export default function NewOrderPage() {
               ))}
             </Select>
           </Field>
+          {newCustomerType === 'YURIDIK' ? (
+            <Field label="INN">
+              <Input
+                value={newCustomerInn}
+                onChange={(e) => setNewCustomerInn(e.target.value)}
+                placeholder="9 ta raqam"
+                inputMode="numeric"
+                maxLength={9}
+              />
+            </Field>
+          ) : null}
           <Field label="Telefon" optional>
             <Input
               value={newCustomerPhone}

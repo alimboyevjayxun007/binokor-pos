@@ -123,17 +123,28 @@ export interface CreatePlatformUserPayload {
 export function useCreatePlatformUser() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (payload: CreatePlatformUserPayload) => postItem<PlatformUser>('/superadmin/users', payload),
+    mutationFn: (payload: CreatePlatformUserPayload) =>
+      postItem<PlatformUser>('/superadmin/users', withoutBlanks(payload)),
     onSuccess: () => qc.invalidateQueries({ queryKey: qk.superadminUsers.all() }),
   });
 }
 
-/** ⚠️ OCHIQ BAND — `PATCH /superadmin/users/:id` (tahrirlash/rol o'zgartirish) backendda YO'Q. */
+/**
+ * The backend validators only skip `undefined`, so a blank optional field ('' phone, '' password
+ * on an edit) would fail with 400. Blank strings are dropped before sending.
+ */
+export function withoutBlanks<T extends object>(payload: T): T {
+  return Object.fromEntries(
+    Object.entries(payload).filter(([, v]) => !(typeof v === 'string' && v.trim() === '')),
+  ) as T;
+}
+
+/** `PATCH /superadmin/users/:id` — edit or change the role (all fields optional). */
 export function useUpdatePlatformUser() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, payload }: { id: number; payload: Partial<CreatePlatformUserPayload> }) =>
-      patchItem<PlatformUser>(`/superadmin/users/${id}`, payload),
+      patchItem<PlatformUser>(`/superadmin/users/${id}`, withoutBlanks(payload)),
     onSuccess: () => qc.invalidateQueries({ queryKey: qk.superadminUsers.all() }),
   });
 }

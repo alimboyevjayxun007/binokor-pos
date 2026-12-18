@@ -10,6 +10,7 @@
  */
 import { create } from 'zustand';
 import { getItem, postItem, tokenStore } from '@/shared/lib/api';
+import { queryClient } from '@/app/queryClient';
 import { onForbidden } from '@/shared/lib/forbidden';
 import { toast } from '@/shared/ui/toast.store';
 import type {
@@ -156,6 +157,8 @@ export const useAuth = create<AuthState>((set) => ({
     }
     startNewSession();
     tokenStore.clear();
+    // Review finding: cached lists of the previous account/store must not show for the next one.
+    queryClient.clear();
     set({ user: null });
   },
 
@@ -212,6 +215,12 @@ async function refreshPermissions(): Promise<void> {
 
 onForbidden(() => void refreshPermissions());
 window.addEventListener('focus', () => void refreshPermissions());
+
+/** Reloads `/auth/me` into the store (e.g. after a payment lifts the store restriction). */
+export async function refreshUser(): Promise<void> {
+  const fresh = await getItem<User>('/auth/me');
+  if (useAuth.getState().user) useAuth.setState({ user: fresh });
+}
 
 export { can } from './permissions';
 

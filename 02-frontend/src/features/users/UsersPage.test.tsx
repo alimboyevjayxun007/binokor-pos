@@ -28,7 +28,7 @@ function response(rows: User[]): ListResponse<User> {
   return { data: rows, meta: { page: 1, limit: 10, total: rows.length, totalPages: 1 } };
 }
 
-const { getListMock, patchItemMock, defaultGetListImpl } = vi.hoisted(() => {
+const { getListMock, patchItemMock, postItemMock, defaultGetListImpl } = vi.hoisted(() => {
   const defaultGetListImpl = async (_url: string, params?: Record<string, unknown>) => {
     let rows = ALL_USERS;
     if (params?.isActive === 'true' || params?.isActive === true) rows = rows.filter((u) => u.is_active);
@@ -39,6 +39,7 @@ const { getListMock, patchItemMock, defaultGetListImpl } = vi.hoisted(() => {
     defaultGetListImpl,
     getListMock: vi.fn(defaultGetListImpl),
     patchItemMock: vi.fn(async () => ({ ...PENDING_USER, is_active: true })),
+    postItemMock: vi.fn(async () => ({ ...ACTIVE_USER, id: 77 })),
   };
 });
 
@@ -47,7 +48,7 @@ vi.mock('@/shared/lib/api', async () => {
   return {
     ...actual,
     getList: getListMock,
-    postItem: vi.fn(),
+    postItem: postItemMock,
     patchItem: patchItemMock,
     deleteItem: vi.fn(),
   };
@@ -101,6 +102,38 @@ beforeEach(() => {
   getListMock.mockReset();
   getListMock.mockImplementation(defaultGetListImpl);
   patchItemMock.mockClear();
+});
+
+describe('UsersPage — yangi xodim yaratish', () => {
+  async function fillAndSave(password: string) {
+    setRole('ADMIN');
+    renderPage();
+    await screen.findByText('Qodirova Dilnoza');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /Yangi foydalanuvchi/ }));
+    const input = (name: string) => document.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
+    await user.type(input('full_name'), 'Yangi Xodim');
+    await user.type(input('email'), 'yangi@binokor.uz');
+    await user.type(input('password'), password);
+    await user.click(screen.getByRole('button', { name: 'Saqlash' }));
+    return user;
+  }
+
+  it('sends the password (the backend requires it, otherwise POST /users is a 400)', async () => {
+    postItemMock.mockClear();
+    await fillAndSave('Parol1234');
+    await waitFor(() => expect(postItemMock).toHaveBeenCalled());
+    expect(postItemMock).toHaveBeenCalledWith('/users', expect.objectContaining({
+      email: 'yangi@binokor.uz', password: 'Parol1234',
+    }));
+  });
+
+  it('rejects a password the backend would reject (under 8 characters or without a digit)', async () => {
+    postItemMock.mockClear();
+    await fillAndSave('abcdefgh');
+    expect(await screen.findByText(/kamida 8 ta belgi, harf va raqam/)).toBeInTheDocument();
+    expect(postItemMock).not.toHaveBeenCalled();
+  });
 });
 
 describe('UsersPage — kutayotgan hisoblar (SEC-01 amaliy qism)', () => {

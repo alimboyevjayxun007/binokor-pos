@@ -8,7 +8,8 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { api, deleteItem, getItem, getList, postItem, tokenStore } from '@/shared/lib/api';
 import { useToastStore } from '@/shared/ui/toast.store';
 import type { User } from '@/shared/types/domain';
-import { can, useAuth } from './auth.store';
+import { queryClient } from '@/app/queryClient';
+import { can, refreshUser, useAuth } from './auth.store';
 
 const BASE_USER: User = {
   id: 4, full_name: 'Karimova Nilufar', email: 'sotuvchi@binokor.uz', role: 'SOTUVCHI',
@@ -69,6 +70,31 @@ afterEach(() => {
 
 afterAll(() => {
   api.defaults.adapter = originalAdapter;
+});
+
+describe('logout', () => {
+  it('clears the query cache so the next account never sees the previous account data', async () => {
+    signIn(['orders.read']);
+    queryClient.setQueryData(['orders', 'list'], { data: [{ id: 1 }] });
+    expect(queryClient.getQueryData(['orders', 'list'])).toBeDefined();
+
+    await useAuth.getState().logout();
+
+    expect(queryClient.getQueryData(['orders', 'list'])).toBeUndefined();
+    expect(useAuth.getState().user).toBeNull();
+  });
+});
+
+describe('refreshUser', () => {
+  it('reloads /auth/me into the store (e.g. after a payment lifts the restriction)', async () => {
+    signIn(['orders.read']);
+    routes['get /auth/me'] = () => ok({ ...ME, store_restricted: false });
+    useAuth.setState({ user: { ...ME, store_restricted: true } });
+
+    await refreshUser();
+
+    expect(useAuth.getState().user?.store_restricted).toBe(false);
+  });
 });
 
 describe('can()', () => {

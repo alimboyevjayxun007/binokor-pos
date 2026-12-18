@@ -10,7 +10,8 @@ import {
 } from '@/shared/ui';
 import { getItem, getList, apiErrorMessage } from '@/shared/lib/api';
 import { formatDate, formatMoney, formatMoneyShort } from '@/shared/lib/format';
-import { csvFileName, downloadCsv, type CsvColumn } from '@/shared/lib/csv';
+import { csvFileName, downloadCsv } from '@/shared/lib/csv';
+import { stockCsvColumns } from './stock.csv';
 import { qk } from '@/shared/lib/queryKeys';
 import type { StockLevel } from '@/shared/types/domain';
 import { useDebouncedValue, useNow, usePageClamp } from '@/shared/hooks';
@@ -26,20 +27,6 @@ const LEVEL_OPTIONS: { value: StockLevelFilter; label: string }[] = [
   { value: 'KRITIK', label: 'Kritik' },
   { value: 'KAM', label: 'Kam' },
   { value: 'YETARLI', label: 'Yetarli' },
-];
-
-/** Ombor qoldiqlari jadvalining CSV ustunlari. */
-const STOCK_CSV: CsvColumn<StockRow>[] = [
-  { header: 'SKU', value: (r) => r.sku },
-  { header: 'Mahsulot', value: (r) => r.name },
-  { header: "O'lchov birligi", value: (r) => r.unit },
-  { header: 'Markaziy ombor', value: (r) => r.per_warehouse.find((w) => w.warehouse_id === 1)?.quantity ?? 0 },
-  { header: 'Yunusobod filiali', value: (r) => r.per_warehouse.find((w) => w.warehouse_id === 2)?.quantity ?? 0 },
-  { header: 'Chilonzor filiali', value: (r) => r.per_warehouse.find((w) => w.warehouse_id === 3)?.quantity ?? 0 },
-  { header: 'Jami', value: (r) => r.total },
-  { header: 'Minimal qoldiq', value: (r) => r.min_stock },
-  { header: 'Holat', value: (r) => r.level },
-  { header: 'Qiymat', value: (r) => r.value },
 ];
 
 export default function StockPage() {
@@ -115,7 +102,7 @@ export default function StockPage() {
             <Button
               variant="secondary"
               icon={<Download size={16} />}
-              onClick={() => downloadCsv(csvFileName('ombor-qoldiqlari'), rows, showValue ? STOCK_CSV : STOCK_CSV.filter((c) => c.header !== 'Qiymat'))}
+              onClick={() => downloadCsv(csvFileName('ombor-qoldiqlari'), rows, stockCsvColumns(rows, showValue))}
             >
               Eksport
             </Button>

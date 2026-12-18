@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
-  ArrayMinSize, IsArray, IsBoolean, IsEnum, IsInt, IsNumber, IsOptional, IsPositive, IsString, Min,
+  ArrayMinSize, IsArray, IsBoolean, IsDateString, IsEnum, IsInt, IsNumber, IsOptional, IsPositive, IsString, Min,
   ValidateNested,
 } from 'class-validator';
 import { OrderStatus, PaymentMethod, PaymentStatus } from '../../../database/entities/enums.js';
@@ -174,11 +174,11 @@ export class OrderQueryDto extends PaginationDto {
 
   @ApiPropertyOptional({ example: '2026-01-01', description: "Boshlanish sanasi (YYYY-MM-DD)" })
   @IsOptional()
-  @IsString()
+  @IsDateString({}, { message: "Boshlanish sanasi ISO formatda bo'lishi kerak (YYYY-MM-DD)" })
   from?: string;
 
   @ApiPropertyOptional({ example: '2026-12-31', description: 'Tugash sanasi (YYYY-MM-DD)' })
   @IsOptional()
-  @IsString()
+  @IsDateString({}, { message: "Tugash sanasi ISO formatda bo'lishi kerak (YYYY-MM-DD)" })
   to?: string;
 }

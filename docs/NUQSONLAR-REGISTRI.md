@@ -456,6 +456,48 @@ migratsiyalar **25 ta**; `binokor_db` indekssiz FK **0**; `binokor_db`
 
 ---
 
+## 9. Tashqi kod ko'rigi (2026-12-18) — da'vo → tekshiruv → isbot → tuzatish
+
+> **Manba:** foydalanuvchi keltirgan "frontend ↔ backend uzilishlari" ro'yxati. Har bir da'vo
+> avval KODDA tekshirildi; tasdiqlanganiga avval YIQILADIGAN test yozildi (isbot), keyin
+> tuzatildi. Natija: 18 ta da'vo tasdiqlandi va tuzatildi, 1 tasi qisman noto'g'ri chiqdi,
+> qolganlari nuqson emas (imkoniyat yetishmasligi / ataylab qaror) yoki ochiq qoldi.
+
+### 9.1 Tasdiqlangan va tuzatilgan
+
+| # | Da'vo | Isbot (tuzatishdan OLDIN) | Tuzatish |
+|---|---|---|---|
+| 1 | `POST /users` parolni yubormaydi | `UsersPage.test.tsx` "sends the password" va "rejects a password the backend would reject" — yiqildi (frontendda 6 ta yangi test tuzatishdan oldin yiqildi: 1, 4, 5, 8, 10-bandlar) | forma `password` yuboradi; qoida backend bilan bir xil (8+ belgi, harf va raqam; oldin 6) |
+| 2 | 0 so'm to'lovli (to'liq nasiya) sotuv 400 | backend `@IsPositive()` + frontend `payment` ni har doim yuborishi (kod) | `order-payment.ts`: `amount <= 0` bo'lsa `payment` yuborilmaydi; `order-payment.test.ts` |
+| 3 | Superadmin foydalanuvchi forması `''` yuboradi | `@IsOptional()` faqat `undefined/null` ni o'tkazadi, `@Matches` `''` ni rad etadi (kod) | `withoutBlanks()` (create+update); `without-blanks.test.ts` |
+| 4 | Sahifa yangilanganda `GET /auth/me` 401 da refresh qilinmaydi | `api.refresh.test.ts` "refreshes the token and retries GET /auth/me" — yiqildi | faqat token endpointlari (`login/register/refresh/select-store/logout`) istisno |
+| 5 | `logout()` keshni tozalamaydi | `auth.store.test.ts` "clears the query cache" — yiqildi | `queryClient.clear()` |
+| 6 | Bekor sotuvda `payments[].type` yo'q | `orders.e2e-spec.ts` (QAYTARISH) — `[undefined, undefined]` | `toDetail()` va `PaymentDetail` ga `type` |
+| 7 | 7 xil audit yozuvi (PRICE_OVERRIDE, DEBT_LIMIT_OVERRIDE, DELIVERY_*, PURCHASE_PRICE_UPDATED, CUSTOMER_ANONYMIZED, FISCAL_*) `store_id = NULL` (do'kon ADMINiga ko'rinmaydi) | `orders.e2e-spec.ts` PRICE_OVERRIDE `store_id` — `null` edi | `AuditLogsService.record()` aniq berilmagan bo'lsa tenant kontekstidan oladi (bitta joyda, barcha chaqiruvchilar uchun); kontekstsiz fon-job yozuvlari avvalgidek `NULL` |
+| 8 | Karta to'lovidan keyin `store_restricted` yangilanmaydi | `['auth']` TanStack kaliti hech narsani yangilamaydi (holat Zustandda) | `refreshUser()`; `auth.store.test.ts` |
+| 9 | Tezkor mijozda YURIDIK tanlansa 400 (INN yo'q) | `customer.dto.ts` INN ni majburiy qiladi, modalda maydon yo'q (kod) | INN maydoni va 9 raqam tekshiruvi |
+| 10 | `/superadmin` mehmonni `/login` ga yo'naltirmaydi | `guards.test.tsx` — yiqildi | `RequireRole` mehmonni `/login` ga yo'naltiradi |
+| 11 | Ko'p-birlikli sotuv tafsilotida birlik noto'g'ri | `item.quantity` tanlangan birlikda, ko'rsatish esa bazaviy birlik (kod) | `item.unit ?? product.unit` |
+| 12 | Ombor CSV da `warehouse_id === 1/2/3` | `stock.csv.test.ts` | ustunlar ma'lumotdagi omborlardan quriladi (`stock.csv.ts`) |
+| 13 | `warehouseId=abc` → 500 | `input-validation.e2e-spec.ts` — 500 | `BadRequestException` (400) |
+| 14 | `GET /orders?from=abc` → 500 | shu fayl — 500 | `@IsDateString()` |
+| 15 | `ReportsPage` `YAxis width=56` | kod (Dashboard da 76 ga tuzatilgan edi) | 76 |
+| 16 | `ProductsPage` har qanday 409 ni `sku` ga yozadi | kod | `product-conflict.ts`: tarif limiti → toast, shtrix-kod → `barcode`, aks holda `sku` |
+| 17 | SQL view'lar `security_invoker`siz — RLS aylanib o'tiladi | `rls-views.e2e-spec.ts`: begona tenant kontekstida `v_stock_overview=315`, `v_top_products=56` qator ko'rindi | migratsiya `34`, `03-views.sql` `WITH (security_invoker = true)`; test yashil |
+| 18 | `ARCHITECTURE.md` "Docker/Nginx/CI yo'q" | Dockerfile, `docker-compose.yml`, `nginx.conf`, `ci.yml` mavjud | matn to'g'rilandi |
+
+### 9.2 Qisman noto'g'ri
+- `GET /suppliers/:id/statement?from=abc` **500 bermaydi** — **200** qaytaradi va noto'g'ri sanani jim qabul qiladi (isbot: test 200 oldi). Baribir nuqson (jim noto'g'ri natija), shuning uchun `YYYY-MM-DD` tekshiruvi qo'shildi.
+
+### 9.3 Ochiq qoldi (qaror/hajm talab qiladi)
+- **"Barcha qurilmalardan chiqish" aslida chiqarmaydi:** `POST /auth/logout` stateless (`{ success: true }`), tokenlar serverda bekor qilinmaydi. Haqiqiy tuzatish — `users.token_version` ustuni + JWT da tekshiruv (migratsiya, auth zanjiri) — alohida vazifa.
+- `?isActive=` kabi bo'sh query qiymatlarning `false/0` ga aylanishi: tekshirilmadi.
+
+### 9.4 Nuqson emas
+- **`JwtStrategy.validate` har so'rovda ~5 so'rov:** ataylab — ruxsat va obuna o'zgarishi darhol kuchga kirishi uchun (ADR-9). Yuklama oshsa qisqa TTL kesh qo'shiladi; hozir o'lchangan muammo yo'q.
+- **Backendda bor, UI'da yo'q imkoniyatlar** (`/warehouses` CRUD, `customers/:id/anonymize`, `/fiscal/offline-warnings` hooki, `/reports/stock`, `/reports/top-products`): bu yetishmayotgan funksiya, xato emas — `docs/KELGUSI-BOSQICH.md` ga mos.
+- **MSW mock qamrovi** (`PATCH /auth/me`, `change-password`, `select-store`, superadmin endpointlari) va **stub tugmalar** (Inventarizatsiya, Qoralama saqlash, Oxirgi 30 kun, versiya matni): ma'lum; mock faqat dev rejimida, prod buildda yo'q.
+
 ## Xulosa — nima bu ro'yxat ko'rsatadi
 
 25 ta rejalashtirilgan vazifadan tashqari, **ko'p-bosqichli ko'rik jarayonining o'zi**

@@ -264,6 +264,10 @@ describe("SEC-04 — OMBORCHI kassa/sotuv qila olmaydi (e2e)", () => {
 
       const refund = after.body.data.payments.find((p: { amount: number }) => p.amount === 20_000);
       expect(refund).toBeDefined();
+      // Review finding: the detail payload must expose the payment type, otherwise the UI shows
+      // the refund as an ordinary "To'lov".
+      const types = after.body.data.payments.map((p: { type: string }) => p.type).sort();
+      expect(types).toEqual(['QAYTARISH', 'TOLOV']);
 
       const refundRow = await dataSource.getRepository(Payment).findOne({
         where: { order_id: order.id, type: 'QAYTARISH' as never },
@@ -855,6 +859,8 @@ describe('DE-FIX band 3/4 — narx override audit va qarz limiti override (e2e)'
       where: { action: 'PRICE_OVERRIDE', entity: 'orders', entity_id: String(order.id) },
     });
     expect(audit).not.toBeNull();
+    // Review finding: a store ADMIN only sees audit rows of their own store, so the row needs it.
+    expect(audit!.store_id).toBe(mainStoreId);
   });
 
   it("POST /orders — narx o'zgartirilmasa PRICE_OVERRIDE audit yozuvi YARATILMAYDI", async () => {

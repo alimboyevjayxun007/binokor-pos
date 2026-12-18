@@ -1,5 +1,5 @@
 import {
-  Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Patch, Post, Query,
+  BadRequestException, Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Patch, Post, Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { ProductsService } from './products.service.js';
@@ -35,6 +35,10 @@ export class ProductsController {
     @CurrentUser() user: AuthUser,
     @Query('warehouseId') warehouseId?: string,
   ) {
+    // Review finding: `Number('abc')` is NaN and reached the database as a 500.
+    if (warehouseId !== undefined && warehouseId !== '' && !/^[1-9]\d{0,9}$/.test(warehouseId)) {
+      throw new BadRequestException("Ombor ID musbat butun son bo'lishi kerak");
+    }
     const parsedWarehouseId = warehouseId !== undefined && warehouseId !== '' ? Number(warehouseId) : undefined;
     return this.products.findByBarcode(code, user, parsedWarehouseId);
   }

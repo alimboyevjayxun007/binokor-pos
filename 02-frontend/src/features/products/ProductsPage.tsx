@@ -25,6 +25,8 @@ import {
   useCategories, useCreateProduct, useDeleteProduct, useLowStockCount,
   useProducts, useSuppliers, useUnits, useUpdateProduct,
 } from './products.api';
+import { toast } from '@/shared/ui/toast.store';
+import { productConflict } from './product-conflict';
 import type { ProductPayload } from './products.api';
 import { buildProductCsv } from './products.csv';
 
@@ -257,7 +259,11 @@ export default function ProductsPage() {
 
     const onError = (mutationError: unknown) => {
       if (axios.isAxiosError(mutationError) && mutationError.response?.status === 409) {
-        form.setError('sku', { message: apiErrorMessage(mutationError) });
+        const message = apiErrorMessage(mutationError);
+        // A 409 is not always an SKU clash: the tariff limit and a duplicate barcode land here too.
+        const kind = productConflict(mutationError.response.data?.code, message);
+        if (kind === 'tariff') toast.error(message);
+        else form.setError(kind, { message });
       }
     };
 

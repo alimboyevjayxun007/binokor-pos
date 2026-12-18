@@ -140,6 +140,9 @@ api.interceptors.response.use(
   async (error: AxiosError) => {
     const originalRequest = error.config as RetryConfig | undefined;
     const isAuthCall = originalRequest?.url?.includes("/auth/");
+    // Review finding: `GET /auth/me` (page reload) must be able to refresh an expired access
+    // token. Only the endpoints that issue or drop tokens are exempt from the 401 handling.
+    const isTokenCall = /\/auth\/(login|register|refresh|select-store|logout)\b/.test(originalRequest?.url ?? "");
 
     // Permissions may have changed since login — let the auth store reload them.
     // `/auth/` calls are excluded so that the reload cannot trigger itself.
@@ -158,7 +161,7 @@ api.interceptors.response.use(
     // 401 xatosi kelsa, bu /auth/ so'rovi bo'lmasa va bu so'rov hali qayta urinilmagan bo'lsa:
     // _retry bayrog'i cheksiz tsikl (infinite loop) yuzaga kelishining oldini oladi —
     // so'rov faqat bir marta qayta yuboriladi.
-    if (error.response?.status === 401 && !isAuthCall && originalRequest && !originalRequest._retry) {
+    if (error.response?.status === 401 && !isTokenCall && originalRequest && !originalRequest._retry) {
       originalRequest._retry = true;
       const refreshToken = tokenStore.getRefresh();
 
@@ -196,7 +199,7 @@ api.interceptors.response.use(
       }
     }
 
-    if (error.response?.status === 401 && !isAuthCall) {
+    if (error.response?.status === 401 && !isTokenCall) {
       tokenStore.clear();
       if (!window.location.pathname.startsWith("/login")) {
         window.location.assign("/login");

@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AuditLog } from '../../database/entities/index.js';
 import { UserRole } from '../../database/entities/enums.js';
+import { getTenantContext } from '../../common/tenancy/tenant-context.js';
 import { addStableOrder, paginated, type AuthUser } from '../../common/index.js';
 import type { QueryAuditLogDto } from './dto/query-audit-log.dto.js';
 
@@ -98,7 +99,10 @@ export class AuditLogsService {
   async record(entry: AuditLogEntry): Promise<void> {
     try {
       this.enforceFieldLengths(entry);
-      await this.repo.save(this.repo.create({ ...entry, store_id: entry.store_id ?? null }));
+      // Review finding: rows written without an explicit store (price override, delivery,
+      // fiscal ...) were invisible to the store ADMIN. Fall back to the request's tenant.
+      const storeId = entry.store_id ?? getTenantContext()?.storeId ?? null;
+      await this.repo.save(this.repo.create({ ...entry, store_id: storeId }));
     } catch (err) {
       // Xato HECH QACHON jim yutilmaydi — qaysi amal/obyekt uchun yozib
       // bo'lmagani konteksti bilan birga aniq chiqadi (nachalnik topilmasi:

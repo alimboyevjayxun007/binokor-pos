@@ -44,9 +44,9 @@ Rol standart ruxsatlarni beradi (`role_permissions`), superadmin bitta xodimga q
 
 ## Ma'lumotlar bazasi
 - Toza o'rnatish: `01-schema.sql` → `02-indexes.sql` → `03-views.sql`.
-- `04..33` fayllar faqat mavjud o'rnatishni yangilash uchun. TypeORM `synchronize` o'chirilgan.
+- `04..34` fayllar faqat mavjud o'rnatishni yangilash uchun. TypeORM `synchronize` o'chirilgan.
 - Yangi o'zgarish: raqamli migratsiya **va** `01/02/03` ga ham.
 - `binokor_db` — haqiqiy ma'lumot; testlar `binokor_test` da (darvoza uni har yurishda qayta yaratadi).
 
 ## Deploy
-Repoda Docker, Nginx va CI konfiguratsiyasi yo'q. Qo'lda chiqarish ro'yxati: [ISHGA-TUSHIRISH.md](ISHGA-TUSHIRISH.md).
+Repoda Dockerfile (backend, frontend+nginx), `docker-compose.yml` (PostgreSQL 18 + backend + frontend) va GitHub Actions CI (`.github/workflows/ci.yml`) bor; CI GitHub da hali yuritilmagan. Chiqarish ro'yxati: [ISHGA-TUSHIRISH.md](ISHGA-TUSHIRISH.md).

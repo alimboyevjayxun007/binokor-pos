@@ -285,7 +285,7 @@ export default function ReportsPage() {
                       tickFormatter={(value: number) => formatMoneyShort(value)}
                       tickLine={false}
                       axisLine={false}
-                      width={56}
+                      width={76}
                       tick={{ fontSize: 12, fill: 'var(--text-secondary)' }}
                     />
                     <Tooltip
